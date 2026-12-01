@@ -1,4 +1,6 @@
-# Warung Mimpi
+# Juragan
+
+> Dari warung ke waralaba. (Formerly *Warung Mimpi*.)
 
 > *Sebuah warung yang buka selamanya.*
 > An endless Indonesian street-food simulator built as a JavaScript PWA.
@@ -32,7 +34,7 @@ You start with an empty plot in Kemang, Jakarta and build a restaurant from scra
 - **Language:** Bahasa Indonesia by default. Switch to English with the ID/EN toggle in the top bar; the choice is remembered.
 - **Goals (Misi):** guide a new player from the empty plot to a branch in every location.
 
-Code: game rules in [`src/game/tycoon/`](src/game/tycoon) (pure, unit-tested), strings in [`src/i18n/tycoon.ts`](src/i18n/tycoon.ts), rendering in [`src/render/`](src/render) (location worlds in `city.ts`, the Indonesian art kit in `kit.ts`, seeded building variants in `variants.ts`), the scene in [`src/scenes/RestaurantScene.ts`](src/scenes/RestaurantScene.ts), and the HUD and city map in [`src/ui/`](src/ui). Art direction: [`docs/art/tycoon-art-direction.md`](docs/art/tycoon-art-direction.md).
+Code: game rules in [`src/game/tycoon/`](src/game/tycoon) (pure, unit-tested), strings in [`src/i18n/tycoon.ts`](src/i18n/tycoon.ts), rendering in [`src/render/`](src/render) (location worlds in `city.ts`, the Indonesian art kit in `kit.ts`, seeded building variants in `variants.ts`), the scene in [`src/scenes/RestaurantScene.ts`](src/scenes/RestaurantScene.ts), and the HUD and city map in [`src/ui/`](src/ui).
 
 The original night-stall scenes (`StallScene` and friends) are still in `src/scenes/`, but they're no longer loaded.
 
@@ -44,10 +46,7 @@ $env:PLAYWRIGHT_BASE_URL = "http://localhost:5174"; npm run test:e2e
 
 ---
 
-## Design
-
-Full design blueprint lives in [`blueprint/`](./blueprint).
-Start with [`blueprint/00_OVERVIEW.md`](./blueprint/00_OVERVIEW.md).
+## Tech
 
 | | |
 |---|---|
@@ -59,7 +58,7 @@ Start with [`blueprint/00_OVERVIEW.md`](./blueprint/00_OVERVIEW.md).
 | **Save** | idb-keyval (local) + Supabase (cloud) |
 | **Auth** | Supabase Auth (Google OAuth + anonymous guest) |
 | **Backend** | Supabase (Postgres + Edge Functions) |
-| **Host** | Cloudflare Pages |
+| **Host** | Vercel |
 
 ---
 
@@ -144,7 +143,6 @@ npm run test:e2e   # Playwright E2E tests (starts dev server)
 
 ```
 .
-├── blueprint/               # Full design docs
 ├── public/                  # Static assets (served at /)
 │   └── favicon.svg
 ├── src/
@@ -196,12 +194,11 @@ npm run test:e2e   # Playwright E2E tests (starts dev server)
 ## What's in this scaffold vs. what's not
 
 **In:**
-- Full repo layout per `blueprint/07_TECH.md §13`.
 - Working Phaser boot with 5 scenes (Boot, MainMenu, Stall, Summary, Upgrade).
 - Zustand store with real save + idle progression math.
 - idb-keyval local save, Supabase cloud save sync.
 - Supabase anonymous sign-in, Google OAuth linking.
-- Complete SQL migration (tables, RLS, views, triggers) per `blueprint/08_BACKEND.md §3–§4`.
+- Complete SQL migration (tables, RLS, views, triggers).
 - `reconcile-idle` Edge Function (stub with bounded-delta math).
 - Vitest unit tests + one Playwright smoke test.
 - PWA manifest, service worker, installable.
@@ -209,21 +206,22 @@ npm run test:e2e   # Playwright E2E tests (starts dev server)
 **Stubbed / placeholder:**
 - Visual assets (characters, dishes, backdrops) — scenes use graphics primitives.
 - Audio files — Howler mixer is wired but no .ogg assets yet.
-- Cooking mechanic — one-tap wok as proof of loop. Full ingredient system per `blueprint/02_MECHANICS.md §2` lands iteratively.
+- Cooking mechanic — one-tap wok as proof of loop; the full ingredient system lands iteratively.
 - Leaderboard UI scene — module is fetch-ready, UI is not yet rendered.
 - i18n runtime — JSON dictionaries exist, no loader hooked up yet.
 - PWA icons at 192/512 — add `public/icon-192.png`, `public/icon-512.png`, `public/icon-maskable.png`.
 
 ---
 
-## Blueprint cross-references
+## Deploy (Vercel)
 
-- Design pillars: [`blueprint/00_OVERVIEW.md`](./blueprint/00_OVERVIEW.md)
-- Storyboard: [`blueprint/01_STORYBOARD.md`](./blueprint/01_STORYBOARD.md)
-- Mechanics: [`blueprint/02_MECHANICS.md`](./blueprint/02_MECHANICS.md)
-- Art style: [`blueprint/03_ART_STYLE.md`](./blueprint/03_ART_STYLE.md)
-- UI wireframes: [`blueprint/04_UI_WIREFRAMES.md`](./blueprint/04_UI_WIREFRAMES.md)
-- Audio: [`blueprint/05_AUDIO.md`](./blueprint/05_AUDIO.md)
-- Progression & content: [`blueprint/06_PROGRESSION.md`](./blueprint/06_PROGRESSION.md)
-- Tech stack: [`blueprint/07_TECH.md`](./blueprint/07_TECH.md)
-- Backend & auth: [`blueprint/08_BACKEND.md`](./blueprint/08_BACKEND.md)
+The repo ships a [`vercel.json`](vercel.json): Vercel runs `npm ci` and `npm run build` (typecheck + Vite) and serves `dist/` as a static PWA.
+
+1. Import the GitHub repo in Vercel (framework preset **Vite** is detected; the settings in `vercel.json` apply).
+2. Add the environment variables (Project → Settings → Environment Variables), for Production and Preview:
+   - `VITE_SUPABASE_URL`: your Supabase project URL
+   - `VITE_SUPABASE_ANON_KEY`: the project's public anon key
+   Without them the game still runs fully offline with local saves; sign-in and cloud save stay off.
+3. In Supabase → Authentication → URL Configuration, add the Vercel domain (and `https://*.vercel.app` for previews) to the allowed redirect URLs, so Google sign-in returns to the game.
+
+Every push to `main` deploys to production; other branches and pull requests get preview URLs.
