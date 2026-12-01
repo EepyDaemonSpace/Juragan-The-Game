@@ -1,55 +1,241 @@
 /**
- * Procedural Web Audio soundscape: per-location ambient beds and short SFX
- * one-shots. Everything is synthesised at runtime (no audio files).
+ * Procedural Web Audio soundscape: background music, per-location ambient
+ * beds, live street traffic and short SFX one-shots for every game action.
+ * Everything is synthesised at runtime (no audio files).
+ *
+ * Signal flow: voice → bus (music / bed / street / sfx) → master → compressor → speakers.
+ * Mute is the master gain, so nothing has to restart.
  *
  * Every export is a safe no-op when Web Audio is unavailable (node, vitest,
  * very old browsers). Browsers keep the AudioContext suspended until a user
- * gesture, so the context is created lazily and resumed on pointerdown/keydown.
+ * gesture, so the context is resumed on pointerdown/keydown.
  */
 
-export type SfxName = "coin" | "order" | "sizzle" | "build" | "rush" | "click";
-export type BedKey = "kemang" | "monas" | "kotatua" | "ancol" | "default";
+import { MusicPlayer, STYLES, musicStyleFor } from "./music";
+import { Synth, clamp, makeImpulse, makeNoise, type NoteOpts, type Rig, type SweepOpts } from "./synth";
+import { HORN_CHANCE, PASS_DURATION_S, playPass, vehicleFamily, type VehicleFamily } from "./traffic";
+
+export type SfxName =
+  // kitchen and floor
+  | "coin"
+  | "order"
+  | "sizzle"
+  | "grill"
+  | "pour"
+  | "simmer"
+  | "chop"
+  | "ready"
+  | "serve"
+  | "arrive"
+  | "eat"
+  | "cashier"
+  | "tipPop"
+  | "tip"
+  // events and progress
+  | "build"
+  | "rush"
+  | "rushEnd"
+  | "hire"
+  | "upgrade"
+  | "levelup"
+  | "goal"
+  | "fanfare"
+  | "travel"
+  // interface
+  | "click"
+  | "open"
+  | "close"
+  | "deny"
+  // street life
+  | "shutter"
+  | "flock"
+  | "meow"
+  | "cluck"
+  | "neigh"
+  | "coo"
+  | "monkey"
+  | "deer";
+
+export type BedKey =
+  | "kemang"
+  | "monas"
+  | "kotatua"
+  | "ancol"
+  | "city"
+  | "farm"
+  | "temple"
+  | "harbour"
+  | "beach"
+  | "cliff"
+  | "jungle"
+  | "default";
+
+export interface SfxOpts {
+  /** Stereo position -1..1. */
+  readonly pan?: number;
+  /** Loudness multiplier 0..1. */
+  readonly gain?: number;
+}
+
+/** Player volume channels; ambience covers the location beds and street traffic. */
+export type VolumeChannel = "master" | "music" | "sfx" | "ambient";
+export type Volumes = Readonly<Record<VolumeChannel, number>>;
+export const VOLUME_CHANNELS: readonly VolumeChannel[] = ["master", "music", "sfx", "ambient"];
+export const DEFAULT_VOLUMES: Volumes = { master: 1, music: 1, sfx: 1, ambient: 1 };
 
 const STORAGE_KEY = "wm.sound";
+const MUSIC_STORAGE_KEY = "wm.music";
+const VOLUME_STORAGE_KEY = "wm.volume";
 const MASTER_LEVEL = 0.9;
 const BED_BUS_LEVEL = 0.35;
 const SFX_BUS_LEVEL = 0.5;
+const MUSIC_BUS_LEVEL = 0.34;
+const MUSIC_REVERB_WET = 0.35;
+const STREET_BUS_LEVEL = 0.55;
 const BED_FADE_S = 1.5;
-const MAX_SFX_VOICES = 12;
+const MUSIC_FADE_S = 2;
+const MAX_SFX_VOICES = 14;
+const MAX_TRAFFIC_VOICES = 5;
 
-const SFX_MIN_GAP_MS: Readonly<Record<SfxName, number>> = {
+export const SFX_MIN_GAP_MS: Readonly<Record<SfxName, number>> = {
   coin: 60,
   order: 120,
-  sizzle: 200,
+  sizzle: 400,
+  grill: 500,
+  pour: 400,
+  simmer: 500,
+  chop: 400,
+  ready: 250,
+  serve: 150,
+  arrive: 400,
+  eat: 350,
+  cashier: 300,
+  tipPop: 200,
+  tip: 150,
   build: 80,
   rush: 300,
+  rushEnd: 300,
+  hire: 200,
+  upgrade: 150,
+  levelup: 400,
+  goal: 400,
+  fanfare: 800,
+  travel: 300,
   click: 40,
+  open: 80,
+  close: 80,
+  deny: 200,
+  shutter: 300,
+  flock: 1500,
+  meow: 2500,
+  cluck: 2000,
+  neigh: 4000,
+  coo: 1500,
+  monkey: 2500,
+  deer: 5000,
 };
 
-const SFX_DURATION_S: Readonly<Record<SfxName, number>> = {
+export const SFX_DURATION_S: Readonly<Record<SfxName, number>> = {
   coin: 0.5,
   order: 1.2,
   sizzle: 0.8,
+  grill: 1.2,
+  pour: 1.1,
+  simmer: 1.2,
+  chop: 0.7,
+  ready: 1.1,
+  serve: 0.3,
+  arrive: 1.0,
+  eat: 0.3,
+  cashier: 0.9,
+  tipPop: 0.15,
+  tip: 0.8,
   build: 0.4,
   rush: 0.7,
+  rushEnd: 0.8,
+  hire: 0.5,
+  upgrade: 0.7,
+  levelup: 1.1,
+  goal: 1.3,
+  fanfare: 2.2,
+  travel: 0.9,
   click: 0.06,
+  open: 0.2,
+  close: 0.2,
+  deny: 0.4,
+  shutter: 0.2,
+  flock: 1.0,
+  meow: 0.7,
+  cluck: 0.8,
+  neigh: 1.2,
+  coo: 0.9,
+  monkey: 0.8,
+  deer: 0.7,
+};
+
+const TRAFFIC_GAPS: Readonly<Record<VehicleFamily, number>> = {
+  car: 180,
+  motor: 150,
+  bajaj: 300,
+  bus: 900,
+  truck: 900,
+  becak: 400,
+  andong: 600,
+  bike: 400,
 };
 
 // ---------------------------------------------------------------------------
 // Pure helpers (unit tested)
 // ---------------------------------------------------------------------------
 
+const BED_FOR_LOCATION: Readonly<Record<string, BedKey>> = {
+  kemang: "kemang",
+  monas: "monas",
+  kotatua: "kotatua",
+  ancol: "ancol",
+  dago: "city",
+  braga: "city",
+  malioboro: "city",
+  tunjungan: "city",
+  lembang: "farm",
+  kraton: "temple",
+  prambanan: "temple",
+  perak: "harbour",
+  kenjeran: "beach",
+  seminyak: "beach",
+  uluwatu: "cliff",
+  ubud: "jungle",
+};
+
 /** Maps a location id to the ambient bed that should play for it. */
 export function resolveBedKey(id: string): BedKey {
-  switch (id) {
-    case "kemang":
-    case "monas":
-    case "kotatua":
-    case "ancol":
-      return id;
-    default:
-      return "default";
+  return Object.prototype.hasOwnProperty.call(BED_FOR_LOCATION, id) ? (BED_FOR_LOCATION[id] ?? "default") : "default";
+}
+
+/** Slider position 0..1 to gain: squared, so equal slider steps sound like equal loudness steps. */
+export function volumeGain(v: number): number {
+  const c = Number.isFinite(v) ? clamp(v, 0, 1) : 1;
+  return c * c;
+}
+
+/** Reads stored volumes, keeping defaults for anything missing or malformed. */
+export function parseVolumes(raw: string | null | undefined): Volumes {
+  if (!raw) return DEFAULT_VOLUMES;
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch (err) {
+    console.debug("[soundscape] bad stored volumes", err);
+    return DEFAULT_VOLUMES;
   }
+  if (typeof data !== "object" || data === null) return DEFAULT_VOLUMES;
+  const rec = data as Record<string, unknown>;
+  const out: Record<VolumeChannel, number> = { ...DEFAULT_VOLUMES };
+  for (const ch of VOLUME_CHANNELS) {
+    const v = rec[ch];
+    if (typeof v === "number" && Number.isFinite(v)) out[ch] = clamp(v, 0, 1);
+  }
+  return out;
 }
 
 /** Random delay in milliseconds between minS and maxS seconds. */
@@ -57,20 +243,26 @@ export function nextDelayMs(rand: () => number, minS: number, maxS: number): num
   return (minS + rand() * (maxS - minS)) * 1000;
 }
 
+/** Loudness of the continuous traffic hum for a number of motor vehicles in view. */
+export function trafficHumLevel(motorInView: number): number {
+  if (motorInView <= 0) return 0;
+  return clamp(0.08 + 0.05 * motorInView, 0, 0.55);
+}
+
 /**
- * Caps simultaneous SFX voices and enforces a minimum gap between starts of
- * the same sound. Time is in milliseconds, supplied by the caller.
+ * Caps simultaneous voices and enforces a minimum gap between starts of the
+ * same sound. Time is in milliseconds, supplied by the caller.
  */
-export class VoiceLimiter {
-  private readonly lastStart = new Map<SfxName, number>();
+export class VoiceLimiter<K extends string = SfxName> {
+  private readonly lastStart = new Map<K, number>();
   private voices = 0;
 
   constructor(
     private readonly maxVoices: number,
-    private readonly minGapMs: Readonly<Record<SfxName, number>>,
+    private readonly minGapMs: Readonly<Record<K, number>>,
   ) {}
 
-  tryAcquire(name: SfxName, nowMs: number): boolean {
+  tryAcquire(name: K, nowMs: number): boolean {
     if (this.voices >= this.maxVoices) return false;
     const last = this.lastStart.get(name);
     const gap = this.minGapMs[name];
@@ -93,16 +285,14 @@ export class VoiceLimiter {
 // Engine state
 // ---------------------------------------------------------------------------
 
-interface Rig {
-  readonly ctx: AudioContext;
-  readonly brown: AudioBuffer;
-  readonly white: AudioBuffer;
-}
-
 interface Engine extends Rig {
   readonly master: GainNode;
   readonly sfxBus: GainNode;
   readonly bedBus: GainNode;
+  readonly musicBus: GainNode;
+  readonly streetBus: GainNode;
+  readonly hum: GainNode;
+  readonly water: GainNode;
   readonly synth: Synth;
 }
 
@@ -113,15 +303,21 @@ interface Bed {
 
 let engine: Engine | null = null;
 let engineFailed = false;
-let soundOn = readStoredSound();
+let soundOn = readFlag(STORAGE_KEY);
+let musicOn = readFlag(MUSIC_STORAGE_KEY);
+let volumes: Volumes = readVolumes();
+let rushOn = false;
 let currentId: string | null = null;
 let currentBed: Bed | null = null;
-const limiter = new VoiceLimiter(MAX_SFX_VOICES, SFX_MIN_GAP_MS);
+let music: MusicPlayer | null = null;
+let musicSeed = Math.floor(Math.random() * 1_000_000);
+const limiter = new VoiceLimiter<SfxName>(MAX_SFX_VOICES, SFX_MIN_GAP_MS);
+const trafficLimiter = new VoiceLimiter<VehicleFamily>(MAX_TRAFFIC_VOICES, TRAFFIC_GAPS);
 let gestureListenersInstalled = false;
 
-function readStoredSound(): boolean {
+function readFlag(key: string): boolean {
   try {
-    const v = globalThis.localStorage?.getItem(STORAGE_KEY);
+    const v = globalThis.localStorage?.getItem(key);
     return v === null || v === undefined ? true : v !== "0";
   } catch (err) {
     console.debug("[soundscape] localStorage read failed", err);
@@ -129,9 +325,54 @@ function readStoredSound(): boolean {
   }
 }
 
-function writeStoredSound(on: boolean): void {
+function readVolumes(): Volumes {
   try {
-    globalThis.localStorage?.setItem(STORAGE_KEY, on ? "1" : "0");
+    return parseVolumes(globalThis.localStorage?.getItem(VOLUME_STORAGE_KEY));
+  } catch (err) {
+    console.debug("[soundscape] localStorage read failed", err);
+    return DEFAULT_VOLUMES;
+  }
+}
+
+function writeVolumes(v: Volumes): void {
+  try {
+    globalThis.localStorage?.setItem(VOLUME_STORAGE_KEY, JSON.stringify(v));
+  } catch (err) {
+    console.debug("[soundscape] localStorage write failed", err);
+  }
+}
+
+/** Target gain of each bus for the current volumes and mute state. */
+function busTargets(): Readonly<Record<"master" | "music" | "sfx" | "bed" | "street", number>> {
+  const amb = volumeGain(volumes.ambient);
+  return {
+    master: soundOn ? MASTER_LEVEL * volumeGain(volumes.master) : 0,
+    music: MUSIC_BUS_LEVEL * volumeGain(volumes.music),
+    sfx: SFX_BUS_LEVEL * volumeGain(volumes.sfx),
+    bed: BED_BUS_LEVEL * amb,
+    street: STREET_BUS_LEVEL * amb,
+  };
+}
+
+/** Glides every bus to its target (a short ramp so dragging a slider doesn't zipper). */
+function applyVolumes(e: Engine): void {
+  const t = e.ctx.currentTime;
+  const g = busTargets();
+  const glide = (p: AudioParam, v: number): void => {
+    p.cancelScheduledValues(t);
+    p.setValueAtTime(p.value, t);
+    p.setTargetAtTime(v, t, 0.03);
+  };
+  glide(e.master.gain, g.master);
+  glide(e.musicBus.gain, g.music);
+  glide(e.sfxBus.gain, g.sfx);
+  glide(e.bedBus.gain, g.bed);
+  glide(e.streetBus.gain, g.street);
+}
+
+function writeFlag(key: string, on: boolean): void {
+  try {
+    globalThis.localStorage?.setItem(key, on ? "1" : "0");
   } catch (err) {
     console.debug("[soundscape] localStorage write failed", err);
   }
@@ -151,31 +392,55 @@ function getContextCtor(): ContextCtor | null {
   return g.AudioContext ?? g.webkitAudioContext ?? null;
 }
 
-/** Seamless noise loop: the last 50 ms are crossfaded into the first 50 ms. */
-function makeNoise(ctx: AudioContext, kind: "brown" | "white"): AudioBuffer {
-  const sr = ctx.sampleRate;
-  const fade = Math.floor(sr * 0.05);
-  const total = sr * 2;
-  const raw = new Float32Array(total);
-  let last = 0;
-  for (let i = 0; i < total; i++) {
-    const w = Math.random() * 2 - 1;
-    if (kind === "brown") {
-      last = (last + 0.02 * w) / 1.02;
-      raw[i] = last * 3.5;
-    } else {
-      raw[i] = w * 0.5;
-    }
+function bus(ctx: AudioContext, level: number, dest: AudioNode): GainNode {
+  const g = ctx.createGain();
+  g.gain.value = level;
+  g.connect(dest);
+  return g;
+}
+
+/**
+ * The music bus (its gain is the music volume) feeding `dest` dry and through
+ * a roomy reverb, so the band sounds like it plays in a space rather than in
+ * your ear. Falls back to dry only if the convolver can't be built.
+ */
+function musicChain(ctx: AudioContext, level: number, dest: AudioNode): GainNode {
+  const g = bus(ctx, level, dest);
+  try {
+    const verb = ctx.createConvolver();
+    verb.buffer = makeImpulse(ctx, 2.4, 3);
+    const lowCut = ctx.createBiquadFilter();
+    lowCut.type = "highpass";
+    lowCut.frequency.value = 220; // keep the bass and kendang out of the tail
+    const wet = ctx.createGain();
+    wet.gain.value = MUSIC_REVERB_WET;
+    g.connect(lowCut);
+    lowCut.connect(verb);
+    verb.connect(wet);
+    wet.connect(dest);
+  } catch (err) {
+    console.debug("[soundscape] music reverb unavailable", err);
   }
-  const len = total - fade;
-  const buf = ctx.createBuffer(1, len, sr);
-  const d = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) d[i] = raw[i] ?? 0;
-  for (let i = 0; i < fade; i++) {
-    const k = i / fade;
-    d[i] = (raw[i] ?? 0) * k + (raw[total - fade + i] ?? 0) * (1 - k);
-  }
-  return buf;
+  return g;
+}
+
+/** A continuous filtered noise loop feeding `dest` through its own (initially silent) gain. */
+function streetLoop(rig: Rig, kind: "brown" | "white", filter: BiquadFilterType, freq: number, q: number, dest: AudioNode): GainNode {
+  const ctx = rig.ctx;
+  const src = ctx.createBufferSource();
+  src.buffer = kind === "brown" ? rig.brown : rig.white;
+  src.loop = true;
+  const f = ctx.createBiquadFilter();
+  f.type = filter;
+  f.frequency.value = freq;
+  f.Q.value = q;
+  const g = ctx.createGain();
+  g.gain.value = 0;
+  src.connect(f);
+  f.connect(g);
+  g.connect(dest);
+  src.start(ctx.currentTime, Math.random() * 1.5);
+  return g;
 }
 
 function ensureEngine(): Engine | null {
@@ -188,8 +453,9 @@ function ensureEngine(): Engine | null {
   }
   try {
     const ctx = new Ctor();
+    const levels = busTargets();
     const master = ctx.createGain();
-    master.gain.value = soundOn ? MASTER_LEVEL : 0;
+    master.gain.value = levels.master;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -12;
     comp.ratio.value = 4;
@@ -197,147 +463,28 @@ function ensureEngine(): Engine | null {
     comp.release.value = 0.2;
     master.connect(comp);
     comp.connect(ctx.destination);
-    const sfxBus = ctx.createGain();
-    sfxBus.gain.value = SFX_BUS_LEVEL;
-    sfxBus.connect(master);
-    const bedBus = ctx.createGain();
-    bedBus.gain.value = BED_BUS_LEVEL;
-    bedBus.connect(master);
     const rig: Rig = {
       ctx,
       brown: makeNoise(ctx, "brown"),
       white: makeNoise(ctx, "white"),
     };
-    engine = { ...rig, master, sfxBus, bedBus, synth: new Synth(rig) };
+    const streetBus = bus(ctx, levels.street, master);
+    engine = {
+      ...rig,
+      master,
+      sfxBus: bus(ctx, levels.sfx, master),
+      bedBus: bus(ctx, levels.bed, master),
+      musicBus: musicChain(ctx, levels.music, master),
+      streetBus,
+      hum: streetLoop(rig, "brown", "lowpass", 330, 0.6, streetBus),
+      water: streetLoop(rig, "white", "bandpass", 1900, 0.5, streetBus),
+      synth: new Synth(rig),
+    };
     return engine;
   } catch (err) {
     console.debug("[soundscape] Web Audio unavailable", err);
     engineFailed = true;
     return null;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Synthesis primitives
-// ---------------------------------------------------------------------------
-
-interface NoteOpts {
-  f0: number;
-  f1?: number;
-  dur: number;
-  peak: number;
-  type?: OscillatorType;
-  delay?: number;
-  attack?: number;
-  lp?: number;
-  vibHz?: number;
-  vibDepth?: number;
-  pan?: readonly [number, number];
-}
-
-interface SweepOpts {
-  f0: number;
-  f1: number;
-  q: number;
-  filter: BiquadFilterType;
-  dur: number;
-  peak: number;
-  delay?: number;
-  pan?: readonly [number, number];
-}
-
-function panNode(
-  ctx: AudioContext,
-  pan: readonly [number, number] | undefined,
-  t: number,
-  dur: number,
-  dest: AudioNode,
-): AudioNode {
-  if (!pan) return dest;
-  const p = ctx.createStereoPanner();
-  p.pan.setValueAtTime(pan[0], t);
-  p.pan.linearRampToValueAtTime(pan[1], t + Math.max(dur, 0.001));
-  p.connect(dest);
-  return p;
-}
-
-function disconnectOnEnd(src: AudioScheduledSourceNode, chain: readonly AudioNode[]): void {
-  src.onended = (): void => {
-    for (const n of chain) n.disconnect();
-  };
-}
-
-class Synth {
-  constructor(private readonly rig: Rig) {}
-
-  /** Enveloped oscillator, optional lowpass and vibrato. One-shot; self-disconnects. */
-  note(o: NoteOpts, dest: AudioNode): void {
-    const ctx = this.rig.ctx;
-    const t = ctx.currentTime + (o.delay ?? 0);
-    const osc = ctx.createOscillator();
-    osc.type = o.type ?? "sine";
-    osc.frequency.setValueAtTime(o.f0, t);
-    if (o.f1 !== undefined) osc.frequency.exponentialRampToValueAtTime(o.f1, t + o.dur);
-    const chain: AudioNode[] = [osc];
-    if (o.vibHz !== undefined) {
-      const v = ctx.createOscillator();
-      v.frequency.value = o.vibHz;
-      const vg = ctx.createGain();
-      vg.gain.value = o.vibDepth ?? 20;
-      v.connect(vg);
-      vg.connect(osc.frequency);
-      v.start(t);
-      v.stop(t + o.dur + 0.05);
-      disconnectOnEnd(v, [v, vg]);
-    }
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.linearRampToValueAtTime(o.peak, t + (o.attack ?? 0.008));
-    env.gain.exponentialRampToValueAtTime(0.0001, t + o.dur);
-    osc.connect(env);
-    chain.push(env);
-    let last: AudioNode = env;
-    if (o.lp !== undefined) {
-      const f = ctx.createBiquadFilter();
-      f.type = "lowpass";
-      f.frequency.value = o.lp;
-      env.connect(f);
-      chain.push(f);
-      last = f;
-    }
-    const outNode = panNode(ctx, o.pan, t, o.dur, dest);
-    last.connect(outNode);
-    if (outNode !== dest) chain.push(outNode);
-    osc.start(t);
-    osc.stop(t + o.dur + 0.05);
-    disconnectOnEnd(osc, chain);
-  }
-
-  /** Band-limited noise burst with a filter sweep. One-shot; self-disconnects. */
-  sweep(o: SweepOpts, dest: AudioNode): void {
-    const ctx = this.rig.ctx;
-    const t = ctx.currentTime + (o.delay ?? 0);
-    const src = ctx.createBufferSource();
-    src.buffer = this.rig.white;
-    src.loop = true;
-    const f = ctx.createBiquadFilter();
-    f.type = o.filter;
-    f.Q.value = o.q;
-    f.frequency.setValueAtTime(o.f0, t);
-    f.frequency.exponentialRampToValueAtTime(Math.max(o.f1, 1), t + o.dur);
-    const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.linearRampToValueAtTime(o.peak, t + o.dur * 0.3);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + o.dur);
-    src.connect(f);
-    f.connect(env);
-    const outNode = panNode(ctx, o.pan, t, o.dur, dest);
-    env.connect(outNode);
-    src.start(t, Math.random() * 1.5);
-    src.stop(t + o.dur + 0.05);
-    const chain: AudioNode[] = [src, f, env];
-    if (outNode !== dest) chain.push(outNode);
-    disconnectOnEnd(src, chain);
   }
 }
 
@@ -476,7 +623,7 @@ class BedBuilder {
     this.synth.sweep(o, this.out);
   }
 
-  /** Vehicle pass: bandpass noise sweeping in frequency and across the stereo field. */
+  /** Distant vehicle pass: bandpass noise sweeping in frequency and across the stereo field. */
   pass(dur: number, from: number, to: number, q: number, peak: number): void {
     const d = Math.random() < 0.5 ? -1 : 1;
     this.sweep({ f0: from, f1: to, q, filter: "bandpass", dur, peak, pan: [-0.8 * d, 0.8 * d] });
@@ -504,6 +651,44 @@ class BedBuilder {
     }
   }
 
+  /** Night insects: a pulsing high tone. */
+  crickets(gain: number): void {
+    this.every(2, 5, () => {
+      const pan = this.panPos();
+      const f = this.range(4200, 4800);
+      this.note({ f0: f, dur: this.range(0.8, 1.6), peak: gain, amHz: this.range(28, 40), amDepth: 1, attack: 0.1, pan });
+    });
+  }
+
+  /** Waves: brown noise swelling on a slow period with a sweeping lowpass. */
+  surf(periodS: number, gain: number, depth: number): void {
+    const waves = this.loop("brown", "lowpass", 500, 0.5, gain);
+    this.lfo(waves.gain.gain, 1 / periodS, depth);
+    this.lfo(waves.filter.frequency, 1 / periodS, 220);
+  }
+
+  gulls(minS: number, maxS: number): void {
+    this.every(minS, maxS, () => {
+      const pan = this.panPos();
+      this.note({ f0: 1200, f1: 1700, dur: 0.6, peak: 0.05, type: "triangle", vibHz: 22, vibDepth: 40, pan });
+      this.note({ f0: 1700, f1: 1300, dur: 0.4, peak: 0.04, type: "triangle", vibHz: 22, vibDepth: 40, delay: 0.65, pan });
+    });
+  }
+
+  /** Street vendors: the bakso seller's bowl knock "tok-tok" or the es dung-dung chime. */
+  vendors(minS: number, maxS: number): void {
+    this.every(minS, maxS, () => {
+      const pan = this.panPos();
+      if (Math.random() < 0.5) {
+        for (let k = 0; k < 4; k++) {
+          this.sweep({ f0: 1300, f1: 1200, q: 8, filter: "bandpass", dur: 0.06, rise: 0.1, peak: 0.22, delay: k * 0.18, pan });
+        }
+      } else {
+        [1046.5, 1318.5, 1046.5, 1568].forEach((f, i) => this.note({ f0: f, dur: 0.3, peak: 0.025, type: "triangle", delay: i * 0.2, pan }));
+      }
+    });
+  }
+
   stop(fadeS: number): void {
     this.alive = false;
     for (const id of this.timers) clearTimeout(id);
@@ -513,29 +698,33 @@ class BedBuilder {
     gain.cancelScheduledValues(t);
     gain.setValueAtTime(gain.value, t);
     gain.linearRampToValueAtTime(0, t + fadeS);
-    setTimeout(() => {
-      for (const n of this.nodes) {
-        try {
-          n.stop();
-        } catch (err) {
-          console.debug("[soundscape] stop failed", err);
+    setTimeout(
+      () => {
+        for (const n of this.nodes) {
+          try {
+            n.stop();
+          } catch (err) {
+            console.debug("[soundscape] stop failed", err);
+          }
         }
-      }
-      this.out.disconnect();
-    }, (fadeS + 0.2) * 1000);
+        this.out.disconnect();
+      },
+      (fadeS + 0.2) * 1000,
+    );
   }
 }
 
 // --- Bed definitions ------------------------------------------------------
+// Close-by vehicles are voiced live from the screen (see vehiclePass); beds
+// only carry the distant city and the character of each place.
 
 function buildMonas(b: BedBuilder): void {
   // Steady distant traffic wash with slow swells, plus air.
-  const wash = b.loop("brown", "lowpass", 420, 0.6, 0.6);
+  const wash = b.loop("brown", "lowpass", 420, 0.6, 0.5);
   b.lfo(wash.gain.gain, 0.06, 0.2);
   const air = b.loop("white", "bandpass", 2200, 0.5, 0.01);
   b.lfo(air.gain.gain, 0.03, 0.004);
-  b.every(5, 10, () => b.pass(b.range(2.5, 4), 260, 900, 1.2, 0.14));
-  b.every(25, 45, () => b.pass(1.6, 500, 1800, 2.2, 0.07));
+  b.every(25, 45, () => b.pass(3.5, 260, 700, 1.2, 0.06));
   b.every(40, 70, () => b.horn([400, 406], 0));
   b.every(3, 7, () => b.chirps());
   // Distant KRL train: low rumble and a two-tone horn.
@@ -561,15 +750,6 @@ function buildKotatua(b: BedBuilder): void {
     b.note({ f0: 2400, dur: 1.2, peak: 0.07, pan });
     b.note({ f0: 3100, dur: 1.0, peak: 0.035, delay: 0.05, pan });
   });
-  // Short original brass-and-drum motif in a pelog-like set, with kendang taps.
-  b.every(50, 90, () => {
-    const seq = [293.66, 329.63, 392, 440, 392, 329.63];
-    seq.forEach((f, i) => {
-      const d = i * 0.32;
-      b.note({ f0: f, dur: 0.5, peak: 0.03, type: "sawtooth", lp: 900, delay: d });
-      b.sweep({ f0: 180, f1: 120, q: 1, filter: "bandpass", dur: 0.1, peak: 0.18, delay: d });
-    });
-  });
   // Footsteps on stone.
   b.every(8, 14, () => {
     for (const d of [0, 0.35]) {
@@ -578,32 +758,13 @@ function buildKotatua(b: BedBuilder): void {
   });
 }
 
-const KEMANG_CHORDS: readonly (readonly number[])[] = [
-  [220, 261.63, 329.63, 392],
-  [174.61, 220, 261.63, 329.63],
-];
-
 function buildKemang(b: BedBuilder): void {
   // Busy café street crowd.
   const crowd = b.loop("brown", "bandpass", 800, 0.6, 0.1);
   b.lfo(crowd.gain.gain, 0.2, 0.04);
   // Neon buzz.
-  b.drone("sine", 100, 0.005);
-  b.drone("sine", 200, 0.002);
-  // Slow two-chord lounge pad.
-  const setChord = b.pad(0.012, KEMANG_CHORDS[0] ?? []);
-  let chordIndex = 0;
-  b.every(
-    12,
-    12,
-    () => {
-      chordIndex = 1 - chordIndex;
-      setChord(KEMANG_CHORDS[chordIndex] ?? []);
-    },
-    12,
-  );
-  // Denser ojek passes.
-  b.every(6, 12, () => b.pass(b.range(1.2, 1.8), 700, 2000, 2.5, 0.09));
+  b.drone("sine", 100, 0.004);
+  b.drone("sine", 200, 0.0015);
   // Glass clink.
   b.every(15, 25, () => {
     const pan = b.panPos();
@@ -615,25 +776,18 @@ function buildKemang(b: BedBuilder): void {
     b.sweep({ f0: 900, f1: 1200, q: 0.8, filter: "bandpass", dur: 1.5, peak: 0.05, pan: b.panPos() });
   });
   // Mall PA chime.
-  b.every(20, 20, () => {
+  b.every(30, 50, () => {
     b.note({ f0: 1046.5, dur: 0.6, peak: 0.04 });
     b.note({ f0: 1318.5, dur: 0.6, peak: 0.03, delay: 0.25 });
   });
+  b.vendors(35, 60);
 }
 
 function buildAncol(b: BedBuilder): void {
-  // Surf with a slow ~9 s swell and a sweeping lowpass.
-  const waves = b.loop("brown", "lowpass", 500, 0.5, 0.55);
-  b.lfo(waves.gain.gain, 1 / 9, 0.3);
-  b.lfo(waves.filter.frequency, 1 / 9, 220);
+  b.surf(9, 0.55, 0.3);
   const wind = b.loop("white", "bandpass", 600, 0.5, 0.035);
   b.lfo(wind.gain.gain, 0.05, 0.02);
-  // Seagull calls: pitch-swept tones with vibrato.
-  b.every(8, 15, () => {
-    const pan = b.panPos();
-    b.note({ f0: 1200, f1: 1700, dur: 0.6, peak: 0.05, type: "triangle", vibHz: 22, vibDepth: 40, pan });
-    b.note({ f0: 1700, f1: 1300, dur: 0.4, peak: 0.04, type: "triangle", vibHz: 22, vibDepth: 40, delay: 0.65, pan });
-  });
+  b.gulls(8, 15);
   // Fairground calliope fragment (original arpeggio).
   b.every(20, 40, () => {
     const pan = b.panPos();
@@ -652,6 +806,129 @@ function buildAncol(b: BedBuilder): void {
   });
 }
 
+function buildCity(b: BedBuilder): void {
+  // Shopping street: crowd murmur, pigeons, vendors, the odd shop jingle.
+  const town = b.loop("brown", "lowpass", 520, 0.5, 0.3);
+  b.lfo(town.gain.gain, 0.05, 0.08);
+  const crowd = b.loop("brown", "bandpass", 850, 0.6, 0.07);
+  b.lfo(crowd.gain.gain, 0.17, 0.03);
+  b.every(5, 9, () => b.sweep({ f0: 850, f1: 1150, q: 0.8, filter: "bandpass", dur: 1.4, peak: 0.04, pan: b.panPos() }));
+  b.every(4, 8, () => b.chirps());
+  b.vendors(20, 40);
+  // Minimarket door chime.
+  b.every(30, 55, () => {
+    const pan = b.panPos();
+    [1318.5, 1046.5].forEach((f, i) => b.note({ f0: f, dur: 0.5, peak: 0.03, delay: i * 0.25, pan }));
+  });
+}
+
+function buildFarm(b: BedBuilder): void {
+  // Cool highland breeze over the fields.
+  const wind = b.loop("white", "bandpass", 500, 0.4, 0.05);
+  b.lfo(wind.gain.gain, 0.04, 0.03);
+  b.lfo(wind.filter.frequency, 0.03, 150);
+  b.every(3, 6, () => b.chirps());
+  // Cow moo.
+  b.every(25, 45, () => {
+    const pan = b.panPos();
+    b.note({ f0: 150, f1: 115, dur: 1.4, peak: 0.07, type: "sawtooth", lp: 600, attack: 0.25, vibHz: 4, vibDepth: 4, pan });
+  });
+  // Rooster crow in the distance.
+  b.every(40, 80, () => {
+    const pan = b.panPos();
+    b.note({ f0: 520, f1: 760, dur: 0.35, peak: 0.03, type: "sawtooth", lp: 1800, vibHz: 9, vibDepth: 25, pan });
+    b.note({ f0: 760, f1: 440, dur: 0.9, peak: 0.03, type: "sawtooth", lp: 1800, vibHz: 9, vibDepth: 25, delay: 0.35, pan });
+  });
+  // Angklung shake from a nearby school.
+  b.every(45, 75, () => {
+    const pan = b.panPos();
+    [784, 880, 988].forEach((f, i) => b.note({ f0: f, dur: 0.6, peak: 0.02, type: "triangle", amHz: 14, amDepth: 1, delay: i * 0.4, pan }));
+  });
+}
+
+function buildTemple(b: BedBuilder): void {
+  // Open temple grounds: soft wind, birds, a distant gong and kenong.
+  const wind = b.loop("white", "bandpass", 450, 0.4, 0.04);
+  b.lfo(wind.gain.gain, 0.03, 0.02);
+  const town = b.loop("brown", "lowpass", 380, 0.5, 0.15);
+  b.lfo(town.gain.gain, 0.05, 0.05);
+  b.every(3, 7, () => b.chirps());
+  b.every(35, 60, () => {
+    b.note({ f0: 65, dur: 5, peak: 0.08, attack: 0.02, vibHz: 0.9, vibDepth: 1 });
+    b.note({ f0: 131, dur: 3, peak: 0.02, attack: 0.02 });
+  });
+  b.every(15, 30, () => {
+    const pan = b.panPos();
+    b.sweep({ f0: 900, f1: 800, q: 1, filter: "bandpass", dur: 0.05, peak: 0.08, pan });
+    b.sweep({ f0: 900, f1: 800, q: 1, filter: "bandpass", dur: 0.05, peak: 0.08, delay: 0.4, pan });
+  });
+  b.crickets(0.006);
+}
+
+function buildHarbour(b: BedBuilder): void {
+  // Tanjung Perak: water slap, cranes, ship horns, gulls.
+  const water = b.loop("brown", "lowpass", 300, 0.5, 0.4);
+  b.lfo(water.gain.gain, 0.15, 0.12);
+  b.drone("sine", 55, 0.008);
+  b.gulls(10, 20);
+  b.every(50, 90, () => {
+    b.note({ f0: 110, dur: 2.5, peak: 0.06, type: "sawtooth", lp: 500, attack: 0.1 });
+    b.note({ f0: 138.6, dur: 2.5, peak: 0.04, type: "sawtooth", lp: 500, attack: 0.1 });
+  });
+  // Container crane clank and chain.
+  b.every(12, 25, () => {
+    const pan = b.panPos();
+    b.note({ f0: 210, f1: 180, dur: 0.5, peak: 0.06, type: "triangle", pan });
+    b.note({ f0: 523, dur: 0.6, peak: 0.02, type: "triangle", delay: 0.01, pan });
+    for (let k = 0; k < 6; k++) b.sweep({ f0: 3000, f1: 2800, q: 4, filter: "bandpass", dur: 0.03, rise: 0.1, peak: 0.04, delay: 0.6 + k * 0.07, pan });
+  });
+}
+
+function buildBeach(b: BedBuilder): void {
+  b.surf(8, 0.5, 0.28);
+  const wind = b.loop("white", "bandpass", 700, 0.5, 0.03);
+  b.lfo(wind.gain.gain, 0.05, 0.015);
+  b.gulls(10, 18);
+  // Beach-bar chatter and laughter.
+  b.every(6, 12, () => b.sweep({ f0: 900, f1: 1300, q: 0.8, filter: "bandpass", dur: 1.2, peak: 0.03, pan: b.panPos() }));
+}
+
+function buildCliff(b: BedBuilder): void {
+  // Big surf far below, strong wind across the clifftop.
+  b.surf(11, 0.65, 0.35);
+  const wind = b.loop("white", "bandpass", 450, 0.6, 0.06);
+  b.lfo(wind.gain.gain, 0.07, 0.04);
+  b.lfo(wind.filter.frequency, 0.05, 200);
+  b.gulls(14, 26);
+  b.every(30, 50, () => b.note({ f0: 1046.5, dur: 1.4, peak: 0.02, vibHz: 0.8, vibDepth: 2 }));
+}
+
+function buildJungle(b: BedBuilder): void {
+  // Ubud: rice-field irrigation trickle, frogs, insects, jungle birds.
+  const stream = b.loop("white", "bandpass", 2600, 0.7, 0.02);
+  b.lfo(stream.gain.gain, 0.4, 0.008);
+  b.crickets(0.008);
+  b.every(3, 6, () => b.chirps());
+  // Frog chorus.
+  b.every(4, 9, () => {
+    const pan = b.panPos();
+    for (let k = 0; k < 3; k++) b.note({ f0: 280, f1: 240, dur: 0.12, peak: 0.04, type: "square", lp: 900, delay: k * 0.22, pan });
+  });
+  // Tokek gecko call.
+  b.every(40, 70, () => {
+    const pan = b.panPos();
+    for (let k = 0; k < 4; k++) {
+      b.note({ f0: 420, f1: 300, dur: 0.18, peak: 0.04, type: "sawtooth", lp: 1200, delay: k * 0.9, pan });
+      b.note({ f0: 300, f1: 260, dur: 0.2, peak: 0.03, type: "sawtooth", lp: 1000, delay: k * 0.9 + 0.22, pan });
+    }
+  });
+  // Wind chime in a homestay garden.
+  b.every(15, 30, () => {
+    const pan = b.panPos();
+    [1568, 1760, 2093, 2349].forEach((f) => b.note({ f0: f, dur: 1.4, peak: 0.012, delay: b.range(0, 0.8), pan }));
+  });
+}
+
 function buildDefault(b: BedBuilder): void {
   // Soft town wash and birds.
   const town = b.loop("brown", "lowpass", 600, 0.5, 0.3);
@@ -664,6 +941,13 @@ const BED_BUILDERS: Readonly<Record<BedKey, (b: BedBuilder) => void>> = {
   kotatua: buildKotatua,
   kemang: buildKemang,
   ancol: buildAncol,
+  city: buildCity,
+  farm: buildFarm,
+  temple: buildTemple,
+  harbour: buildHarbour,
+  beach: buildBeach,
+  cliff: buildCliff,
+  jungle: buildJungle,
   default: buildDefault,
 };
 
@@ -671,26 +955,101 @@ const BED_BUILDERS: Readonly<Record<BedKey, (b: BedBuilder) => void>> = {
 // SFX definitions
 // ---------------------------------------------------------------------------
 
-function thunk(s: Synth, dest: AudioNode, delay: number, f: number): void {
-  s.note({ f0: f, f1: f * 0.5, dur: 0.12, peak: 0.45, delay }, dest);
-  s.sweep({ f0: 1200, f1: 1200, q: 2, filter: "bandpass", dur: 0.03, peak: 0.25, delay }, dest);
+type Pan = readonly [number, number] | undefined;
+type SfxBuilder = (s: Synth, dest: AudioNode, pan: Pan) => void;
+
+function thunk(s: Synth, dest: AudioNode, delay: number, f: number, pan?: Pan): void {
+  s.note({ f0: f, f1: f * 0.5, dur: 0.12, peak: 0.45, delay, pan }, dest);
+  s.sweep({ f0: 1200, f1: 1200, q: 2, filter: "bandpass", dur: 0.03, peak: 0.25, delay, pan }, dest);
 }
 
-const SFX_BUILDERS: Readonly<Record<SfxName, (s: Synth, dest: AudioNode) => void>> = {
-  coin: (s, d) => {
-    s.note({ f0: 1318.5, dur: 0.2, peak: 0.22, type: "triangle" }, d);
-    s.note({ f0: 1975.5, dur: 0.32, peak: 0.2, type: "triangle", delay: 0.08 }, d);
+function arp(s: Synth, d: AudioNode, freqs: readonly number[], step: number, o: Partial<NoteOpts> = {}): void {
+  freqs.forEach((f, i) => s.note({ f0: f, dur: 0.25, peak: 0.16, type: "triangle", ...o, delay: (o.delay ?? 0) + i * step }, d));
+}
+
+function chord(s: Synth, d: AudioNode, freqs: readonly number[], o: Partial<NoteOpts> & { dur: number; peak: number }): void {
+  for (const f of freqs) s.note({ type: "triangle", ...o, f0: f }, d);
+}
+
+const SFX_BUILDERS: Readonly<Record<SfxName, SfxBuilder>> = {
+  // --- kitchen and floor ---
+  coin: (s, d, pan) => {
+    s.note({ f0: 1318.5, dur: 0.2, peak: 0.22, type: "triangle", pan }, d);
+    s.note({ f0: 1975.5, dur: 0.32, peak: 0.2, type: "triangle", delay: 0.08, pan }, d);
   },
-  order: (s, d) => {
-    s.note({ f0: 880, dur: 1.1, peak: 0.16 }, d);
-    s.note({ f0: 2430, dur: 0.5, peak: 0.04 }, d);
+  order: (s, d, pan) => {
+    // Pen on the order pad and a soft "ting".
+    for (let k = 0; k < 3; k++) s.sweep({ f0: 4200, f1: 3600, q: 2, filter: "bandpass", dur: 0.06, rise: 0.2, peak: 0.06, delay: k * 0.07, pan }, d);
+    s.note({ f0: 880, dur: 0.9, peak: 0.1, delay: 0.22, pan }, d);
   },
-  sizzle: (s, d) => {
-    s.sweep({ f0: 3800, f1: 3000, q: 0.6, filter: "bandpass", dur: 0.7, peak: 0.22 }, d);
+  sizzle: (s, d, pan) => {
+    s.sweep({ f0: 3800, f1: 3000, q: 0.6, filter: "bandpass", dur: 0.7, peak: 0.22, pan }, d);
+    // Wok toss.
+    s.sweep({ f0: 600, f1: 300, q: 1.2, filter: "bandpass", dur: 0.15, rise: 0.2, peak: 0.12, delay: 0.25, pan }, d);
   },
-  build: (s, d) => {
-    thunk(s, d, 0, 220);
-    thunk(s, d, 0.14, 260);
+  grill: (s, d, pan) => {
+    s.sweep({ f0: 3200, f1: 2600, q: 0.5, filter: "bandpass", dur: 1.1, peak: 0.18, pan }, d);
+    // Charcoal crackle.
+    for (let k = 0; k < 6; k++) {
+      s.sweep({ f0: 2500 + Math.random() * 2000, f1: 2000, q: 5, filter: "bandpass", dur: 0.02, rise: 0.1, peak: 0.12, delay: Math.random() * 1.0, pan }, d);
+    }
+  },
+  pour: (s, d, pan) => {
+    // Glass filling (resonance rises as it fills), then ice cubes.
+    s.sweep({ f0: 500, f1: 1500, q: 3, filter: "bandpass", dur: 0.7, rise: 0.15, peak: 0.12, pan }, d);
+    s.note({ f0: 3100, dur: 0.12, peak: 0.06, type: "triangle", delay: 0.75, pan }, d);
+    s.note({ f0: 2600, dur: 0.12, peak: 0.05, type: "triangle", delay: 0.86, pan }, d);
+  },
+  simmer: (s, d, pan) => {
+    // Broth bubbling in the pot.
+    s.sweep({ f0: 500, f1: 400, q: 0.7, filter: "lowpass", dur: 1.1, peak: 0.08, pan }, d);
+    for (let k = 0; k < 6; k++) {
+      const f = 250 + Math.random() * 250;
+      s.note({ f0: f, f1: f * 1.8, dur: 0.06, peak: 0.07, attack: 0.004, delay: k * 0.15 + Math.random() * 0.08, pan }, d);
+    }
+  },
+  chop: (s, d, pan) => {
+    for (let k = 0; k < 4; k++) {
+      s.sweep({ f0: 1100, f1: 900, q: 2, filter: "bandpass", dur: 0.04, rise: 0.1, peak: 0.25, delay: k * 0.14, pan }, d);
+      s.note({ f0: 190, f1: 120, dur: 0.06, peak: 0.12, delay: k * 0.14, pan }, d);
+    }
+  },
+  ready: (s, d, pan) => {
+    // The counter bell at the pass.
+    s.note({ f0: 1568, dur: 1.0, peak: 0.14, attack: 0.002, pan }, d);
+    s.note({ f0: 1568 * 2.4, dur: 0.4, peak: 0.03, attack: 0.002, pan }, d);
+  },
+  serve: (s, d, pan) => {
+    s.note({ f0: 160, f1: 100, dur: 0.08, peak: 0.2, pan }, d);
+    s.note({ f0: 2100, dur: 0.12, peak: 0.08, type: "triangle", delay: 0.01, pan }, d);
+    s.note({ f0: 3150, dur: 0.08, peak: 0.04, type: "triangle", delay: 0.02, pan }, d);
+  },
+  arrive: (s, d, pan) => {
+    // Door wind chime.
+    s.note({ f0: 1318.5, dur: 0.8, peak: 0.06, attack: 0.003, pan }, d);
+    s.note({ f0: 1760, dur: 0.8, peak: 0.05, attack: 0.003, delay: 0.12, pan }, d);
+  },
+  eat: (s, d, pan) => {
+    // Spoon on the plate.
+    s.note({ f0: 2900, dur: 0.07, peak: 0.05, type: "triangle", pan }, d);
+    s.note({ f0: 3400, dur: 0.06, peak: 0.03, type: "triangle", delay: 0.12, pan }, d);
+  },
+  cashier: (s, d, pan) => {
+    // Register drawer "cha-ching".
+    s.sweep({ f0: 5000, f1: 4000, q: 0.8, filter: "highpass", dur: 0.12, rise: 0.1, peak: 0.12, pan }, d);
+    arp(s, d, [1318.5, 1975.5, 2637], 0.07, { delay: 0.12, peak: 0.16, pan });
+  },
+  tipPop: (s, d, pan) => {
+    s.note({ f0: 420, f1: 980, dur: 0.1, peak: 0.12, pan }, d);
+  },
+  tip: (s, d, pan) => {
+    arp(s, d, [1318.5, 1568, 1975.5, 2349, 2637], 0.06, { peak: 0.14, pan });
+  },
+
+  // --- events and progress ---
+  build: (s, d, pan) => {
+    thunk(s, d, 0, 220, pan);
+    thunk(s, d, 0.14, 260, pan);
   },
   rush: (s, d) => {
     [523.25, 659.25, 783.99].forEach((f, i) => {
@@ -699,13 +1058,93 @@ const SFX_BUILDERS: Readonly<Record<SfxName, (s: Synth, dest: AudioNode) => void
       s.sweep({ f0: 2000, f1: 1200, q: 1.5, filter: "bandpass", dur: 0.05, peak: 0.14, delay }, d);
     });
   },
+  rushEnd: (s, d) => {
+    arp(s, d, [783.99, 659.25, 523.25], 0.14, { peak: 0.12, dur: 0.35 });
+  },
+  hire: (s, d) => {
+    // A cheerful "hai!" up-step.
+    s.note({ f0: 523.25, f1: 600, dur: 0.14, peak: 0.12, type: "square", lp: 1800 }, d);
+    s.note({ f0: 783.99, f1: 880, dur: 0.25, peak: 0.12, type: "square", lp: 1800, delay: 0.13 }, d);
+  },
+  upgrade: (s, d) => {
+    arp(s, d, [1046.5, 1318.5, 1568, 2093], 0.06, { type: "sine", peak: 0.12, dur: 0.4 });
+  },
+  levelup: (s, d) => {
+    arp(s, d, [523.25, 659.25, 783.99], 0.1, { peak: 0.14 });
+    chord(s, d, [1046.5, 1318.5, 1568], { dur: 0.7, peak: 0.08, delay: 0.3 });
+  },
+  goal: (s, d) => {
+    chord(s, d, [523.25, 659.25], { dur: 0.2, peak: 0.1 });
+    chord(s, d, [783.99, 987.77], { dur: 0.2, peak: 0.1, delay: 0.18 });
+    chord(s, d, [1046.5, 1318.5, 1568], { dur: 0.9, peak: 0.08, delay: 0.36 });
+  },
+  fanfare: (s, d) => {
+    // Brassy opening fanfare with a gong underneath.
+    const brass = { type: "sawtooth" as const, lp: 1800, attack: 0.02 };
+    [392, 523.25, 659.25].forEach((f, i) => s.note({ ...brass, f0: f, dur: 0.2, peak: 0.08, delay: i * 0.14 }, d));
+    chord(s, d, [523.25, 659.25, 783.99, 1046.5], { ...brass, dur: 1.4, peak: 0.05, delay: 0.45 });
+    s.note({ f0: 65, dur: 2.0, peak: 0.2, attack: 0.02, vibHz: 0.9, vibDepth: 1.2, delay: 0.45 }, d);
+  },
+  travel: (s, d) => {
+    s.sweep({ f0: 300, f1: 2200, q: 1.2, filter: "bandpass", dur: 0.45, rise: 0.6, peak: 0.16, pan: [-0.6, 0.6] }, d);
+    s.sweep({ f0: 2200, f1: 500, q: 1.2, filter: "bandpass", dur: 0.4, rise: 0.2, peak: 0.08, delay: 0.42, pan: [0.6, 0.2] }, d);
+  },
+
+  // --- interface ---
   click: (s, d) => {
     s.note({ f0: 1800, dur: 0.03, peak: 0.18 }, d);
+  },
+  open: (s, d) => {
+    s.sweep({ f0: 700, f1: 1700, q: 1.4, filter: "bandpass", dur: 0.14, rise: 0.4, peak: 0.08 }, d);
+    s.note({ f0: 620, f1: 930, dur: 0.1, peak: 0.08 }, d);
+  },
+  close: (s, d) => {
+    s.sweep({ f0: 1700, f1: 700, q: 1.4, filter: "bandpass", dur: 0.14, rise: 0.4, peak: 0.07 }, d);
+    s.note({ f0: 930, f1: 620, dur: 0.1, peak: 0.07 }, d);
+  },
+  deny: (s, d) => {
+    s.note({ f0: 233, dur: 0.12, peak: 0.1, type: "square", lp: 900 }, d);
+    s.note({ f0: 196, dur: 0.2, peak: 0.1, type: "square", lp: 900, delay: 0.13 }, d);
+  },
+
+  // --- street life ---
+  shutter: (s, d, pan) => {
+    s.sweep({ f0: 3500, f1: 3000, q: 1, filter: "highpass", dur: 0.02, rise: 0.1, peak: 0.12, pan }, d);
+    s.sweep({ f0: 2500, f1: 2200, q: 1, filter: "bandpass", dur: 0.03, rise: 0.1, peak: 0.1, delay: 0.07, pan }, d);
+  },
+  flock: (s, d, pan) => {
+    // Wing flutter as a flock takes off.
+    for (let k = 0; k < 10; k++) {
+      s.sweep({ f0: 1200, f1: 900, q: 1, filter: "bandpass", dur: 0.06, rise: 0.2, peak: 0.07 * (1 - k / 12), delay: k * 0.07, pan }, d);
+    }
+  },
+  meow: (s, d, pan) => {
+    const o = { type: "triangle" as const, lp: 2600, vibHz: 6, vibDepth: 15, pan };
+    s.note({ ...o, f0: 520, f1: 820, dur: 0.25, peak: 0.06, attack: 0.05 }, d);
+    s.note({ ...o, f0: 820, f1: 480, dur: 0.35, peak: 0.06, delay: 0.22 }, d);
+  },
+  cluck: (s, d, pan) => {
+    [0, 0.14, 0.28, 0.5].forEach((t, i) => {
+      s.note({ f0: i === 3 ? 900 : 700, f1: i === 3 ? 600 : 560, dur: i === 3 ? 0.22 : 0.08, peak: 0.04, type: "square", lp: 1600, delay: t, pan }, d);
+    });
+  },
+  neigh: (s, d, pan) => {
+    s.note({ f0: 950, f1: 560, dur: 0.9, peak: 0.04, type: "sawtooth", lp: 2200, vibHz: 9, vibDepth: 60, attack: 0.05, pan }, d);
+    s.sweep({ f0: 800, f1: 500, q: 1, filter: "bandpass", dur: 0.25, rise: 0.2, peak: 0.08, delay: 0.85, pan }, d);
+  },
+  coo: (s, d, pan) => {
+    for (const t of [0, 0.45]) s.note({ f0: 430, f1: 380, dur: 0.35, peak: 0.06, amHz: 11, amDepth: 0.8, attack: 0.05, delay: t, pan }, d);
+  },
+  monkey: (s, d, pan) => {
+    for (let k = 0; k < 4; k++) s.note({ f0: 900, f1: 1400, dur: 0.1, peak: 0.04, type: "triangle", delay: k * 0.15, pan }, d);
+  },
+  deer: (s, d, pan) => {
+    s.note({ f0: 720, f1: 480, dur: 0.5, peak: 0.04, type: "triangle", vibHz: 7, vibDepth: 20, attack: 0.04, pan }, d);
   },
 };
 
 // ---------------------------------------------------------------------------
-// Beds: crossfade
+// Beds and music: crossfades
 // ---------------------------------------------------------------------------
 
 function startBed(e: Engine, key: BedKey): Bed {
@@ -720,51 +1159,108 @@ function startBed(e: Engine, key: BedKey): Bed {
   return { key, builder };
 }
 
+function syncMusic(e: Engine): void {
+  if (!musicOn || currentId === null) {
+    music?.stop(MUSIC_FADE_S / 2);
+    music = null;
+    return;
+  }
+  const style = STYLES[musicStyleFor(currentId)];
+  if (music && music.style.id === style.id) return;
+  music?.stop(MUSIC_FADE_S);
+  musicSeed += 7;
+  music = new MusicPlayer(e.ctx, e.synth, e.musicBus, style, musicSeed);
+  music.setRush(rushOn);
+  music.start(MUSIC_FADE_S);
+}
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
 
-/** Crossfades (about 1.5 s) to the ambient bed for a location id. Same id is a no-op. */
+/** Crossfades (about 1.5 s) to the ambient bed and city music for a location id. Same id is a no-op. */
 export function setLocation(id: string): void {
   if (id === currentId) return;
   currentId = id;
-  const key = resolveBedKey(id);
   const e = ensureEngine();
   if (!e) return;
+  syncMusic(e);
+  const key = resolveBedKey(id);
   if (currentBed && currentBed.key === key) return;
   if (currentBed) currentBed.builder.stop(BED_FADE_S);
   currentBed = startBed(e, key);
 }
 
 /** Plays a short synthesised one-shot, rate-limited per name and by a global voice cap. */
-export function playSfx(name: SfxName): void {
+export function playSfx(name: SfxName, opts: SfxOpts = {}): void {
   const e = engine;
   if (!e || !soundOn) return;
   if (e.ctx.state !== "running") return;
   if (!limiter.tryAcquire(name, nowMs())) return;
   try {
     const out = e.ctx.createGain();
+    out.gain.value = clamp(opts.gain ?? 1, 0, 1);
     out.connect(e.sfxBus);
-    SFX_BUILDERS[name](e.synth, out);
-    setTimeout(() => {
-      out.disconnect();
-      limiter.release();
-    }, (SFX_DURATION_S[name] + 0.1) * 1000);
+    const p = opts.pan;
+    SFX_BUILDERS[name](e.synth, out, p === undefined ? undefined : [p, p]);
+    setTimeout(
+      () => {
+        out.disconnect();
+        limiter.release();
+      },
+      (SFX_DURATION_S[name] + 0.1) * 1000,
+    );
   } catch (err) {
     limiter.release();
     console.debug("[soundscape] sfx failed", name, err);
   }
 }
 
-export function setSoundEnabled(on: boolean): void {
-  soundOn = on;
-  writeStoredSound(on);
+export interface PassRequest {
+  /** Stereo position where the vehicle is, -1..1. */
+  readonly pan: number;
+  /** Screen direction of travel. */
+  readonly dir: -1 | 1;
+  /** Loudness 0..1. */
+  readonly level: number;
+}
+
+/** A vehicle drove into view: play its pass-by (and sometimes its horn or bell). */
+export function vehiclePass(key: string, req: PassRequest): void {
+  const e = engine;
+  if (!e || !soundOn || e.ctx.state !== "running") return;
+  if (req.level <= 0.02) return;
+  const family = vehicleFamily(key);
+  if (!trafficLimiter.tryAcquire(family, nowMs())) return;
+  try {
+    playPass(e.synth, e.streetBus, family, { ...req, horn: Math.random() < HORN_CHANCE[family] });
+  } catch (err) {
+    console.debug("[soundscape] vehicle pass failed", key, err);
+  }
+  setTimeout(() => trafficLimiter.release(), PASS_DURATION_S[family] * 1000);
+}
+
+/** Continuous street layers: traffic hum from motor vehicles in view, fountain splash. */
+export function setStreetLevels(motorInView: number, fountainsInView: number): void {
   const e = engine;
   if (!e) return;
   const t = e.ctx.currentTime;
-  e.master.gain.cancelScheduledValues(t);
-  e.master.gain.setValueAtTime(e.master.gain.value, t);
-  e.master.gain.linearRampToValueAtTime(on ? MASTER_LEVEL : 0, t + 0.05);
+  e.hum.gain.setTargetAtTime(trafficHumLevel(motorInView), t, 0.8);
+  e.water.gain.setTargetAtTime(fountainsInView > 0 ? clamp(0.05 + 0.03 * fountainsInView, 0, 0.14) : 0, t, 0.6);
+}
+
+/** Rush hour: the music picks up its tempo and percussion. */
+export function setRushMode(on: boolean): void {
+  rushOn = on;
+  music?.setRush(on);
+}
+
+export function setSoundEnabled(on: boolean): void {
+  soundOn = on;
+  writeFlag(STORAGE_KEY, on);
+  const e = engine;
+  if (!e) return;
+  applyVolumes(e);
   if (on) {
     unlockAudio();
   } else {
@@ -776,6 +1272,30 @@ export function setSoundEnabled(on: boolean): void {
 
 export function isSoundEnabled(): boolean {
   return soundOn;
+}
+
+export function setMusicEnabled(on: boolean): void {
+  musicOn = on;
+  writeFlag(MUSIC_STORAGE_KEY, on);
+  const e = engine;
+  if (e) syncMusic(e);
+}
+
+export function isMusicEnabled(): boolean {
+  return musicOn;
+}
+
+/** Sets one volume channel (0..1), applies it immediately and remembers it. */
+export function setVolume(channel: VolumeChannel, value: number): void {
+  const v = Number.isFinite(value) ? clamp(value, 0, 1) : DEFAULT_VOLUMES[channel];
+  volumes = { ...volumes, [channel]: v };
+  writeVolumes(volumes);
+  const e = engine;
+  if (e) applyVolumes(e);
+}
+
+export function getVolumes(): Volumes {
+  return volumes;
 }
 
 /** Creates or resumes the AudioContext. Call from a user gesture. */

@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.1",
   "type": "module",
-  "description": "Sebuah warung yang buka selamanya. An endless Indonesian street-food PWA game.",
+  "description": "Juragan — dari warung ke waralaba. An Indonesian street-food tycoon PWA.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

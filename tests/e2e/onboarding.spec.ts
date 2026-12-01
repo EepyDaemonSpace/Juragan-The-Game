@@ -5,7 +5,7 @@ test("boot splash resolves and canvas renders", async ({ page }) => {
   await expect(page.locator("canvas")).toBeVisible({ timeout: 10_000 });
 });
 
-test("title screen shows Warung Mimpi", async ({ page }) => {
+test("title screen shows Juragan", async ({ page }) => {
   await page.goto("/");
   // Title is drawn into the canvas, not the DOM — just prove the splash cleared.
   await page.waitForTimeout(1500);

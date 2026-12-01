@@ -5,6 +5,7 @@
 
 import type Phaser from "phaser";
 import { BASE_ASSETS, type AssetSpec } from "./assets";
+import { DESIGN_ASSETS } from "./designAssets";
 import { Pen } from "./iso";
 import { JAKARTA_ASSETS } from "./jakarta";
 import { FLORA_ASSETS } from "./flora";
@@ -22,7 +23,7 @@ import { VEHICLE_ASSETS } from "./vehicles";
  * Later sets override earlier ones key by key: the remade art (COAST_ART, …)
  * replaces the first drawings of the same keys, with the same footprints.
  */
-const ALL: readonly AssetSpec[] = [...peopleAssets(), ...BASE_ASSETS, ...KIT_ASSETS, ...VARIANT_ASSETS, ...VEHICLE_ASSETS, ...LIFE_ASSETS, ...LANDMARK_ASSETS, ...JAKARTA_ASSETS, ...FLORA_ASSETS, ...COAST_ART, ...GAMBIR_ART];
+const ALL: readonly AssetSpec[] = [...peopleAssets(), ...BASE_ASSETS, ...DESIGN_ASSETS, ...KIT_ASSETS, ...VARIANT_ASSETS, ...VEHICLE_ASSETS, ...LIFE_ASSETS, ...LANDMARK_ASSETS, ...JAKARTA_ASSETS, ...FLORA_ASSETS, ...COAST_ART, ...GAMBIR_ART];
 const LAST = new Map(ALL.map((a, i) => [a.key, i]));
 export const ASSETS: readonly AssetSpec[] = ALL.filter((a, i) => LAST.get(a.key) === i);
 
@@ -101,7 +102,7 @@ const bakedRes = new Map<string, number>();
  */
 function resFor(spec: AssetSpec, k: number): number {
   const authored = spec.res ?? ASSET_RES;
-  const base = k <= EAGER_MAX ? authored * k : k * (k > 3 ? SCENERY_DENSITY : VEHICLE_DENSITY);
+  const base = k <= EAGER_MAX ? authored * k : k * (spec.density ?? (k > 3 ? SCENERY_DENSITY : VEHICLE_DENSITY));
   const bySide = MAX_SIDE / Math.max(spec.w, spec.h);
   const byArea = Math.sqrt(MAX_PIXELS / (spec.w * spec.h));
   return Math.max(0.25, Math.min(base, bySide, byArea));

@@ -64,12 +64,37 @@ export function roundTier(g: G, x: number, by: number, w: number, h: number, col
   g.fillEllipse(x - w * 0.4, by - h * 0.35, w * 0.45, h * 0.25);
 }
 
-/** Onion-bulb spire tip (stupa / tugu / temple finial). */
+/** A glossy vertical sheen band on a rounded metal/stone form: soft wide stripe plus a bright core. */
+export function sheen(g: G, x: number, y: number, w: number, h: number, alpha = 0.4): void {
+  g.fillStyle(0xffffff, alpha * 0.55);
+  g.fillEllipse(x, y, w, h);
+  g.fillStyle(0xffffff, alpha);
+  g.fillEllipse(x - w * 0.08, y - h * 0.05, w * 0.45, h * 0.8);
+}
+
+/** A little four-point glint (polished metal sparkle). */
+export function glint(g: G, x: number, y: number, r: number): void {
+  g.fillStyle(0xffffff, 0.9);
+  g.fillCircle(x, y, r * 0.45);
+  g.fillStyle(0xffffff, 0.6);
+  g.fillRect(x - r, y - 0.5, r * 2, 1);
+  g.fillRect(x - 0.5, y - r, 1, r * 2);
+}
+
+/** Onion-bulb spire tip (stupa / tugu / temple finial): shaded, with a collar, sheen and sparkle. */
 export function onionTip(g: G, x: number, y: number, r: number, color: number): void {
+  g.fillStyle(shade(color, 0.72), 1);
+  g.fillEllipse(x, y - r * 0.15, r * 2.3, r * 0.9);
   g.fillStyle(color, 1);
   g.fillCircle(x, y - r, r);
   g.fillEllipse(x, y - r * 2.2, r * 1.1, r * 1.6);
   g.fillCircle(x, y - r * 3.1, r * 0.45);
-  g.fillStyle(0xffffff, 0.35);
-  g.fillCircle(x - r * 0.35, y - r * 1.35, r * 0.35);
+  // shaded right side of the bulb
+  g.fillStyle(shade(color, 0.78), 0.8);
+  g.fillEllipse(x + r * 0.5, y - r * 0.9, r * 0.9, r * 1.4);
+  g.fillStyle(shade(color, 1.3), 1);
+  g.fillEllipse(x, y - r * 1.95, r * 1.4, r * 0.4);
+  g.fillStyle(0xffffff, 0.5);
+  g.fillCircle(x - r * 0.38, y - r * 1.3, r * 0.34);
+  glint(g, x - r * 0.4, y - r * 1.5, Math.max(1.6, r * 0.38));
 }

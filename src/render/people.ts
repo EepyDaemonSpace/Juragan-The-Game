@@ -1,65 +1,37 @@
 /**
- * Chibi people: guests, chefs and waiters in a 2D chibi style — a big round
- * head (about half the height), large shiny eyes, rosy cheeks, a small body
- * and stubby limbs, all with a soft dark ink outline.
+ * Chibi people: guests, chefs, waiters, farmers and vehicle riders. The
+ * figure itself (shapes, sticker outline, cel shading, faces, hair, body
+ * types) lives in chibiFigure.ts so the UI stickers and stall portraits share
+ * it; this module casts the characters and bakes them.
  *
- * The outline is done the cartoon way: every body part is first drawn as a
- * slightly larger ink silhouette, then the colours go on top, so overlapping
- * parts merge into one clean outline. Figures face right; the scene mirrors
- * them to face left. Frames: 0/1 walking, 2 sitting.
+ * Figures face right; the scene mirrors them to face left. Frames: 0/1
+ * walking, 2 sitting. Riders reuse the figure in a riding pose (`drawRider`),
+ * drawn into the vehicle textures.
  */
 
 import type Phaser from "phaser";
 import type { AssetSpec } from "./assets";
-import { shade } from "./iso";
+import { BOTTOMS, HAIR, HIJABS, IRIS, type Build, type Eyes, type Hair, type Look, type Mark, type Pattern, type Pose, type Role, SHIRTS, SHOES, SKIN, at, figureOps, hipOf, shadowOp } from "./chibiFigure";
+import { drawOps, transform } from "./vec";
 
-export type PersonRole = "guest" | "chef" | "waiter" | "farmer";
+export type PersonRole = Role;
 
 /** Farmers and tea pickers (caping hats) have their own small set of looks. */
 export const FARMER_LOOKS = 4;
-export type PersonFrame = 0 | 1 | 2;
+/** 0/1 walking toward the camera, 2 sitting, 3/4 walking away (seen from behind). */
+export type PersonFrame = 0 | 1 | 2 | 3 | 4;
 
-export const GUEST_LOOKS = 16;
-
-// Must match INK in registry.ts so people and objects share one outline colour.
-const INK = 0x3a2a33;
-const OUT = 1.7;
-
-const SKIN = [0xffdcc0, 0xf0c09a, 0xd9a07a, 0xb87a55, 0x8f5a3c] as const;
-const HAIR = [0x2b2028, 0x4a2f24, 0x6b4430, 0x1c1c2a, 0x8a5a3a] as const;
-const SHIRTS = [0xff7a6e, 0x6fa8ff, 0x6fd38a, 0xffc94d, 0xb08cff, 0x4fd1d9, 0xff9fca, 0xffffff, 0xff9a4d, 0x8fd65a, 0xf2e2c4, 0x5b7bd6] as const;
-const BOTTOMS = [0x3f4a6b, 0x5a4636, 0x2d2d38, 0x6b7fa8, 0x8a6a4a] as const;
-const SKIRTS = [0xd9484f, 0x2f5f8f, 0x8a4a7a, 0x3c6e57, 0xe8a03a] as const;
-const HIJABS = [0xf2a0b8, 0x6fa8ff, 0x3fa37a, 0xf2c46b, 0xb08cff, 0xffffff, 0x8a4a6a] as const;
-
-type Hair = "short" | "long" | "bun" | "hijab" | "peci" | "ponytail" | "curly" | "cap" | "caping";
-type Pattern = "plain" | "stripes" | "batik";
-
-interface Look {
-  readonly skin: number;
-  readonly hair: number;
-  readonly hairStyle: Hair;
-  readonly shirt: number;
-  readonly pattern: Pattern;
-  readonly bottom: number;
-  readonly skirt: boolean;
-  readonly glasses: boolean;
-  readonly backpack: number | null;
-  readonly cap: number;
-  readonly hijab: number;
-  readonly smile: "smile" | "open" | "cat";
-}
+/** The walk frame for a step phase (0 or 1), from behind when heading up the screen. */
+export const walkFrame = (phase: number, away: boolean): PersonFrame => ((away ? 3 : 0) + (phase % 2)) as PersonFrame;
 
 const HAIRS: readonly Hair[] = ["short", "hijab", "long", "peci", "ponytail", "hijab", "curly", "short", "bun", "cap", "long", "short", "hijab", "ponytail", "peci", "cap"];
 const PATTERNS: readonly Pattern[] = ["plain", "stripes", "plain", "batik", "plain", "stripes", "batik", "plain"];
 
-function at<T>(arr: readonly T[], i: number): T {
-  const v = arr[((i % arr.length) + arr.length) % arr.length];
-  if (v === undefined) throw new Error("empty palette");
-  return v;
-}
-
-function guestLook(i: number): Look {
+/**
+ * A plain look from the palettes: no body type, face style or prop. Riders,
+ * the UI owner/staff stickers and the stall portraits start from this.
+ */
+export function baseLook(i: number): Look {
   const hairStyle = at(HAIRS, i);
   const feminine = hairStyle === "long" || hairStyle === "hijab" || hairStyle === "bun" || hairStyle === "ponytail";
   return {
@@ -71,11 +43,87 @@ function guestLook(i: number): Look {
     bottom: at(BOTTOMS, i * 2 + 1),
     skirt: feminine && i % 2 === 0,
     glasses: i % 5 === 2,
-    backpack: i % 6 === 4 ? at([0x2f7fd8, 0xe5302c, 0x37a85a], i) : null,
-    cap: at([0xe5302c, 0x2f7fd8, 0xf2c43d, 0x2d2d38], i),
+    backpack: i % 6 === 4 ? at([0x3f8fe8, 0xe8524a, 0x45b46a], i) : null,
+    cap: at([0xe8524a, 0x3f8fe8, 0xf4c445, 0x3d3d4d], i),
     hijab: at(HIJABS, i * 3 + 2),
     smile: at(["smile", "open", "smile", "cat"] as const, i),
+    iris: at(IRIS, i),
+    shoes: at(SHOES, i * 3 + 2),
+    longSleeves: i % 4 === 3,
+    lashes: feminine,
   };
+}
+
+const GREY = 0xe4e0e6;
+const WHITE_SHIRT = 0xfdfbf6;
+const RED_UNIFORM = 0xd9484f;
+const H = (i: number): number => at(HAIR, i);
+const K = (i: number): number => at(SKIN, i);
+/** Cast entries start from a blank slate, not from the palette rotation. */
+const NONE: Partial<Look> = { glasses: false, backpack: null, skirt: false, pattern: "plain", longSleeves: false, lashes: false };
+
+/**
+ * The street cast: every guest is a person, not a recolour. Body type, head
+ * shape, eyes, brows, mouth, marks and what they carry differ as much as the
+ * clothes do, so a crowd reads as kids, students, office workers, aunties,
+ * grandparents and tourists at a glance.
+ */
+const CAST: readonly Partial<Look>[] = [
+  // 0 office worker on his phone
+  { build: "average", hairStyle: "sidepart", hair: H(0), skin: K(1), shirt: 0x9ec9ff, longSleeves: true, tie: 0x34405a, bottom: 0x3d3d4d, shoes: 0x3d3545, eyes: "sharp", brows: "soft", smile: "smirk", prop: "phone" },
+  // 1 SMA girl in a white school hijab
+  { build: "teen", hairStyle: "hijab", hijab: 0xfdf6ea, shirt: WHITE_SHIRT, skirt: true, skirtColor: 0x6b7590, skin: K(1), eyes: "wide", brows: "soft", smile: "open", backpack: 0x3f8fe8, lashes: true, shoes: 0x3d3545 },
+  // 2 SD boy, plaster on the cheek
+  { build: "kid", hairStyle: "spiky", hair: H(0), skin: K(2), shirt: WHITE_SHIRT, bottom: RED_UNIFORM, shorts: true, eyes: "wide", brows: "raised", smile: "grin", marks: ["bandaid"], backpack: 0xe8524a, shoes: 0x3d3545 },
+  // 3 nenek in kebaya with a fan
+  { build: "elder", hairStyle: "bun", hair: GREY, skin: K(2), shirt: 0xc0623a, pattern: "batik", longSleeves: true, skirt: true, skirtColor: 0x6a4a3a, eyes: "smiley", brows: "soft", smile: "smile", marks: ["wrinkles"], prop: "fan", glasses: true, shoes: 0x6a5040 },
+  // 4 kakek with kumis and a walking stick
+  { build: "elder", hairStyle: "bald", hair: GREY, skin: K(3), shirt: 0x6a8f5a, pattern: "batik", longSleeves: true, bottom: 0x6a5040, eyes: "sleepy", brows: "thick", smile: "smile", marks: ["kumis", "wrinkles"], prop: "cane", shoes: 0x3d3545, head: "wide" },
+  // 5 chubby om with es teh
+  { build: "chubby", hairStyle: "buzz", hair: H(0), skin: K(3), shirt: 0xffa155, pattern: "stripes", bottom: 0x4a5a85, eyes: "smiley", brows: "thick", smile: "open", marks: ["kumis"], prop: "drink", head: "wide" },
+  // 6 tall lanky guy
+  { build: "tall", hairStyle: "curly", hair: H(1), skin: K(4), shirt: 0x6fd6a0, bottom: 0x3d3d4d, eyes: "sparkle", brows: "soft", smile: "grin", head: "long" },
+  // 7 young woman with a bob and a handbag
+  { build: "slim", hairStyle: "bob", hair: H(3), skin: K(0), shirt: 0xff9ec7, skirt: true, skirtColor: 0x3f6fa8, eyes: "sparkle", lashes: true, smile: "cat", clip: 0xffd166, prop: "bag", backpack: 0xf0a845, brows: "soft" },
+  // 8 twin-tail teen with an ice cream
+  { build: "teen", hairStyle: "twintails", hair: H(4), skin: K(1), shirt: 0xb79cff, skirt: true, skirtColor: 0xffd166, eyes: "wide", lashes: true, smile: "tongue", clip: 0xff6f9e, prop: "icecream", brows: "raised" },
+  // 9 stocky builder in a cap
+  { build: "stocky", hairStyle: "cap", cap: 0x3f8fe8, hair: H(0), skin: K(3), shirt: 0xf0dcb8, bottom: 0x4a5a85, eyes: "bean", brows: "thick", smile: "smile", marks: ["stubble"], shoes: 0x6a5040 },
+  // 10 ibu in a green hijab, off to the market
+  { build: "average", hairStyle: "hijab", hijab: 0x4fb38a, shirt: 0xf4cd78, pattern: "batik", longSleeves: true, skirt: true, skirtColor: 0x3f8a6a, skin: K(2), eyes: "sparkle", lashes: true, smile: "open", prop: "bag", backpack: 0xc97a4a, clip: 0xf2c25a, brows: "soft" },
+  // 11 cool teen in a dark hoodie
+  { build: "teen", hairStyle: "short", hair: H(3), skin: K(1), shirt: 0x4a4658, longSleeves: true, bottom: 0x7a90bd, eyes: "sharp", brows: "stern", smile: "smirk", backpack: 0x45b46a, shoes: 0xfdf6ea },
+  // 12 SD girl with a ponytail and freckles
+  { build: "kid", hairStyle: "ponytail", hair: H(1), skin: K(1), shirt: WHITE_SHIRT, skirt: true, skirtColor: RED_UNIFORM, eyes: "wide", lashes: true, smile: "open", marks: ["freckles"], clip: 0xff6f9e, backpack: 0xff9ec7, shoes: 0x3d3545 },
+  // 13 tourist in batik with a camera
+  { build: "tall", hairStyle: "cap", cap: 0xf4c445, hair: 0xe8c27a, skin: K(0), shirt: 0x4cc9c9, pattern: "batik", bottom: 0xa08060, shorts: true, glasses: true, eyes: "bean", brows: "raised", smile: "open", marks: ["freckles"], prop: "camera", backpack: 0x6a5040 },
+  // 14 long-haired woman sipping es teh
+  { build: "slim", hairStyle: "long", hair: H(0), skin: K(2), shirt: 0xfdf6ea, bottom: 0x4a5a85, eyes: "sleepy", lashes: true, smile: "cat", clip: 0xff8577, marks: ["mole"], prop: "drink", brows: "soft" },
+  // 15 young man in peci and baju koko
+  { build: "average", hairStyle: "peci", hair: H(0), skin: K(2), shirt: WHITE_SHIRT, longSleeves: true, bottom: 0x3d3d4d, eyes: "sparkle", brows: "soft", smile: "smile", marks: ["beard"], head: "long" },
+  // 16 curly-haired girl, all grin
+  { build: "average", hairStyle: "curly", hair: H(2), skin: K(4), shirt: 0xffd166, skirt: true, skirtColor: 0xe2575e, eyes: "wide", lashes: true, smile: "grin", marks: ["freckles"], head: "wide", brows: "raised" },
+  // 17 cheerful bude
+  { build: "chubby", hairStyle: "bun", hair: H(0), skin: K(2), shirt: 0xe2575e, pattern: "batik", longSleeves: true, skirt: true, skirtColor: 0x9a5a8c, eyes: "smiley", lashes: true, smile: "open", prop: "bag", backpack: 0x9a5a8c, head: "wide", brows: "soft" },
+  // 18 SMA boy with glasses
+  { build: "teen", hairStyle: "sidepart", hair: H(0), skin: K(1), shirt: WHITE_SHIRT, bottom: 0x6b7590, glasses: true, eyes: "bean", brows: "raised", smile: "o", backpack: 0x3d3d4d, shoes: 0x3d3545 },
+  // 19 grandma in a lilac hijab
+  { build: "elder", hairStyle: "hijab", hijab: 0xbea2ff, shirt: 0x9a5a7a, pattern: "batik", longSleeves: true, skirt: true, skirtColor: 0x5a4a6a, skin: K(3), glasses: true, eyes: "smiley", smile: "smile", marks: ["wrinkles"], prop: "bag", backpack: 0x6a5040, brows: "soft" },
+  // 20 sporty jogger
+  { build: "slim", hairStyle: "ponytail", hair: H(0), skin: K(2), shirt: 0x6f84e6, bottom: 0x3d3d4d, shorts: true, eyes: "sharp", lashes: true, brows: "soft", smile: "grin", clip: 0xffd166, shoes: 0xff8577 },
+  // 21 bearded hipster with a man bun
+  { build: "average", hairStyle: "bun", hair: H(1), skin: K(1), shirt: 0xf0dcb8, longSleeves: true, bottom: 0x3d3d4d, glasses: true, eyes: "sleepy", brows: "thick", smile: "smirk", marks: ["beard"], prop: "drink" },
+  // 22 overtime office lady
+  { build: "average", hairStyle: "bob", hair: H(1), skin: K(0), shirt: 0xfdf6ea, longSleeves: true, skirt: true, skirtColor: 0x3d3d4d, glasses: true, tired: true, eyes: "sparkle", lashes: true, smile: "o", prop: "phone", head: "long", brows: "soft" },
+  // 23 little boy in a red cap with an ice cream
+  { build: "kid", hairStyle: "cap", cap: 0xe8524a, hair: H(0), skin: K(4), shirt: 0x9edb63, pattern: "stripes", bottom: 0x4a5a85, shorts: true, eyes: "bean", brows: "raised", smile: "tongue", prop: "icecream" },
+];
+
+export const GUEST_LOOKS = CAST.length;
+
+export function guestLook(i: number): Look {
+  const n = CAST.length;
+  return { ...baseLook(i), ...NONE, ...(CAST[((i % n) + n) % n] ?? {}) };
 }
 
 export function personKey(role: PersonRole, look: number, frame: PersonFrame): string {
@@ -84,285 +132,101 @@ export function personKey(role: PersonRole, look: number, frame: PersonFrame): s
   return `person_${role}_${variant}_${frame}`;
 }
 
-// ------------------------------------------------------------- primitives
+// ------------------------------------------------------------------ riders
 
-type Shape =
-  | { k: "c"; x: number; y: number; r: number; color: number }
-  | { k: "e"; x: number; y: number; w: number; h: number; color: number }
-  | { k: "r"; x: number; y: number; w: number; h: number; r: number; color: number }
-  | { k: "t"; pts: readonly [number, number][]; color: number };
+export type RiderHeadwear = "helmet" | "noni" | "cap";
 
-/** Draw shapes as one inked silhouette, then fill them in order. */
-function paint(g: Phaser.GameObjects.Graphics, shapes: readonly Shape[]): void {
-  g.fillStyle(INK, 1);
-  for (const s of shapes) {
-    switch (s.k) {
-      case "c":
-        g.fillCircle(s.x, s.y, s.r + OUT);
-        break;
-      case "e":
-        g.fillEllipse(s.x, s.y, s.w + OUT * 2, s.h + OUT * 2);
-        break;
-      case "r":
-        g.fillRoundedRect(s.x - OUT, s.y - OUT, s.w + OUT * 2, s.h + OUT * 2, s.r + OUT);
-        break;
-      case "t": {
-        const cx = s.pts.reduce((a, p) => a + p[0], 0) / s.pts.length;
-        const cy = s.pts.reduce((a, p) => a + p[1], 0) / s.pts.length;
-        g.fillPoints(s.pts.map(([x, y]) => ({ x: cx + (x - cx) * 1.18, y: cy + (y - cy) * 1.18 })), true);
-        break;
-      }
-    }
-  }
-  for (const s of shapes) {
-    g.fillStyle(s.color, 1);
-    switch (s.k) {
-      case "c":
-        g.fillCircle(s.x, s.y, s.r);
-        break;
-      case "e":
-        g.fillEllipse(s.x, s.y, s.w, s.h);
-        break;
-      case "r":
-        g.fillRoundedRect(s.x, s.y, s.w, s.h, s.r);
-        break;
-      case "t":
-        g.fillPoints(s.pts.map(([x, y]) => ({ x, y })), true);
-        break;
-    }
-  }
+export interface RiderLook {
+  readonly jacket: number;
+  readonly headwear: RiderHeadwear;
+  readonly hat: number;
+  /** Picks skin, hair, eyes and trousers from the guest palettes. */
+  readonly seed: number;
 }
 
-// ------------------------------------------------------------------- figure
+const RIDER_EYES: readonly Eyes[] = ["sparkle", "bean", "sharp", "smiley"];
 
-function drawPerson(g: Phaser.GameObjects.Graphics, X: number, Y: number, role: PersonRole, look: Look, frame: PersonFrame): void {
-  const sit = frame === 2;
-  const step = frame === 1 ? 1 : frame === 0 ? -1 : 0;
-  const by = Y - (sit ? 5 : 0); // body baseline
-  const hy = by - 38; // head centre
-  const skin = look.skin;
-  const shirt = role === "chef" ? 0xfbfbfb : role === "waiter" ? 0x7a3f22 : look.shirt;
-  const pants = role === "chef" ? 0x3b3f4a : role === "waiter" ? 0x2a2630 : look.bottom;
-  const hairC = look.hair;
-
-  // shadow
-  g.fillStyle(0x000000, 0.18);
-  g.fillEllipse(X, Y, 28, 9);
-
-  const shapes: Shape[] = [];
-  const back: Shape[] = [];
-
-  // things behind the body
-  if (look.backpack !== null && role === "guest") back.push({ k: "r", x: X - 14, y: by - 23, w: 9, h: 13, r: 4, color: look.backpack });
-  if (role === "guest" && look.hairStyle === "long") back.push({ k: "r", x: X - 14, y: hy - 6, w: 25, h: 26, r: 10, color: hairC });
-  if (role === "guest" && look.hairStyle === "ponytail") back.push({ k: "e", x: X - 15, y: hy + 4, w: 9, h: 16, color: hairC });
-  if (role === "guest" && look.hairStyle === "hijab") {
-    back.push({ k: "t", pts: [[X - 16, by - 12], [X + 14, by - 12], [X - 1, hy + 2]], color: look.hijab });
-  }
-
-  // legs
-  if (sit) {
-    shapes.push({ k: "r", x: X - 5, y: by - 9, w: 14, h: 7, r: 3.5, color: pants });
-    shapes.push({ k: "r", x: X + 7, y: by - 6, w: 6, h: 5, r: 2.5, color: 0x3a3340 });
-  } else {
-    const back1 = step > 0 ? -2 : 0;
-    const front1 = step < 0 ? -2 : 0;
-    shapes.push({ k: "r", x: X - 6, y: by - 10 + back1, w: 5, h: 9, r: 2.5, color: pants });
-    shapes.push({ k: "r", x: X + 1, y: by - 10 + front1, w: 5, h: 9, r: 2.5, color: pants });
-    shapes.push({ k: "r", x: X - 7 - (step > 0 ? 1 : 0), y: by - 3 + back1, w: 7, h: 4, r: 2, color: 0x3a3340 });
-    shapes.push({ k: "r", x: X + 1 + (step < 0 ? 1 : 0), y: by - 3 + front1, w: 7, h: 4, r: 2, color: 0x3a3340 });
-  }
-
-  // back arm
-  const swing = sit ? 0 : step * 2;
-  shapes.push({ k: "r", x: X - 12, y: by - 23 - swing, w: 5, h: 10, r: 2.5, color: shade(shirt, 0.88) });
-  shapes.push({ k: "c", x: X - 9.5, y: by - 12 - swing, r: 2.6, color: skin });
-
-  // torso (with skirt for some guests)
-  if (role === "guest" && look.skirt && !sit) {
-    shapes.push({ k: "t", pts: [[X - 9, by - 7], [X + 9, by - 7], [X + 6, by - 16], [X - 6, by - 16]], color: look.bottom === 0x2d2d38 ? 0xd9484f : at(SKIRTS, look.shirt) });
-  }
-  shapes.push({ k: "r", x: X - 8, y: by - 26, w: 16, h: 16, r: 6, color: shirt });
-
-  // front arm
-  shapes.push({ k: "r", x: X + 6, y: by - 23 + swing, w: 5, h: 10, r: 2.5, color: shirt });
-  shapes.push({ k: "c", x: X + 8.5, y: by - 12 + swing, r: 2.6, color: skin });
-
-  // head
-  shapes.push({ k: "c", x: X + 1, y: hy, r: 15, color: skin });
-
-  // headwear / hair that sits over the head silhouette
-  const over: Shape[] = [];
-  if (role === "chef") {
-    over.push({ k: "r", x: X - 12, y: hy - 17, w: 26, h: 7, r: 3, color: 0xffffff });
-    over.push({ k: "c", x: X - 5, y: hy - 22, r: 7.5, color: 0xffffff });
-    over.push({ k: "c", x: X + 7, y: hy - 22, r: 7.5, color: 0xffffff });
-    over.push({ k: "c", x: X + 1, y: hy - 27, r: 8.5, color: 0xffffff });
-  } else if (role === "guest" && look.hairStyle === "hijab") {
-    over.push({ k: "c", x: X + 1, y: hy - 1, r: 16.5, color: look.hijab });
-  } else if (role === "guest" && look.hairStyle === "curly") {
-    for (const [dx, dy, r] of [[-10, -6, 7], [-3, -12, 8], [7, -11, 7.5], [12, -4, 5.5], [-12, 3, 5]] as const) over.push({ k: "c", x: X + dx, y: hy + dy, r, color: hairC });
-  } else {
-    // generic hair cap with fringe, side lock
-    over.push({ k: "e", x: X - 1, y: hy - 7, w: 32, h: 20, color: hairC });
-    over.push({ k: "r", x: X - 15, y: hy - 7, w: 9, h: 15, r: 4, color: hairC });
-    if (role === "guest" && look.hairStyle === "caping") {
-      // caping: the wide conical bamboo hat of farmers and tea pickers
-      over.push({ k: "e", x: X + 1, y: hy - 11, w: 46, h: 13, color: 0xd9b26a });
-      over.push({ k: "e", x: X + 1, y: hy - 17, w: 26, h: 13, color: 0xe6c27a });
-      over.push({ k: "c", x: X + 1, y: hy - 23, r: 4, color: 0xf0d08a });
-    }
-  }
-
-  paint(g, [...back, ...shapes, ...over]);
-
-  // face opening for the hijab
-  if (role === "guest" && look.hairStyle === "hijab") {
-    g.fillStyle(skin, 1);
-    g.fillEllipse(X + 4, hy + 2, 21, 22);
-    g.fillStyle(shade(look.hijab, 0.85), 1);
-    g.fillEllipse(X - 9, hy + 4, 6, 14);
-  }
-
-  // shirt details
-  if (role === "chef") {
-    g.fillStyle(0xd9dde3, 1);
-    for (const dy of [-22, -17, -13]) {
-      g.fillCircle(X - 2, by + dy, 1.2);
-      g.fillCircle(X + 3, by + dy, 1.2);
-    }
-    g.fillStyle(0xe5302c, 1);
-    g.fillTriangle(X - 6, by - 26, X + 6, by - 26, X, by - 20);
-  } else if (role === "waiter") {
-    g.fillStyle(0xe8b04a, 1);
-    for (const [dx, dy] of [[-4, -22], [2, -22], [-1, -18], [5, -18], [-4, -14]] as const) g.fillCircle(X + dx, by + dy, 1.4);
-    g.fillStyle(0x2a2630, 1);
-    g.fillRoundedRect(X - 7, by - 15, 14, 7, 2);
-    g.fillStyle(0xffffff, 1);
-    g.fillTriangle(X - 3, by - 26, X + 3, by - 26, X, by - 22);
-  } else {
-    if (look.pattern === "stripes") {
-      g.fillStyle(shade(shirt, 0.78), 1);
-      for (let yy = by - 23; yy < by - 11; yy += 4) g.fillRect(X - 7, yy, 14, 1.6);
-    } else if (look.pattern === "batik") {
-      g.fillStyle(shade(shirt, 0.65), 1);
-      for (const [dx, dy] of [[-4, -21], [2, -21], [-1, -16], [5, -16], [-4, -12]] as const) {
-        g.fillCircle(X + dx, by + dy, 1.5);
-      }
-    }
-    g.fillStyle(shade(shirt, 0.8), 1);
-    g.fillTriangle(X - 3, by - 26, X + 3, by - 26, X, by - 22);
-  }
-
-  // face (facing right, three-quarter)
-  const ex1 = X + 3;
-  const ex2 = X + 11;
-  const ey = hy + 2;
-  g.fillStyle(0x2d2238, 1);
-  g.fillEllipse(ex1, ey, 4.6, 6.4);
-  g.fillEllipse(ex2, ey, 4.6, 6.4);
-  g.fillStyle(0x6a4a8a, 1);
-  g.fillEllipse(ex1, ey + 1.4, 3, 2.6);
-  g.fillEllipse(ex2, ey + 1.4, 3, 2.6);
-  g.fillStyle(0xffffff, 1);
-  g.fillCircle(ex1 - 0.8, ey - 1.6, 1.3);
-  g.fillCircle(ex2 - 0.8, ey - 1.6, 1.3);
-  g.fillCircle(ex1 + 0.9, ey + 1.2, 0.6);
-  g.fillCircle(ex2 + 0.9, ey + 1.2, 0.6);
-  g.fillStyle(0xff8a9a, 0.55);
-  g.fillEllipse(ex1 - 3, ey + 5, 5, 3);
-  g.fillEllipse(ex2 + 3, ey + 5, 5, 3);
-  g.lineStyle(1.3, INK, 1);
-  const smile = role === "guest" ? look.smile : "smile";
-  if (smile === "open") {
-    g.fillStyle(0xc2414d, 1);
-    g.fillEllipse(X + 7, ey + 7, 3.6, 3);
-  } else if (smile === "cat") {
-    g.beginPath();
-    g.arc(X + 5.6, ey + 6, 1.4, 0, Math.PI, false);
-    g.strokePath();
-    g.beginPath();
-    g.arc(X + 8.4, ey + 6, 1.4, 0, Math.PI, false);
-    g.strokePath();
-  } else {
-    g.beginPath();
-    g.arc(X + 7, ey + 5.4, 2.2, 0.15 * Math.PI, 0.85 * Math.PI, false);
-    g.strokePath();
-  }
-  if (role === "guest" && look.glasses) {
-    g.lineStyle(1.2, INK, 1);
-    g.strokeCircle(ex1, ey, 3.6);
-    g.strokeCircle(ex2, ey, 3.6);
-    g.lineBetween(ex1 + 3.6, ey, ex2 - 3.6, ey);
-  }
-
-  // hair front: fringe, accessories
-  if (role === "chef") {
-    g.fillStyle(0xe4e8ec, 1);
-    g.fillRect(X - 11, hy - 12, 24, 2);
-  } else if (role === "guest" && look.hairStyle === "hijab") {
-    g.fillStyle(0xffffff, 0.35);
-    g.fillEllipse(X - 4, hy - 9, 10, 5);
-  } else if (role !== "guest" || look.hairStyle !== "curly") {
-    g.fillStyle(hairC, 1);
-    g.fillTriangle(X - 6, hy - 10, X + 2, hy - 10, X - 3, hy - 3);
-    g.fillTriangle(X, hy - 11, X + 9, hy - 10, X + 4, hy - 4);
-    g.fillTriangle(X + 6, hy - 11, X + 15, hy - 7, X + 13, hy - 2);
-    g.fillStyle(0xffffff, 0.25);
-    g.fillEllipse(X - 4, hy - 11, 9, 3);
-    if (role === "guest" && look.hairStyle === "bun") {
-      g.fillStyle(INK, 1);
-      g.fillCircle(X - 6, hy - 17, 6.6);
-      g.fillStyle(hairC, 1);
-      g.fillCircle(X - 6, hy - 17, 5);
-    }
-    if (role === "guest" && look.hairStyle === "peci") {
-      g.fillStyle(INK, 1);
-      g.fillRoundedRect(X - 12.5, hy - 21.5, 27, 11, 3);
-      g.fillStyle(0x1f1f26, 1);
-      g.fillRoundedRect(X - 11, hy - 20, 24, 8, 2);
-      g.fillStyle(0x3a3a46, 1);
-      g.fillRect(X - 11, hy - 20, 24, 2);
-    }
-    if (role === "guest" && look.hairStyle === "cap") {
-      g.fillStyle(INK, 1);
-      g.fillEllipse(X, hy - 12, 32, 15);
-      g.fillRoundedRect(X + 6, hy - 9, 15, 5, 2.5);
-      g.fillStyle(look.cap, 1);
-      g.fillEllipse(X, hy - 12, 29, 12);
-      g.fillRoundedRect(X + 7, hy - 8, 13, 3, 1.5);
-      g.fillStyle(0xffffff, 0.3);
-      g.fillEllipse(X - 4, hy - 15, 10, 4);
-    }
-  }
+/**
+ * A chibi rider sitting on a vehicle, in screen space: (x, y) is the seat
+ * point, `scale` shrinks the figure to the vehicle's drawn size, `dir` is +1
+ * to face screen-right and -1 to face left, and `back` shows the rider from
+ * behind (vehicle heading away from the camera).
+ */
+export function drawRider(g: Phaser.GameObjects.Graphics, x: number, y: number, scale: number, dir: 1 | -1, back: boolean, rider: RiderLook): void {
+  const look: Look = {
+    ...baseLook(rider.seed),
+    build: "rider",
+    hairStyle: rider.headwear,
+    shirt: rider.jacket,
+    cap: rider.hat,
+    pattern: "plain",
+    skirt: false,
+    glasses: false,
+    backpack: null,
+    longSleeves: true,
+    smile: "smile",
+    bottom: at(BOTTOMS, rider.seed),
+    eyes: at(RIDER_EYES, rider.seed),
+    brows: rider.seed % 2 === 0 ? "thick" : "soft",
+  };
+  const pose: Pose = back ? "rideBack" : "ride";
+  const hip = hipOf(look);
+  drawOps(g, transform(figureOps(look, "guest", pose), (p) => ({ x: x + p.x * scale * dir, y: y + (p.y + hip) * scale })));
 }
 
-const SPEC = { w: 60, h: 92, ax: 30, ay: 86 };
+// ------------------------------------------------------------------ assets
+
+/** Roomy enough for the widest build (chubby + caping hat) and the tallest (spikes, chef hat). */
+const SPEC = { w: 72, h: 104, ax: 36, ay: 98 };
+/**
+ * Authored bake resolution: × the 0.85 size factor gives ~2.5 texture px per
+ * drawn px, so people stay crisp at the closest camera zoom (2.2×).
+ */
+const PEOPLE_RES = 3;
+const POSES: Readonly<Record<PersonFrame, Pose>> = { 0: "walk0", 1: "walk1", 2: "sit", 3: "back0", 4: "back1" };
 
 export function peopleAssets(): AssetSpec[] {
   const out: AssetSpec[] = [];
-  const frames: PersonFrame[] = [0, 1, 2];
-  const add = (role: PersonRole, variant: number, look: Look) => {
-    for (const f of frames) {
+  const add = (key: string, role: Role, look: Look) => {
+    for (const f of [0, 1, 2, 3, 4] as const) {
+      const ops = [shadowOp(look), ...figureOps(look, role, POSES[f])];
       out.push({
-        key: `person_${role}_${variant}_${f}`,
+        key: `${key}_${f}`,
         ...SPEC,
+        res: PEOPLE_RES,
         // People draw their own ink outline.
         outline: false,
-        draw: (pen) => drawPerson(pen.g, pen.ox, pen.oy, role, look, f),
+        draw: (pen) => drawOps(pen.g, transform(ops, (p) => ({ x: pen.ox + p.x, y: pen.oy + p.y }))),
       });
     }
   };
-  for (let i = 0; i < GUEST_LOOKS; i++) add("guest", i, guestLook(i));
-  add("chef", 0, { ...guestLook(0), hairStyle: "short", hair: 0x2b2028 });
-  add("waiter", 0, { ...guestLook(7), hairStyle: "short", hair: 0x2b2028 });
-  // Farmers are drawn as guests in caping hats with earthy clothes.
-  const farmerShirts = [0x6b8f5a, 0x8a6a4a, 0x5b7bd6, 0xd9a05a];
+  for (let i = 0; i < GUEST_LOOKS; i++) add(`person_guest_${i}`, "guest", guestLook(i));
+  add("person_chef_0", "chef", { ...baseLook(0), hairStyle: "short", hair: 0x3b2a3c, build: "stocky", brows: "thick", head: "wide" });
+  add("person_waiter_0", "waiter", { ...baseLook(7), hairStyle: "sidepart", hair: 0x3b2a3c, build: "slim", brows: "soft" });
+  const farmerShirts = [0x7aa866, 0x9a7a58, 0x6f84e6, 0xe0aa66];
+  const farmerBuilds: readonly Build[] = ["average", "stocky", "elder", "slim"];
+  const farmerEyes: readonly Eyes[] = ["bean", "smiley", "sleepy", "sparkle"];
+  const farmerMarks: readonly (readonly Mark[])[] = [["stubble"], ["kumis"], ["wrinkles", "kumis"], []];
   for (let i = 0; i < FARMER_LOOKS; i++) {
-    const look: Look = { ...guestLook(i * 3 + 1), hairStyle: "caping", shirt: farmerShirts[i] ?? 0x6b8f5a, pattern: "plain", skirt: false, glasses: false, backpack: null };
-    for (const f of frames) {
-      out.push({ key: `person_farmer_${i}_${f}`, ...SPEC, outline: false, draw: (pen) => drawPerson(pen.g, pen.ox, pen.oy, "guest", look, f) });
-    }
+    const look: Look = {
+      ...baseLook(i * 3 + 1),
+      hairStyle: "caping",
+      hair: i === 2 ? GREY : H(0),
+      skin: K(i + 1),
+      shirt: farmerShirts[i] ?? 0x7aa866,
+      pattern: "plain",
+      skirt: false,
+      glasses: false,
+      backpack: null,
+      lashes: false,
+      longSleeves: true,
+      shoes: 0x6a5040,
+      build: at(farmerBuilds, i),
+      eyes: at(farmerEyes, i),
+      marks: at(farmerMarks, i),
+      brows: "soft",
+    };
+    add(`person_farmer_${i}`, "farmer", look);
   }
   return out;
 }

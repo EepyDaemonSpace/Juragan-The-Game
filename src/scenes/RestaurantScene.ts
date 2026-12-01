@@ -8,30 +8,37 @@ import Phaser from "phaser";
 import { BRANCHES, DISH_BY_ID, LOTS, type DishId } from "@game/tycoon/data";
 import { branchParams, dishPrice, emptyBranch, unlockedDishes, type BranchState } from "@game/tycoon/economy";
 import { formatMoney } from "@game/tycoon/format";
-import { LOT_RECTS, ROOMS, pointInRect, seatsFor, stovesFor } from "@game/tycoon/layout";
+import { LOT_RECTS, ROOMS, pointInRect, seatsFor, stovesFor, tablesFor, ROOM_BY_ID } from "@game/tycoon/layout";
 import { RestaurantSim, type Agent, type SimConfig } from "@game/tycoon/sim";
 import { incomeBonus, type GameState } from "@game/tycoon/state";
+import { DECOR_BY_ID } from "@game/tycoon/designCatalog";
 import { useTycoon } from "@state/tycoon-store";
 import { emit } from "../ui/bus";
-import { personKey, type PersonFrame } from "../render/people";
+import { personKey, walkFrame, type PersonFrame } from "../render/people";
 import { bakeAssets, placeAsset, pruneTextures, resOf } from "../render/registry";
 import { sizeOf } from "../render/scale";
 import { onLangChange } from "@i18n/tycoon";
 import { WORLD_M as WORLD, carKey, drawCity, type Lane } from "../render/city";
 import { depthAt, fromScreen, toScreen } from "../render/iso";
 import { RestaurantView } from "../render/restaurant";
-import { AmbientLife } from "./ambient";
+import { AmbientLife, type LifeSound } from "./ambient";
 import { TIP_LIFE_SEC, TIP_MULT, rollTip } from "@game/tycoon/progression";
 import { tipMult } from "@game/tycoon/shop";
-import { playSfx, setLocation } from "../audio/soundscape";
+import { playSfx, setLocation, setRushMode, setStreetLevels, vehiclePass, type SfxName } from "../audio/soundscape";
+import { isMotorized, panFor, vehicleFamily } from "../audio/traffic";
+import { DesignOverlay } from "../render/designOverlay";
 
 interface AgentView {
   img: Phaser.GameObjects.Image;
   icon?: Phaser.GameObjects.Text;
+  /** Last frame's state, to turn agent changes into sounds. */
+  cooking: boolean;
+  carrying: boolean;
 }
 
 interface Car {
   img: Phaser.GameObjects.Image;
+  kind: string;
   axis: "x" | "y";
   lane: number;
   dir: 1 | -1;
@@ -39,7 +46,35 @@ interface Car {
   speed: number;
   from: number;
   to: number;
+  /** Already voiced since it last came into view. */
+  heard: boolean;
+  /** Screen x last frame, for its direction of travel. */
+  sx: number;
 }
+
+/** What a chef sounds like cooking each dish. */
+const COOK_SFX: Readonly<Record<DishId, SfxName>> = {
+  es_teh: "pour",
+  kopi_susu: "pour",
+  nasi_goreng: "sizzle",
+  mie_goreng: "sizzle",
+  martabak: "sizzle",
+  sate_ayam: "grill",
+  bakso: "simmer",
+  soto_ayam: "simmer",
+  rendang: "simmer",
+  gado_gado: "chop",
+};
+
+/** Ambient animal kinds and their calls. */
+const ANIMAL_SFX: Readonly<Record<string, SfxName>> = {
+  kucing: "meow",
+  ayam: "cluck",
+  kuda: "neigh",
+  merpati: "coo",
+  monyet: "monkey",
+  rusa: "deer",
+};
 
 const ICON_STYLE: Phaser.Types.GameObjects.Text.TextStyle = {
   fontFamily: '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif',
@@ -60,11 +95,14 @@ export class RestaurantScene extends Phaser.Scene {
   private ambient: AmbientLife | null = null;
   private branchKey = "";
   private layoutKey = "";
+  private buildKey = "";
   private bgTimer = 0;
+  private streetTimer = 0;
   private dragStart: { x: number; y: number; sx: number; sy: number } | null = null;
   private dragging = false;
   private pinchDist = 0;
   private unsub: (() => void) | null = null;
+  private designOverlay!: DesignOverlay;
 
   constructor() {
     super({ key: "RestaurantScene" });
@@ -82,16 +120,22 @@ export class RestaurantScene extends Phaser.Scene {
     // headroom above the far corner for the tallest landmarks (Monas is ~5,200 px tall)
     this.cameras.main.setBounds(tl.x, top.y - 6000, tr.x - tl.x, bottom.y - top.y + 6000);
 
+    this.designOverlay = new DesignOverlay(this);
+    this.designOverlay.start();
+
     this.syncWithStore(useTycoon.getState().game, true);
     this.unsub = useTycoon.subscribe((s) => this.syncWithStore(s.game, false));
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.unsub?.());
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.unsub?.();
+      this.designOverlay?.stop();
+    });
 
     this.fitCamera();
     this.scale.on(Phaser.Scale.Events.RESIZE, () => this.clampZoom());
     this.setupInput();
     const offLang = onLangChange(() => {
       const g = useTycoon.getState().game;
-      this.view.draw(this.activeBranch(g), g.activeBranch, Boolean(g.branches[g.activeBranch]));
+      this.view.draw(this.activeBranch(g), g.activeBranch, Boolean(g.branches[g.activeBranch]), g.profile?.name);
     });
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, offLang);
   }
@@ -120,12 +164,15 @@ export class RestaurantScene extends Phaser.Scene {
   private syncWithStore(g: GameState, force: boolean): void {
     const b = this.activeBranch(g);
     const branchKey = g.activeBranch;
-    const layoutKey = JSON.stringify([b.lots, b.facilities, b.chefs, b.waiters, g.menu]);
+    const layoutKey = JSON.stringify([b.lots, b.facilities, b.chefs, b.waiters, g.menu, g.profile?.name]);
     if (!force && branchKey === this.branchKey && layoutKey === this.layoutKey) return;
 
     const branchChanged = force || branchKey !== this.branchKey;
+    const buildKey = JSON.stringify([b.lots, b.facilities]);
+    const built = buildKey !== this.buildKey;
     this.branchKey = branchKey;
     this.layoutKey = layoutKey;
+    this.buildKey = buildKey;
 
     if (branchChanged) {
       for (const o of this.cityObjs) o.destroy();
@@ -137,19 +184,23 @@ export class RestaurantScene extends Phaser.Scene {
       this.respawnTraffic(world.traffic, world.lanes);
       this.ambient?.destroy();
       this.ambient = new AmbientLife(this, world.life);
+      this.ambient.onSound = (e): void => this.hearLife(e);
       pruneTextures(this);
       for (const v of this.agentViews.values()) this.destroyAgentView(v);
       this.agentViews.clear();
       this.sim = new RestaurantSim(this.simConfig(g));
       // The old sim's rush (if any) died with it; clear the HUD banner.
       emit("rush", { rush: null });
+      setRushMode(false);
       this.clearTips();
       setLocation(branchKey);
     } else {
       this.sim.setConfig(this.simConfig(g));
-      playSfx("build");
+      // Hiring and menu changes have their own sounds in the HUD; this is for rooms and land.
+      if (built) playSfx("build");
     }
-    this.view.draw(b, branchKey, Boolean(g.branches[branchKey]));
+    this.view.draw(b, branchKey, Boolean(g.branches[branchKey]), g.profile?.name);
+    this.designOverlay?.refresh();
   }
 
   // ---------------------------------------------------------------- camera
@@ -229,6 +280,78 @@ export class RestaurantScene extends Phaser.Scene {
   private handleTap(wx: number, wy: number): void {
     const gpt = fromScreen(wx, wy);
     const g = useTycoon.getState().game;
+
+    // In design mode, forward tap to design system for place/move
+    const store = useTycoon.getState();
+    // Check if we're in design mode by checking if the design panel is active
+    // The design tool handles what a tap does
+    if (g.branches[g.activeBranch] && (store as any).design?.active) {
+      // Tap is handled by the design panel's context - emit for design system
+      // The design panel listens for design-pick and design-tool
+      // Here we just need to determine what was tapped
+      const b = this.activeBranch(g);
+
+      // Check tables
+      for (const room of ["dining", "vip", "terrace"] as const) {
+        const roomDef = ROOM_BY_ID[room];
+        if (b.lots >= roomDef.lot && pointInRect(gpt, roomDef.rect)) {
+          const tables = tablesFor(b, room);
+          for (let i = 0; i < tables.length; i++) {
+            const t = tables[i];
+            if (!t) continue;
+            const rect = { x0: t.x - 1.1, y0: t.y - 0.45, x1: t.x + 1.1, y1: t.y + 0.45 };
+            if (pointInRect(gpt, rect)) {
+              emit("design-pick", { pick: { kind: "table", room, index: i } });
+              return;
+            }
+          }
+        }
+      }
+
+      // Check stoves
+      const kitchenDef = ROOM_BY_ID.kitchen;
+      if (b.lots >= kitchenDef.lot && pointInRect(gpt, kitchenDef.rect)) {
+        const stoves = stovesFor(b);
+        for (let i = 0; i < stoves.length; i++) {
+          const s = stoves[i];
+          if (!s) continue;
+          const rect = { x0: s.x - 0.6, y0: s.y - 0.6, x1: s.x + 0.6, y1: s.y + 0.6 };
+          if (pointInRect(gpt, rect)) {
+            emit("design-pick", { pick: { kind: "stove", index: i } });
+            return;
+          }
+        }
+      }
+
+      // Check decor
+      for (const room of ["dining", "vip", "terrace", "garden"] as const) {
+        const roomDef = ROOM_BY_ID[room];
+        if (b.lots >= roomDef.lot && pointInRect(gpt, roomDef.rect)) {
+          const decor = b.look?.decor ?? [];
+          for (let i = 0; i < decor.length; i++) {
+            const d = decor[i];
+            if (!d) continue;
+            const def = DECOR_BY_ID[d.id];
+            if (!def) continue;
+            const rect = { x0: d.x - def.radius, y0: d.y - def.radius, x1: d.x + def.radius, y1: d.y + def.radius };
+            if (pointInRect(gpt, rect)) {
+              emit("design-pick", { pick: { kind: "decor", index: i } });
+              return;
+            }
+          }
+        }
+      }
+
+      // If in place mode, place decor at tap location
+      const tool = (store as any).design?.tool;
+      if (tool?.kind === "place") {
+        // placing decor at the tapped (snapped) spot is handled by the design panel's action
+        return;
+      }
+
+      return;
+    }
+
     if (!g.branches[g.activeBranch]) {
       // Visiting: tapping the vacant site opens the map on this location.
       if (pointInRect(gpt, { x0: 0, y0: 0, x1: 36, y1: 20 })) emit("open", { tab: "branches" });
@@ -261,14 +384,18 @@ export class RestaurantScene extends Phaser.Scene {
         paid += e.amount;
         guests += 1;
         this.coinPop(e.x, e.y, e.amount);
-        playSfx("coin");
+        playSfx(e.vip ? "cashier" : "coin", this.sfxAt(e.x, e.y));
         this.maybeTip(e.x, e.y, e.amount, e.vip ?? false);
       } else if (e.type === "ordered") {
-        playSfx("order");
+        const guest = this.sim.agents.get(e.guestId);
+        playSfx("order", guest ? this.sfxAt(guest.x, guest.y) : {});
       } else if (e.type === "rush-start") {
         playSfx("rush");
+        setRushMode(true);
         emit("rush", { rush: { id: e.id, endsIn: e.endsIn } });
       } else if (e.type === "rush-end") {
+        playSfx("rushEnd");
+        setRushMode(false);
         emit("rush", { rush: null });
       }
     }
@@ -283,9 +410,52 @@ export class RestaurantScene extends Phaser.Scene {
       this.bgTimer = 0;
     }
 
-    this.renderAgents(this.time.now);
+    this.renderAgents(this.time.now, dt);
     this.updateTraffic(dt);
     this.ambient?.update(Math.min(dt, 0.1), this.time.now);
+  }
+
+  // ---------------------------------------------------------------- sound
+
+  /** Pan and loudness for a sound at a grid point: panned to its screen x, quieter when zoomed out. */
+  private sfxAt(gx: number, gy: number): { pan: number; gain: number } {
+    const s = toScreen(gx, gy);
+    const view = this.cameras.main.worldView;
+    return { pan: panFor(s.x, view.centerX, view.width / 2), gain: this.nearness() };
+  }
+
+  /** 1 at a close zoom, fading towards 0.25 as the camera pulls back over the whole city. */
+  private nearness(): number {
+    return Phaser.Math.Clamp(0.25 + this.cameras.main.zoom * 0.75, 0.25, 1);
+  }
+
+  /** A vehicle at screen point (x, y) moving `dx` px this frame came into view. */
+  private hearVehicle(key: string, x: number, y: number, dx: number): void {
+    const view = this.cameras.main.worldView;
+    // nearer the middle of the view is louder than the edges
+    const off = Math.min(1, Math.hypot((x - view.centerX) / view.width, (y - view.centerY) / view.height) * 2);
+    vehiclePass(key, {
+      pan: panFor(x, view.centerX, view.width / 2),
+      dir: dx < 0 ? -1 : 1,
+      level: this.nearness() * (1 - 0.45 * off),
+    });
+  }
+
+  private hearLife(e: LifeSound): void {
+    if (e.type === "vehicle") {
+      this.hearVehicle(e.key, e.x, e.y, e.dx);
+      return;
+    }
+    const view = this.cameras.main.worldView;
+    const opts = { pan: panFor(e.x, view.centerX, view.width / 2), gain: this.nearness() };
+    if (e.type === "animal") {
+      const name = ANIMAL_SFX[e.kind];
+      if (name) playSfx(name, opts);
+    } else if (e.type === "flock") {
+      playSfx("flock", opts);
+    } else {
+      playSfx("shutter", { ...opts, gain: opts.gain * 0.6 });
+    }
   }
 
   // --------------------------------------------------------------- agents
@@ -297,11 +467,12 @@ export class RestaurantScene extends Phaser.Scene {
 
   private frameFor(a: Agent, now: number): PersonFrame {
     if (a.kind === "guest" && (a.guestState === "waiting" || a.guestState === "eating")) return 2;
-    if (!a.moving) return 0;
-    return (Math.floor(now / 170 + a.id) % 2) as PersonFrame;
+    // standing still keeps the last walking direction; cooks face the room
+    if (!a.moving) return a.away && !a.cooking ? 3 : 0;
+    return walkFrame(Math.floor(now / 170 + a.id), a.away === true);
   }
 
-  private renderAgents(now: number): void {
+  private renderAgents(now: number, dt: number): void {
     for (const [id, v] of this.agentViews) {
       if (!this.sim.agents.has(id)) {
         this.destroyAgentView(v);
@@ -315,9 +486,12 @@ export class RestaurantScene extends Phaser.Scene {
       const key = personKey(role, a.look, frame);
       let v = this.agentViews.get(a.id);
       if (!v) {
-        v = { img: placeAsset(this, key, 0, 0) };
+        v = { img: placeAsset(this, key, 0, 0), cooking: Boolean(a.cooking), carrying: Boolean(a.carrying) };
         this.agentViews.set(a.id, v);
+        // a guest just walked in (not one restored with a fresh sim)
+        if (a.kind === "guest" && a.age < 1) playSfx("arrive", this.sfxAt(a.x, a.y));
       }
+      this.agentSounds(a, v, dt);
       if (v.img.texture.key !== key) v.img.setTexture(key);
 
       const s = toScreen(a.x, a.y);
@@ -346,6 +520,22 @@ export class RestaurantScene extends Phaser.Scene {
         delete v.icon;
       }
     }
+  }
+
+  /** Kitchen and floor sounds from agent state changes: cooking, food up, serving, eating. */
+  private agentSounds(a: Agent, v: AgentView, dt: number): void {
+    const cooking = Boolean(a.cooking);
+    const carrying = Boolean(a.carrying);
+    if (a.kind === "chef") {
+      if (cooking && !v.cooking && a.cooking) playSfx(COOK_SFX[a.cooking.order.dish], this.sfxAt(a.x, a.y));
+      else if (!cooking && v.cooking) playSfx("ready", this.sfxAt(a.x, a.y));
+    } else if (a.kind === "waiter") {
+      if (!carrying && v.carrying) playSfx("serve", this.sfxAt(a.x, a.y));
+    } else if (a.kind === "guest" && a.guestState === "eating" && Math.random() < dt / 5) {
+      playSfx("eat", this.sfxAt(a.x, a.y));
+    }
+    v.cooking = cooking;
+    v.carrying = carrying;
   }
 
   /** Guests fade in where they appear and fade out at the end of their walk. */
@@ -403,6 +593,7 @@ export class RestaurantScene extends Phaser.Scene {
       this.collectTip(node, amount);
     });
     this.tips.push({ node, born: this.time.now });
+    playSfx("tipPop", this.sfxAt(gx, gy));
     this.time.delayedCall(TIP_LIFE_SEC * 1000, () => {
       if (!node.active) return;
       this.tweens.add({ targets: node, alpha: 0, scale: 0.6, duration: 400, onComplete: () => node.destroy() });
@@ -414,7 +605,7 @@ export class RestaurantScene extends Phaser.Scene {
     this.tweens.killTweensOf(node);
     useTycoon.getState().earn(amount, 0);
     emit("tip", { amount });
-    playSfx("coin");
+    playSfx("tip");
     // a little burst of coins
     for (let i = 0; i < 7; i++) {
       const c = placeAsset(this, "coin", node.x, node.y).setDepth(9_500_100);
@@ -472,12 +663,15 @@ export class RestaurantScene extends Phaser.Scene {
         const img = placeAsset(this, carKey(kind, lane.axis, i, lane.dir), 0, 0);
         const slow = kind === "becak" || kind === "andong" ? 0.45 : 1;
         const pos = lane.from + ((k + (lane.dir > 0 ? 0 : 0.5)) / n) * (lane.to - lane.from);
-        this.cars.push({ img, axis: lane.axis, lane: lane.at, dir: lane.dir, pos, speed: (9 + (i % 3) * 1.8) * slow, from: lane.from, to: lane.to });
+        // start as "heard" so the cars already on screen at load don't all sound at once
+        this.cars.push({ img, kind, axis: lane.axis, lane: lane.at, dir: lane.dir, pos, speed: (9 + (i % 3) * 1.8) * slow, from: lane.from, to: lane.to, heard: true, sx: 0 });
       }
     }
   }
 
   private updateTraffic(dt: number): void {
+    const view = this.cameras.main.worldView;
+    let motor = 0;
     for (const c of this.cars) {
       c.pos += c.dir * c.speed * dt;
       if (c.pos > c.to) c.pos = c.from;
@@ -486,6 +680,20 @@ export class RestaurantScene extends Phaser.Scene {
       const gy = c.axis === "x" ? c.lane : c.pos;
       const s = toScreen(gx, gy);
       c.img.setPosition(s.x, s.y).setDepth(depthAt(gx, gy, 1));
+      const inView = view.contains(s.x, s.y);
+      if (inView) {
+        if (isMotorized(vehicleFamily(c.kind))) motor += 1;
+        if (!c.heard) this.hearVehicle(c.kind, s.x, s.y, s.x - c.sx);
+      }
+      c.heard = inView;
+      c.sx = s.x;
+    }
+    // continuous hum and fountain levels follow what is on screen
+    this.streetTimer -= dt;
+    if (this.streetTimer <= 0) {
+      this.streetTimer = 0.5;
+      const near = this.nearness();
+      setStreetLevels(motor * near, (this.ambient?.fountainsInView ?? 0) * near);
     }
   }
 }

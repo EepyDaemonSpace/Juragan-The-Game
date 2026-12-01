@@ -8,6 +8,8 @@
 import type Phaser from "phaser";
 import type { AssetSpec } from "./assets";
 import { onionTip, puffyDome } from "./chibi";
+import { critterBackOps, critterOps } from "./critters";
+import { drawOps, transform } from "./vec";
 import { shade, type Pen } from "./iso";
 import { bld, prop } from "./kit";
 
@@ -219,21 +221,41 @@ function globe(): AssetSpec {
   const [w, d] = [2.4, 2.4];
   return bld("lm_globe", w, d, 90, (pen) => {
     shadow(pen, w, d);
-    pen.box(0, 0, w, d, 0, 6, { top: 0xd9d4c8 });
-    pen.box(0.4, 0.4, w - 0.4, d - 0.4, 6, 10, { top: 0xe8e2d4 });
-    pen.box(1, 1, 1.4, 1.4, 16, 18, { top: 0x9aa3ad });
-    const c = pen.p(1.2, 1.2, 52);
+    pen.box(0, 0, w, d, 0, 6, { top: 0xe6e1d4 });
+    pen.box(0.4, 0.4, w - 0.4, d - 0.4, 6, 10, { top: 0xf0eadc });
+    pen.box(0.98, 0.98, 1.42, 1.42, 16, 18, { top: 0xb7bfc8 });
+    const c = pen.p(1.2, 1.2, 54);
     const g = pen.g;
+    // brass cradle ring behind the globe
+    g.lineStyle(3, 0xb8861c, 1);
+    g.strokeEllipse(c.x, c.y, 62, 18);
+    g.fillStyle(0x2f6fd0, 1);
+    g.fillCircle(c.x, c.y, 24);
     g.fillStyle(0x4f8fe8, 1);
-    g.fillCircle(c.x, c.y, 22);
+    g.fillCircle(c.x - 1.5, c.y - 1.5, 22);
     g.fillStyle(0x58c46d, 1);
-    g.fillEllipse(c.x - 6, c.y - 6, 14, 18);
-    g.fillEllipse(c.x + 9, c.y + 4, 12, 10);
-    g.fillEllipse(c.x - 2, c.y + 12, 8, 6);
-    g.fillStyle(0xffffff, 0.4);
-    g.fillEllipse(c.x - 9, c.y - 10, 10, 6);
-    g.lineStyle(2, 0xf0c04a, 1);
-    g.strokeEllipse(c.x, c.y, 50, 14);
+    g.fillEllipse(c.x - 7, c.y - 7, 15, 19);
+    g.fillEllipse(c.x + 10, c.y + 4, 13, 11);
+    g.fillEllipse(c.x - 2, c.y + 13, 9, 6);
+    g.fillStyle(0x3a9b53, 1);
+    g.fillEllipse(c.x + 10, c.y + 7, 9, 5);
+    g.fillStyle(0x1f4fa0, 0.45);
+    g.fillEllipse(c.x + 12, c.y + 6, 12, 36);
+    g.lineStyle(0.9, 0xffffff, 0.3);
+    g.strokeEllipse(c.x, c.y, 24, 46);
+    g.strokeEllipse(c.x, c.y, 46, 20);
+    g.fillStyle(0xffffff, 0.45);
+    g.fillEllipse(c.x - 10, c.y - 12, 11, 7);
+    g.fillStyle(0xffffff, 0.9);
+    g.fillCircle(c.x - 13, c.y - 14, 1.6);
+    g.lineStyle(2.4, 0xf0c04a, 1);
+    g.beginPath();
+    g.arc(c.x, c.y, 30, 0, Math.PI, false);
+    g.strokePath();
+    g.lineStyle(1, 0xfff3b8, 0.9);
+    g.beginPath();
+    g.arc(c.x, c.y - 0.8, 30, 0.2, 1.4, false);
+    g.strokePath();
   });
 }
 
@@ -472,41 +494,88 @@ function kwanIm(): AssetSpec {
   const [w, d] = [4, 4];
   return bld("lm_kwanim", w, d, 260, (pen) => {
     shadow(pen, w, d);
-    pen.box(0, 0, w, d, 0, 8, { top: 0xd9d4c8 });
-    pen.box(0.6, 0.6, w - 0.6, d - 0.6, 8, 12, { top: 0xe8e2d4 });
+    pen.box(0, 0, w, d, 0, 8, { top: 0xe3ded2 });
+    pen.box(0.6, 0.6, w - 0.6, d - 0.6, 8, 12, { top: 0xf0eadc });
     const b = pen.p(w / 2, d / 2, 20);
     const g = pen.g;
-    // lotus base
-    for (let i = 0; i < 9; i++) {
-      g.fillStyle(i % 2 ? 0xf6b5c8 : 0xf28ab0, 1);
-      g.fillEllipse(b.x - 32 + i * 8, b.y - 4, 16, 20);
+    const W = 0xfbf8f1;
+    const WS = 0xe3dccd;
+    // lotus base: two rows of plump petals with a lit edge
+    for (let row = 0; row < 2; row++) {
+      for (let i = 0; i < 9 - row * 2; i++) {
+        const px = b.x - 32 + row * 8 + i * 8;
+        const py = b.y - 4 - row * 5;
+        g.fillStyle(shade(i % 2 ? 0xf6b5c8 : 0xf28ab0, row ? 1.08 : 0.94), 1);
+        g.fillEllipse(px, py, 16, 22);
+        g.fillStyle(0xffffff, 0.35);
+        g.fillEllipse(px - 2, py - 5, 5, 9);
+      }
     }
-    // flowing robe
-    g.fillStyle(0xf7f4ee, 1);
-    g.fillPoints([{ x: b.x - 26, y: b.y - 8 }, { x: b.x + 26, y: b.y - 8 }, { x: b.x + 16, y: b.y - 120 }, { x: b.x - 16, y: b.y - 120 }], true);
-    g.fillStyle(0xe0dacd, 1);
-    g.fillPoints([{ x: b.x + 2, y: b.y - 8 }, { x: b.x + 26, y: b.y - 8 }, { x: b.x + 16, y: b.y - 120 }, { x: b.x + 4, y: b.y - 120 }], true);
-    g.lineStyle(1.5, 0xd2ccbf, 1);
-    for (let i = 1; i < 5; i++) g.lineBetween(b.x - 18 + i * 7, b.y - 10, b.x - 10 + i * 4, b.y - 110);
-    // hands holding a vase
-    g.fillStyle(0xf7f4ee, 1);
-    g.fillEllipse(b.x, b.y - 80, 22, 14);
+    // chubby bell-shaped robe
+    g.fillStyle(WS, 1);
+    g.fillEllipse(b.x, b.y - 14, 66, 24);
+    g.fillStyle(W, 1);
+    g.fillEllipse(b.x, b.y - 18, 60, 22);
+    g.fillPoints([{ x: b.x - 28, y: b.y - 18 }, { x: b.x + 28, y: b.y - 18 }, { x: b.x + 17, y: b.y - 112 }, { x: b.x - 17, y: b.y - 112 }], true);
+    g.fillEllipse(b.x, b.y - 96, 46, 40);
+    g.fillStyle(WS, 1);
+    g.fillPoints([{ x: b.x + 6, y: b.y - 10 }, { x: b.x + 28, y: b.y - 18 }, { x: b.x + 18, y: b.y - 100 }, { x: b.x + 8, y: b.y - 108 }], true);
+    g.fillStyle(0xffffff, 0.7);
+    g.fillEllipse(b.x - 12, b.y - 62, 6, 52);
+    g.lineStyle(1.6, 0xd6cfbf, 1);
+    for (let i = 1; i < 5; i++) g.lineBetween(b.x - 18 + i * 7, b.y - 12, b.x - 10 + i * 4, b.y - 100);
+    // sash, hands and a jade vase
+    g.fillStyle(0x9bd3c4, 1);
+    g.fillEllipse(b.x, b.y - 72, 38, 10);
+    g.fillStyle(W, 1);
+    g.fillEllipse(b.x, b.y - 80, 24, 16);
     g.fillStyle(0x7fb6d9, 1);
-    g.fillEllipse(b.x + 2, b.y - 88, 8, 12);
-    // head, hair, halo
-    g.fillStyle(0xf0c04a, 1);
-    g.fillCircle(b.x, b.y - 140, 22);
+    g.fillEllipse(b.x + 3, b.y - 90, 9, 14);
+    g.fillStyle(0xffffff, 0.7);
+    g.fillEllipse(b.x + 1, b.y - 92, 2.5, 7);
+    g.fillStyle(0x58c46d, 1);
+    g.fillEllipse(b.x + 3, b.y - 100, 4, 8);
+    // halo with a gold rim and sparkle
+    g.fillStyle(0xe0a82e, 1);
+    g.fillCircle(b.x, b.y - 142, 29);
+    g.fillStyle(0xf8d36a, 1);
+    g.fillCircle(b.x, b.y - 142, 26);
     g.fillStyle(0xfff3c0, 1);
-    g.fillCircle(b.x, b.y - 140, 19);
-    g.fillStyle(0xf7f4ee, 1);
-    g.fillCircle(b.x, b.y - 136, 14);
-    g.fillEllipse(b.x, b.y - 152, 14, 12);
-    g.fillStyle(0x2d2238, 1);
-    g.fillEllipse(b.x - 5, b.y - 136, 4, 2);
-    g.fillEllipse(b.x + 5, b.y - 136, 4, 2);
-    g.fillStyle(0xf28b82, 0.5);
-    g.fillCircle(b.x - 7, b.y - 131, 2.5);
-    g.fillCircle(b.x + 7, b.y - 131, 2.5);
+    g.fillCircle(b.x, b.y - 142, 22);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      g.fillStyle(0xf0c04a, 1);
+      g.fillCircle(b.x + Math.cos(a) * 27, b.y - 142 + Math.sin(a) * 27, 2.4);
+    }
+    // big chibi head: oversized, round, with hair buns and veil
+    g.fillStyle(0xe9e2d3, 1);
+    g.fillEllipse(b.x, b.y - 118, 40, 22);
+    g.fillStyle(W, 1);
+    g.fillCircle(b.x, b.y - 138, 19);
+    g.fillEllipse(b.x, b.y - 122, 32, 16);
+    g.fillStyle(WS, 1);
+    g.fillEllipse(b.x + 11, b.y - 132, 12, 24);
+    g.fillStyle(W, 1);
+    g.fillCircle(b.x, b.y - 160, 8);
+    g.fillStyle(0x4d3f66, 1);
+    g.fillEllipse(b.x, b.y - 154, 30, 10);
+    g.fillStyle(0xf0c04a, 1);
+    g.fillCircle(b.x, b.y - 154, 3);
+    g.fillStyle(0xfdf0e0, 1);
+    g.fillEllipse(b.x, b.y - 134, 26, 22);
+    g.lineStyle(1.8, 0x2d2238, 1);
+    for (const sx of [-6, 6]) {
+      g.beginPath();
+      g.arc(b.x + sx, b.y - 135, 3, Math.PI * 1.1, Math.PI * 1.9, false);
+      g.strokePath();
+    }
+    g.fillStyle(0xf28b82, 0.6);
+    g.fillCircle(b.x - 9, b.y - 130, 3.2);
+    g.fillCircle(b.x + 9, b.y - 130, 3.2);
+    g.fillStyle(0xd4605a, 1);
+    g.fillEllipse(b.x, b.y - 127, 4, 2.2);
+    g.fillStyle(0xffffff, 0.6);
+    g.fillEllipse(b.x - 7, b.y - 141, 6, 3);
   }, 1.2);
 }
 
@@ -713,46 +782,13 @@ function puraGate(): AssetSpec {
 
 // ======================================================================== animals
 
-function quadruped(key: string, body: number, light: number, horns: boolean, mane: number | null): AssetSpec[] {
-  return ([0, 1] as const).map((f) =>
-    prop(`${key}_${f}`, 60, 60, 30, 54, (pen) => {
-      const g = pen.g;
-      const x = pen.ox;
-      const y = pen.oy;
-      g.fillStyle(0x000000, 0.15);
-      g.fillEllipse(x, y, 34, 10);
-      g.fillStyle(shade(body, 0.85), 1);
-      for (const [dx, up] of [[-9, f], [7, 1 - f]] as const) g.fillRoundedRect(x + dx, y - 14 - up * 2, 4, 14, 2);
-      g.fillStyle(body, 1);
-      g.fillEllipse(x - 1, y - 18, 30, 15);
-      for (const [dx, up] of [[-5, 1 - f], [11, f]] as const) g.fillRoundedRect(x + dx, y - 14 - up * 2, 4, 14, 2);
-      g.fillRoundedRect(x + 9, y - 34, 8, 16, 4);
-      g.fillEllipse(x + 15, y - 34, 14, 10);
-      g.fillStyle(light, 1);
-      g.fillEllipse(x - 2, y - 15, 18, 6);
-      g.fillEllipse(x + 19, y - 32, 6, 5);
-      if (mane !== null) {
-        g.fillStyle(mane, 1);
-        g.fillRoundedRect(x + 7, y - 38, 5, 18, 2.5);
-        g.fillEllipse(x - 16, y - 20, 6, 14);
-      }
-      if (horns) {
-        g.lineStyle(2, 0x8a6240, 1);
-        g.lineBetween(x + 12, y - 38, x + 8, y - 48);
-        g.lineBetween(x + 9, y - 44, x + 5, y - 46);
-        g.lineBetween(x + 15, y - 38, x + 17, y - 48);
-        g.lineBetween(x + 16, y - 44, x + 20, y - 46);
-        g.fillStyle(0xffffff, 0.8);
-        for (const [dx, dy] of [[-6, -20], [2, -22], [-2, -16]] as const) g.fillCircle(x + dx, y + dy, 1.6);
-      }
-      g.fillStyle(body, 1);
-      g.fillEllipse(x + 10, y - 40, 4, 6);
-      g.fillStyle(0x2d2238, 1);
-      g.fillCircle(x + 16, y - 36, 1.6);
-      g.fillStyle(0xffffff, 1);
-      g.fillCircle(x + 15.5, y - 36.6, 0.6);
-    }),
-  );
+/** Chibi deer and horse (critters.ts), drawing their own sticker outline. */
+function quadruped(kind: "rusa" | "kuda"): AssetSpec[] {
+  // frames 0/1 toward the camera, 2/3 walking away
+  return ([0, 1, 2, 3] as const).map((f) => {
+    const ops = f < 2 ? critterOps(kind, f as 0 | 1) : critterBackOps(kind, (f - 2) as 0 | 1);
+    return { ...prop(`${kind}_${f}`, 60, 64, 30, 56, (pen) => drawOps(pen.g, transform(ops, (p) => ({ x: pen.ox + p.x, y: pen.oy + p.y }))), 3), outline: false };
+  });
 }
 
 export const LANDMARK_ASSETS: readonly AssetSpec[] = [
@@ -793,6 +829,6 @@ export const LANDMARK_ASSETS: readonly AssetSpec[] = [
   kecak(),
   surfer,
   puraGate(),
-  ...quadruped("rusa", 0xc98b4e, 0xf2e2c4, true, null),
-  ...quadruped("kuda", 0x8a5a3c, 0xc99a6a, false, 0x3a2a33),
+  ...quadruped("rusa"),
+  ...quadruped("kuda"),
 ];

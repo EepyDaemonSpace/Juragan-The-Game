@@ -45,6 +45,8 @@ export interface Agent {
   moving: boolean;
   /** -1 facing left on screen, 1 facing right. */
   facing: -1 | 1;
+  /** Heading up the screen, away from the camera (drawn from behind). */
+  away?: boolean;
   /** Seconds since spawn (for fade-in). */
   age: number;
   // guest
@@ -409,6 +411,9 @@ export class RestaurantSim {
       // Screen x ∝ (gx - gy): use it to pick facing.
       const screenDx = dx - dy;
       if (Math.abs(screenDx) > 0.01) a.facing = screenDx > 0 ? 1 : -1;
+      // Screen y ∝ (gx + gy): moving up the screen walks away from the camera.
+      const screenDy = dx + dy;
+      if (Math.abs(screenDy) > 0.01) a.away = screenDy < 0;
       if (dist <= budget) {
         a.x = target.x;
         a.y = target.y;

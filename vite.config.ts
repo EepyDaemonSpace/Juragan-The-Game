@@ -40,14 +40,14 @@ export default defineConfig({
   plugins: [
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: ["favicon.svg", "icon-192.png", "icon-512.png", "icon-maskable.png"],
+      includeAssets: ["favicon-32.png", "favicon-64.png", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "icon-maskable.png", "assets/brand/juragan-logo.png"],
       manifest: {
-        name: "Warung Mimpi",
-        short_name: "Warung",
-        description: "Sebuah warung yang buka selamanya.",
+        name: "Juragan",
+        short_name: "Juragan",
+        description: "Dari warung ke waralaba: bangun kerajaan kuliner Nusantara.",
         lang: "id",
-        theme_color: "#7CC85A",
-        background_color: "#1A1D3A",
+        theme_color: "#F5B82E",
+        background_color: "#FDDC8D",
         display: "standalone",
         orientation: "any",
         start_url: "/",

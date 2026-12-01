@@ -4,7 +4,7 @@
  * Titles live in the i18n strings, keyed by goal id.
  */
 
-import { BRANCHES, BRANCH_BY_ID, type CityId } from "./data";
+import { BRANCHES, BRANCH_BY_ID, cityReleased, featureReleased, type CityId, type Feature } from "./data";
 import { level, type BranchState } from "./economy";
 import type { GameState } from "./state";
 
@@ -14,6 +14,7 @@ export type GoalId =
   | "hire_chef"
   | "hire_waiter"
   | "serve_25"
+  | "decor_1"
   | "menu_3"
   | "tables_4"
   | "tools_3"
@@ -36,6 +37,10 @@ export interface Goal {
   readonly id: GoalId;
   readonly reward: number;
   readonly done: (s: GameState) => boolean;
+  /** Cities this goal needs; while any is "coming soon" the goal waits. */
+  readonly needs?: readonly CityId[];
+  /** A game feature this goal needs; while it is "coming soon" the goal waits. */
+  readonly feature?: Feature;
 }
 
 function anyBranch(s: GameState, pred: (b: BranchState) => boolean): boolean {
@@ -56,6 +61,8 @@ export const GOALS: readonly Goal[] = [
   { id: "hire_chef", reward: 2_000, done: (s) => anyBranch(s, (b) => b.chefs >= 1) },
   { id: "hire_waiter", reward: 3_000, done: (s) => anyBranch(s, (b) => b.waiters >= 1) },
   { id: "serve_25", reward: 10_000, done: (s) => s.customersServed >= 25 },
+  // first taste of making the warung your own (design/GAME_DESIGN.md §3)
+  { id: "decor_1", reward: 20_000, feature: "design", done: (s) => Object.values(s.branches).some((b) => (b?.look?.decor?.length ?? 0) >= 1) },
   { id: "menu_3", reward: 15_000, done: (s) => Object.values(s.menu).filter((v) => (v ?? 0) > 0).length >= 3 },
   { id: "tables_4", reward: 25_000, done: (s) => anyBranch(s, (b) => level(b, "dining") >= 4) },
   { id: "tools_3", reward: 60_000, done: (s) => anyBranch(s, (b) => level(b, "tools") >= 3) },
@@ -67,14 +74,27 @@ export const GOALS: readonly Goal[] = [
   { id: "parking_1", reward: 2_000_000, done: (s) => anyBranch(s, (b) => b.lots >= 3 && level(b, "parking") >= 1) },
   { id: "lot_4", reward: 8_000_000, done: (s) => anyBranch(s, (b) => b.lots >= 4) },
   { id: "office_1", reward: 10_000_000, done: (s) => anyBranch(s, (b) => b.lots >= 4 && level(b, "office") >= 1) },
-  { id: "city_bandung", reward: 40_000_000, done: (s) => inCity(s, "bandung") },
-  { id: "branches_6", reward: 150_000_000, done: (s) => owned(s) >= 6 },
-  { id: "city_yogyakarta", reward: 300_000_000, done: (s) => inCity(s, "yogyakarta") },
-  { id: "city_surabaya", reward: 2_000_000_000, done: (s) => inCity(s, "surabaya") },
-  { id: "city_bali", reward: 10_000_000_000, done: (s) => inCity(s, "bali") },
-  { id: "branch_all", reward: 100_000_000_000, done: (s) => owned(s) >= BRANCHES.length },
+  { id: "city_bandung", reward: 40_000_000, done: (s) => inCity(s, "bandung"), needs: ["bandung"] },
+  // Jakarta has 4 locations, so a 6th branch needs Bandung
+  { id: "branches_6", reward: 150_000_000, done: (s) => owned(s) >= 6, needs: ["bandung"] },
+  { id: "city_yogyakarta", reward: 300_000_000, done: (s) => inCity(s, "yogyakarta"), needs: ["yogyakarta"] },
+  { id: "city_surabaya", reward: 2_000_000_000, done: (s) => inCity(s, "surabaya"), needs: ["surabaya"] },
+  { id: "city_bali", reward: 10_000_000_000, done: (s) => inCity(s, "bali"), needs: ["bali"] },
+  {
+    id: "branch_all",
+    reward: 100_000_000_000,
+    done: (s) => owned(s) >= BRANCHES.length,
+    needs: ["bandung", "yogyakarta", "surabaya", "bali"],
+  },
 ];
 
+/** False while a goal needs a city or feature that is still "coming soon" (unless it is already done). */
+export function goalAvailable(g: Goal, s: GameState): boolean {
+  const ready = (!g.needs || g.needs.every(cityReleased)) && (!g.feature || featureReleased(g.feature));
+  return ready || g.done(s);
+}
+
+/** The first unclaimed goal the player can work towards; waiting goals are skipped. */
 export function nextGoal(s: GameState): Goal | undefined {
-  return GOALS.find((g) => !s.claimedGoals.includes(g.id));
+  return GOALS.find((g) => !s.claimedGoals.includes(g.id) && goalAvailable(g, s));
 }

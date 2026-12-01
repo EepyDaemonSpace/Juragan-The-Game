@@ -7,6 +7,7 @@
  */
 
 import { starMult } from "./progression";
+import { ambienceMult, type BranchLook } from "./designCatalog";
 import {
   BRANCH_BY_ID,
   DISHES,
@@ -30,6 +31,8 @@ export interface BranchState {
   readonly facilities: Readonly<Partial<Record<FacilityId, number>>>;
   readonly chefs: number;
   readonly waiters: number;
+  /** The player's own look and layout for this branch (designCatalog.ts). */
+  readonly look?: BranchLook;
 }
 
 export type MenuState = Readonly<Partial<Record<DishId, number>>>;
@@ -167,6 +170,8 @@ export function branchParams(b: BranchState, menu: MenuState, branch: BranchId, 
     (1 + 0.08 * (has2 ? level(b, "storage") : 0)) *
     (1 + 0.1 * (has2 ? level(b, "restroom") : 0)) *
     BRANCH_BY_ID[branch].mult *
+    // decor ambience: diminishing returns, capped at +15% (designCatalog.ts)
+    ambienceMult(b.look) *
     bonus;
 
   return {

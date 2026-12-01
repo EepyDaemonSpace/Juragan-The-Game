@@ -677,6 +677,21 @@ function arjuna(): AssetSpec {
     g.lineBetween(kr.x, kr.y, c.x - 2 + 20 * sc, yb - 8 - 38 * sc);
     g.fillStyle(0xffffff, 0.6);
     for (const dx of [-40, -8, 26, 52]) g.fillEllipse(c.x + dx, c.y + 6, 12, 4);
+    // polished bronze: warm gold sheen bands along the horses and chariot, plus sparkles
+    g.fillStyle(0xf4d27a, 0.5);
+    for (let k = 0; k < 4; k++) g.fillEllipse(c.x + 2 + k * 15, yb - 20, 7, 5);
+    for (let k = 0; k < 4; k++) g.fillEllipse(c.x - 8 + k * 16, yb - 10 + k, 8, 5);
+    g.fillStyle(0xf4d27a, 0.6);
+    g.fillEllipse(chx - 10, yb - 28, 12, 3.5);
+    g.fillEllipse(chx - 6, yb - 58, 4, 9);
+    g.lineStyle(1.6, 0xfff0c0, 0.8);
+    g.strokeEllipse(c.x, c.y - 4, rx * 2 - 4, ry * 2 - 2);
+    g.fillStyle(0xffffff, 0.9);
+    for (const [dx, dy] of [[-30, -38], [18, -48], [62, -26]] as const) {
+      g.fillCircle(c.x + dx, yb + dy, 1.4);
+      g.fillRect(c.x + dx - 3, yb + dy - 0.4, 6, 0.8);
+      g.fillRect(c.x + dx - 0.4, yb + dy - 3, 0.8, 6);
+    }
   }, 1.4);
 }
 

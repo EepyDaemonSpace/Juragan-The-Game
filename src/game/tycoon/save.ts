@@ -5,11 +5,30 @@
  */
 
 import { get as idbGet, set as idbSet } from "idb-keyval";
-import { BRANCHES, DISHES, FACILITIES, LEGACY_BRANCH_IDS, LOTS, type BranchId, type DishId, type FacilityId } from "./data";
+import { BRANCHES, DISHES, cityReleased, FACILITIES, LEGACY_BRANCH_IDS, LOTS, type BranchId, type DishId, type FacilityId } from "./data";
 import { emptyBranch, type BranchState } from "./economy";
 import { REP_MAX, repLevel } from "./progression";
 import { SHOP_BY_ID } from "./shop";
+import { parseProfile } from "./profile";
 import { START_BRANCH, initialState, type GameState } from "./state";
+import {
+  DECOR_BY_ID,
+  FINISH_BY_ID,
+  FLOOR_BY_ID,
+  FURNITURE_BY_ID,
+  WALL_BY_ID,
+  styleDef,
+  type BranchLook,
+  type DecorId,
+  type FinishId,
+  type FloorId,
+  type FurnitureId,
+  type GridPt,
+  type Signature,
+  type TableRoom,
+  type WallId,
+} from "./designCatalog";
+import { validDecor } from "./layout";
 
 const SAVE_KEY = "warung-mimpi:tycoon:v1";
 export const TYCOON_SAVE_VERSION = 1;
@@ -35,11 +54,61 @@ function parseBranch(raw: unknown): BranchState | undefined {
     const lvl = Math.floor(num(rawFac[f.id], 0, 0, f.maxLevel));
     if (lvl > 0) facilities[f.id] = lvl;
   }
-  return {
+  const base: BranchState = {
     lots: Math.floor(num(raw.lots, 1, 1, LOTS.length)),
     facilities,
     chefs: Math.floor(num(raw.chefs, 0, 0, 100)),
     waiters: Math.floor(num(raw.waiters, 0, 0, 100)),
+  };
+  const look = parseLook(raw.look);
+  if (!look) return base;
+  // positions are re-checked against the layout rules; anything that no longer fits is dropped
+  const withLook: BranchState = { ...base, look };
+  return { ...withLook, look: { ...look, decor: validDecor(withLook) ?? [] } };
+}
+
+/** Keeps only known style ids and well-formed positions; null when there is nothing to keep. */
+function parseLook(raw: unknown): BranchLook | null {
+  if (!isRecord(raw)) return null;
+  const pick = <K extends string, V extends string>(rec: unknown, keys: readonly K[], ok: (v: string) => v is V): Partial<Record<K, V>> => {
+    const out: Partial<Record<K, V>> = {};
+    if (!isRecord(rec)) return out;
+    for (const k of keys) {
+      const v = rec[k];
+      if (typeof v === "string" && ok(v)) out[k] = v;
+    }
+    return out;
+  };
+  const isFloor = (v: string): v is FloorId => Object.prototype.hasOwnProperty.call(FLOOR_BY_ID, v);
+  const isWall = (v: string): v is WallId => Object.prototype.hasOwnProperty.call(WALL_BY_ID, v);
+  const isSet = (v: string): v is FurnitureId => Object.prototype.hasOwnProperty.call(FURNITURE_BY_ID, v);
+  const pts = (v: unknown): GridPt[] =>
+    Array.isArray(v)
+      ? v.filter((p): p is GridPt => isRecord(p) && Number.isFinite(p.x) && Number.isFinite(p.y)).map((p) => ({ x: Number(p.x), y: Number(p.y) })).slice(0, 12)
+      : [];
+  const rooms = ["kitchen", "dining", "vip", "terrace"] as const;
+  const tableRooms = ["dining", "vip", "terrace"] as const;
+  const tables: Partial<Record<TableRoom, GridPt[]>> = {};
+  if (isRecord(raw.tables)) for (const r of tableRooms) if (Array.isArray(raw.tables[r])) tables[r] = pts(raw.tables[r]);
+  const decor = Array.isArray(raw.decor)
+    ? raw.decor
+        .filter(
+          (d): d is { id: DecorId; x: number; y: number } =>
+            isRecord(d) && typeof d.id === "string" && Object.prototype.hasOwnProperty.call(DECOR_BY_ID, d.id) && Number.isFinite(d.x) && Number.isFinite(d.y),
+        )
+        .map((d) => ({ id: d.id, x: d.x, y: d.y }))
+        .slice(0, 200)
+    : [];
+  const finish = typeof raw.finish === "string" && Object.prototype.hasOwnProperty.call(FINISH_BY_ID, raw.finish) ? (raw.finish as FinishId) : undefined;
+  const stoves = Array.isArray(raw.stoves) ? raw.stoves.filter((x): x is number => typeof x === "number" && Number.isFinite(x)).slice(0, 12) : undefined;
+  return {
+    floors: pick(raw.floors, rooms, isFloor),
+    walls: pick(raw.walls, rooms, isWall),
+    furniture: pick(raw.furniture, tableRooms, isSet),
+    ...(finish ? { finish } : {}),
+    tables,
+    ...(stoves ? { stoves } : {}),
+    decor,
   };
 }
 
@@ -70,7 +139,9 @@ export function parseState(raw: unknown, now: number = Date.now()): GameState {
 
   const rawActive = typeof raw.activeBranch === "string" ? (LEGACY_BRANCH_IDS[raw.activeBranch] ?? raw.activeBranch) : "";
   // Any real location is fine: the player may have been visiting one they don't own.
-  const active = BRANCHES.find((b) => b.id === rawActive) ?? BRANCHES.find((b) => branches[b.id]);
+  // A city that is "coming soon" can't be stood in, so such saves wake up at home.
+  const active =
+    BRANCHES.find((b) => b.id === rawActive && cityReleased(b.city)) ?? BRANCHES.find((b) => branches[b.id] && cityReleased(b.city));
   const claimed = Array.isArray(raw.claimedGoals)
     ? raw.claimedGoals.filter((g): g is string => typeof g === "string")
     : [];
@@ -93,7 +164,31 @@ export function parseState(raw: unknown, now: number = Date.now()): GameState {
     lastOnlineAt: num(raw.lastOnlineAt, now, 0, now),
     repClaimed,
     daily,
+    profile: parseProfile(raw.profile),
     iapOwned: Array.isArray(raw.iapOwned) ? raw.iapOwned.filter((v): v is string => typeof v === "string" && v in SHOP_BY_ID) : [],
+    // bought looks, kept only when they still exist in the catalog
+    styles: Array.isArray(raw.styles)
+      ? [
+          ...new Set(
+            raw.styles.filter((v): v is string => {
+              if (typeof v !== "string") return false;
+              const [kind, id] = v.split(":");
+              return (kind === "floor" || kind === "wall" || kind === "furniture" || kind === "finish") && id !== undefined && styleDef(kind, id) !== undefined;
+            }),
+          ),
+        ]
+      : [],
+    signatures: Array.isArray(raw.signatures)
+      ? raw.signatures.filter((v): v is Signature => {
+          if (!isRecord(v)) return false;
+          return (
+            typeof v.name === "string" &&
+            typeof v.code === "string" &&
+            typeof v.createdAt === "number" &&
+            (v.look === undefined || isRecord(v.look))
+          );
+        })
+      : [],
   };
 }
 

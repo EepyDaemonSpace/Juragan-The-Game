@@ -6,9 +6,11 @@
 import { create } from "zustand";
 import { BRANCHES, type BranchId, type DishId, type FacilityId, type StaffRole } from "@game/tycoon/data";
 import { ratePerMin } from "@game/tycoon/economy";
-import { loadTycoon, writeTycoon } from "@game/tycoon/save";
+import { loadTycoon, parseState, writeTycoon } from "@game/tycoon/save";
+import { pullTycoonCloud, pushTycoonCloud } from "@sb/tycoonCloud";
 import { dishStars } from "@game/tycoon/progression";
 import { grantItem, type ShopItemId } from "@game/tycoon/shop";
+import { pushProfile } from "@sb/profile";
 import { emit } from "../ui/bus";
 import {
   buyFacility,
@@ -18,6 +20,7 @@ import {
   computeOffline,
   incomeBonus,
   reputationUp,
+  setProfile,
   earn,
   hire,
   initialState,
@@ -29,6 +32,8 @@ import {
   type Failure,
   type GameState,
 } from "@game/tycoon/state";
+import { applySignature, applyStyle, buyStyle, deleteSignature, moveDecor, moveStove, moveTable, placeDecor, removeDecor, resetLayout, saveSignature } from "@game/tycoon/design";
+import type { DecorId, DesignRoom, GridPt, StyleKind, TableRoom } from "@game/tycoon/designCatalog";
 
 export interface OfflineReport {
   readonly amount: number;
@@ -60,6 +65,21 @@ interface StoreShape {
   claimDaily: () => boolean;
   /** Apply a purchase the payment provider confirmed; returns the in-game money it gave. */
   grantPurchase: (id: ShopItemId) => number;
+  /** Set the warung name and gender (first play, or editing later). */
+  setProfile: (name: string, gender: unknown) => boolean;
+
+  // restaurant customization (design/GAME_DESIGN.md), all on the active branch
+  buyStyle: (kind: StyleKind, id: string) => boolean;
+  applyStyle: (room: DesignRoom, kind: StyleKind, id: string) => boolean;
+  moveTable: (room: TableRoom, index: number, to: GridPt) => boolean;
+  moveStove: (index: number, x: number) => boolean;
+  placeDecor: (id: DecorId, at: GridPt) => boolean;
+  moveDecor: (index: number, at: GridPt) => boolean;
+  removeDecor: (index: number) => boolean;
+  resetLayout: (room: DesignRoom) => boolean;
+  saveSignature: (name: string) => boolean;
+  applySignature: (code: string) => boolean;
+  deleteSignature: (code: string) => boolean;
 }
 
 export const useTycoon = create<StoreShape>((set, get) => {
@@ -130,24 +150,46 @@ export const useTycoon = create<StoreShape>((set, get) => {
       void persistTycoon();
     },
     claimDaily: () => apply(claimDaily(get().game)),
+    setProfile(name, gender) {
+      const ok = apply(setProfile(get().game, name, gender));
+      const p = get().game.profile;
+      if (ok && p) void pushProfile(p);
+      return ok;
+    },
     grantPurchase(id) {
       const before = get().game.money;
       set({ game: settle(grantItem(get().game, id)) });
       void persistTycoon();
       return get().game.money - before;
     },
+    buyStyle: (kind, id) => apply(buyStyle(get().game, kind, id)),
+    applyStyle: (room, kind, id) => apply(applyStyle(get().game, get().game.activeBranch, room, kind, id)),
+    moveTable: (room, index, to) => apply(moveTable(get().game, get().game.activeBranch, room, index, to)),
+    moveStove: (index, x) => apply(moveStove(get().game, get().game.activeBranch, index, x)),
+    placeDecor: (id, at) => apply(placeDecor(get().game, get().game.activeBranch, id, at)),
+    moveDecor: (index, at) => apply(moveDecor(get().game, get().game.activeBranch, index, at)),
+    removeDecor: (index) => apply(removeDecor(get().game, get().game.activeBranch, index)),
+    resetLayout: (room) => apply(resetLayout(get().game, get().game.activeBranch, room)),
+    saveSignature: (name) => apply(saveSignature(get().game, get().game.activeBranch, name)),
+    applySignature: (code) => apply(applySignature(get().game, get().game.activeBranch, code)),
+    deleteSignature: (code) => apply(deleteSignature(get().game, code)),
   };
 });
 
-export async function persistTycoon(): Promise<void> {
+/** Save on this device; signed-in players are also saved online (throttled, or now with `forceCloud`). */
+export async function persistTycoon(forceCloud = false): Promise<boolean> {
   const g = { ...useTycoon.getState().game, lastOnlineAt: Date.now() };
   await writeTycoon(g);
+  return pushTycoonCloud(g, forceCloud);
 }
 
 export async function hydrateTycoon(): Promise<void> {
-  const saved = await loadTycoon();
+  const local = await loadTycoon();
+  // a signed-in player may have played more recently on another device
+  const online = await pullTycoonCloud();
+  const saved = online && (!local || online.playedAt > local.lastOnlineAt) ? parseState(online.state) : local;
   if (!saved) {
-    await persistTycoon();
+    await persistTycoon(true);
     return;
   }
   const report = computeOffline(saved, Date.now());
@@ -155,6 +197,8 @@ export async function hydrateTycoon(): Promise<void> {
     game: { ...saved, lastOnlineAt: Date.now() },
     offline: report.amount > 0 ? report : null,
   });
+  // e.g. the first visit after a guest linked Google: their device save goes online now
+  await persistTycoon(true);
 }
 
 let autosaveStarted = false;

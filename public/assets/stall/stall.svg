@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 420" width="560" height="420">
-  <!-- Warung Mimpi stall — wooden cart with oil lamp overhead. Palette-locked. -->
+  <!-- Juragan stall — wooden cart with oil lamp overhead. Palette-locked. -->
   <defs>
     <radialGradient id="lampglow" cx="0.5" cy="0.5" r="0.5">
       <stop offset="0%" stop-color="#E8A54A" stop-opacity="0.8"/>
@@ -98,5 +98,5 @@
   <text x="280" y="228" text-anchor="middle"
         font-family="Fraunces, 'Playfair Display', Georgia, serif"
         font-style="italic" font-weight="500"
-        font-size="22" fill="#B65432" letter-spacing="-0.5">Warung Mimpi</text>
+        font-size="22" fill="#B65432" letter-spacing="-0.5">Juragan</text>
 </svg>

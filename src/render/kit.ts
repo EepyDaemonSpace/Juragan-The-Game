@@ -247,11 +247,23 @@ function tuguPahlawan(): AssetSpec {
     g.fillPoints([{ x: b.x, y: b.y + 6 }, ...side(1), { x: b.x, y: b.y - 166 }], true);
     g.fillStyle(0xf7f4ee, 1);
     g.fillCircle(b.x, b.y - 162, 5);
-    g.lineStyle(1.5, 0xc4beb0, 1);
+    // cylinder shading: warm lit flank on the left, glossy streak, cool core shadow
+    g.fillStyle(0xffe9c8, 0.5);
+    g.fillPoints([{ x: b.x - 19, y: b.y }, ...side(-1).filter((_, i) => i < 9), { x: b.x - 4, y: b.y - 124 }, { x: b.x - 6, y: b.y }], true);
+    g.fillStyle(0xffffff, 0.75);
+    g.fillEllipse(b.x - 9, b.y - 90, 5, 110);
+    g.fillStyle(0x9aa3ad, 0.25);
+    g.fillEllipse(b.x + 13, b.y - 70, 8, 120);
+    g.lineStyle(1.6, 0xc4beb0, 1);
     for (let i = 1; i < 6; i++) {
       const hw = 19 * Math.pow(1 - (i * 26) / 160, 0.55);
       g.lineBetween(b.x - hw, b.y - i * 26, b.x + hw, b.y - i * 26);
+      g.lineStyle(1, 0xffffff, 0.6);
+      g.lineBetween(b.x - hw + 1, b.y - i * 26 - 1.5, b.x + hw * 0.4, b.y - i * 26 - 1.5);
+      g.lineStyle(1.6, 0xc4beb0, 1);
     }
+    g.fillStyle(0x2a1a20, 0.22);
+    g.fillEllipse(b.x, b.y + 4, 46, 9);
   });
 }
 

@@ -1,4 +1,4 @@
-/* Warung Mimpi - global styles
+/* Juragan - global styles
    Palette is the single source of truth. See blueprint/03_ART_STYLE.md */
 
 :root {
@@ -52,7 +52,7 @@ body {
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font-body);
-  font-size: 16px;
+  font-size: 1rem;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
@@ -62,19 +62,20 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* #app must not center its children: an absolutely positioned grid item with
+   justify-self:center shrinks to its content, so #game-root would stay at the
+   canvas's old size and Phaser's RESIZE mode could never grow it back. */
 #app {
   position: fixed;
   inset: 0;
-  display: grid;
-  place-items: center;
+  overflow: hidden;
   background: var(--bg);
 }
 
 #game-root {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
+  overflow: hidden;
 }
 
 #game-root canvas {
@@ -101,7 +102,8 @@ body {
   inset: 0;
   display: grid;
   place-items: center;
-  background: var(--bg);
+  /* the logo's warm yellow, glowing from the middle */
+  background: radial-gradient(circle at 50% 42%, #fff3d0 0%, #fddc8d 55%, #f2c46b 100%);
   z-index: 1000;
   transition: opacity var(--dur-slow) var(--ease);
 }
@@ -112,8 +114,24 @@ body {
 }
 
 .boot-splash__inner {
+  display: grid;
+  justify-items: center;
   text-align: center;
-  color: var(--fg);
+  color: #3a1a0f;
+}
+
+.boot-splash__logo {
+  width: clamp(104px, 26vw, 132px);
+  height: auto;
+  margin-bottom: 14px;
+  filter: drop-shadow(0 8px 16px rgba(58, 26, 15, 0.25));
+  animation: splash-bob 1.6s ease-in-out infinite;
+}
+
+@keyframes splash-bob {
+  50% {
+    transform: translateY(-6px);
+  }
 }
 
 .boot-splash__title {
@@ -122,13 +140,13 @@ body {
   font-weight: 500;
   font-size: clamp(28px, 7vw, 40px);
   letter-spacing: -0.01em;
-  color: var(--color-lampu-minyak);
+  color: #6b3a1f;
 }
 
 .boot-splash__hint {
-  margin-top: 0.75rem;
+  margin-top: 0.5rem;
   font-size: 13px;
-  color: var(--fg-muted);
+  color: #8a5a34;
 }
 
 /* Reduced motion */

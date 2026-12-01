@@ -24,16 +24,31 @@ import {
   type Rect,
   type RoomDef,
 } from "@game/tycoon/layout";
+import {
+  DECOR_BY_ID,
+  finishFor,
+  floorFor,
+  furnitureFor,
+  wallFor,
+  type DesignRoom,
+  type FloorStyleDef,
+  type WallStyleDef,
+} from "@game/tycoon/designCatalog";
 import { vehicleKey } from "./vehicles";
 import { placeAsset } from "./registry";
 import { Pen, depthAt, shade, toScreen } from "./iso";
 
+const DESIGN_ROOMS: ReadonlySet<string> = new Set<DesignRoom>(["kitchen", "dining", "vip", "terrace"]);
+
+/** Small deterministic hash for pattern details (speckles, tufts) that must not flicker between redraws. */
+function hash(x: number, y: number, k: number): number {
+  const v = Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453;
+  return v - Math.floor(v);
+}
+
 const BACK_WALL_H = 36;
 const FRONT_WALL_H = 9;
 const WALL_T = 0.14;
-const WALL_INNER = 0xf6e7c8;
-const WALL_OUTER = 0xe2c79c;
-const WALL_CAP = 0xf0a95b;
 
 const FLOORS: Record<FloorStyle, readonly [number, number]> = {
   kitchen: [0xe3e8ec, 0xc9d1d8],
@@ -70,7 +85,8 @@ export class RestaurantView {
   }
 
   /** Draw the plot. `owned` false means the player is only visiting: show a vacant site. */
-  draw(b: BranchState, branchId: BranchId, owned = true): void {
+  /** `signName` is the player's warung name, shown on the roadside sign. */
+  draw(b: BranchState, branchId: BranchId, owned = true, signName = "Juragan"): void {
     this.destroy();
     if (!owned) {
       this.drawVacant(branchId);
@@ -99,6 +115,7 @@ export class RestaurantView {
       if (roomExists(b, room)) this.drawRoom(room, b);
       else this.drawSite(room);
     }
+    this.placedDecor(b);
 
     // restaurant sign by the road
     const SX = 3.2;
@@ -106,7 +123,7 @@ export class RestaurantView {
     const s = gpen.p(SX, SY);
     this.add(placeAsset(this.scene, "sign_pylon", s.x, s.y).setDepth(depthAt(SX, SY)));
     // both lines sit inside the inner neon frame (116 px wide, y −138…−80) and shrink to fit it
-    this.fit(this.label(s.x, s.y - 118, "Warung Mimpi", 17, "#ffe9f3", depthAt(SX, SY, 1), '"Fraunces", Georgia, serif'), 100);
+    this.fit(this.label(s.x, s.y - 118, signName, 17, "#ffe9f3", depthAt(SX, SY, 1), '"Fraunces", Georgia, serif'), 100);
     const loc = BRANCH_BY_ID[branchId];
     this.fit(this.label(s.x, s.y - 95, `${loc.name} · ${CITY_BY_ID[loc.city].name}`.toUpperCase(), 10, "#6fe3ff", depthAt(SX, SY, 1)), 100);
   }
@@ -270,9 +287,12 @@ export class RestaurantView {
     const pen = new Pen(g);
     const r = room.rect;
     const [c1, c2] = FLOORS[room.floor];
+    const designed = DESIGN_ROOMS.has(room.id);
 
-    // floor
-    if (room.floor === "deck" || room.floor === "wood" || room.floor === "darkwood") {
+    // floor: the player's choice in rooms they can design, the original elsewhere
+    if (designed) {
+      this.paintFloor(pen, r, floorFor(b.look, room.id as DesignRoom));
+    } else if (room.floor === "deck" || room.floor === "wood" || room.floor === "darkwood") {
       pen.quad(r.x0, r.y0, r.x1, r.y1, c1);
       for (let x = r.x0; x < r.x1; x += 0.5) pen.quad(x, r.y0, x + 0.04, r.y1, c2);
     } else if (room.floor === "asphalt" || room.floor === "garden") {
@@ -284,17 +304,119 @@ export class RestaurantView {
         }
       }
     }
-    if (room.floor === "carpet") {
+    if (!designed && room.floor === "carpet") {
       pen.outline([pen.p(r.x0 + 0.4, r.y0 + 0.4), pen.p(r.x1 - 0.4, r.y0 + 0.4), pen.p(r.x1 - 0.4, r.y1 - 0.4), pen.p(r.x0 + 0.4, r.y1 - 0.4)], 0xf0c04a, 3);
     }
 
-    if (room.indoor) this.drawWalls(room);
+    if (room.indoor) this.drawWalls(room, wallFor(designed ? b.look : undefined, room.id as DesignRoom));
     else if (room.id === "terrace") this.drawRailing(room);
 
     this.furnish(room, b, pen);
   }
 
-  private drawWalls(room: RoomDef): void {
+  /** One of the catalog's floor patterns over a room. */
+  private paintFloor(pen: Pen, r: Rect, f: FloorStyleDef): void {
+    const [c1, c2, c3 = c2] = f.colors;
+    const cells = (fn: (x: number, y: number, x1: number, y1: number) => void, size = 1): void => {
+      for (let x = r.x0; x < r.x1 - 1e-6; x += size) {
+        for (let y = r.y0; y < r.y1 - 1e-6; y += size) fn(x, y, Math.min(x + size, r.x1), Math.min(y + size, r.y1));
+      }
+    };
+    const diamond = (x: number, y: number, s: number, color: number): void => {
+      pen.poly([pen.p(x, y - s), pen.p(x + s, y), pen.p(x, y + s), pen.p(x - s, y)], color);
+    };
+    switch (f.pattern) {
+      case "check":
+      case "carpet":
+        cells((x, y, x1, y1) => pen.quad(x, y, x1, y1, (Math.round(x) + Math.round(y)) % 2 === 0 ? c1 : c2));
+        if (f.pattern === "carpet") {
+          pen.outline([pen.p(r.x0 + 0.4, r.y0 + 0.4), pen.p(r.x1 - 0.4, r.y0 + 0.4), pen.p(r.x1 - 0.4, r.y1 - 0.4), pen.p(r.x0 + 0.4, r.y1 - 0.4)], c3, 3);
+        }
+        break;
+      case "plank":
+        pen.quad(r.x0, r.y0, r.x1, r.y1, c1);
+        for (let x = r.x0; x < r.x1; x += 0.5) pen.quad(x, r.y0, x + 0.04, r.y1, c2);
+        // staggered board ends
+        for (let x = r.x0; x < r.x1 - 0.1; x += 0.5) {
+          for (let y = r.y0 + (Math.round(x * 2) % 2 === 0 ? 1 : 2); y < r.y1; y += 3) pen.quad(x, y, x + 0.5, y + 0.03, c2);
+        }
+        break;
+      case "speckle":
+        pen.quad(r.x0, r.y0, r.x1, r.y1, c1);
+        cells((x, y) => {
+          for (let k = 0; k < 5; k++) {
+            const px = x + hash(x, y, k) * 0.9;
+            const py = y + hash(y, x, k + 7) * 0.9;
+            pen.quad(px, py, px + 0.09, py + 0.09, k % 2 === 0 ? c2 : c3);
+          }
+        });
+        break;
+      case "tegel":
+        cells((x, y, x1, y1) => {
+          pen.quad(x, y, x1, y1, c1);
+          pen.quad(x, y, x1, y + 0.03, shade(c1, 0.85));
+          pen.quad(x, y, x + 0.03, y1, shade(c1, 0.85));
+          if (x1 - x > 0.9 && y1 - y > 0.9) {
+            diamond(x + 0.5, y + 0.5, 0.36, c2);
+            diamond(x + 0.5, y + 0.5, 0.16, c3);
+          }
+        });
+        break;
+      case "bamboo":
+        pen.quad(r.x0, r.y0, r.x1, r.y1, c1);
+        for (let y = r.y0; y < r.y1; y += 0.25) pen.quad(r.x0, y, r.x1, y + 0.07, c2);
+        for (let x = r.x0 + 0.5; x < r.x1; x += 1.5) pen.quad(x, r.y0, x + 0.05, r.y1, shade(c2, 0.9));
+        break;
+      case "batik":
+        cells((x, y, x1, y1) => {
+          pen.quad(x, y, x1, y1, c1);
+          if (x1 - x > 0.9 && y1 - y > 0.9) {
+            diamond(x + 0.5, y + 0.5, 0.42, c2);
+            diamond(x + 0.5, y + 0.5, 0.26, c1);
+            for (const [dx, dy] of [
+              [0.5, 0.18],
+              [0.82, 0.5],
+              [0.5, 0.82],
+              [0.18, 0.5],
+            ] as const)
+              pen.quad(x + dx - 0.05, y + dy - 0.05, x + dx + 0.05, y + dy + 0.05, c3);
+          }
+        });
+        break;
+      case "marble":
+        cells((x, y, x1, y1) => {
+          pen.quad(x, y, x1, y1, (Math.round(x / 2) + Math.round(y / 2)) % 2 === 0 ? c1 : c2);
+          pen.quad(x, y, x1, y + 0.03, c3);
+          pen.quad(x, y, x + 0.03, y1, c3);
+          pen.line(pen.p(x + 0.2 + hash(x, y, 1) * 0.6, y), pen.p(x + 0.3 + hash(x, y, 2) * 1.4, y1), c3, 1, 0.55);
+        }, 2);
+        break;
+      case "brick":
+        pen.quad(r.x0, r.y0, r.x1, r.y1, shade(c2, 0.85));
+        for (let y = r.y0, row = 0; y < r.y1 - 1e-6; y += 0.5, row++) {
+          for (let x = r.x0 - (row % 2) * 0.5; x < r.x1; x += 1) {
+            pen.quad(Math.max(r.x0, x) + 0.04, y + 0.04, Math.min(r.x1, x + 1) - 0.04, Math.min(r.y1, y + 0.5) - 0.04, hash(x, y, 3) > 0.5 ? c1 : c2);
+          }
+        }
+        break;
+      case "stone":
+        pen.quad(r.x0, r.y0, r.x1, r.y1, shade(c2, 0.8));
+        cells((x, y, x1, y1) => pen.quad(x + 0.06, y + 0.06, x1 - 0.06, y1 - 0.06, hash(x, y, 5) > 0.5 ? c1 : c2));
+        break;
+      case "grass":
+        pen.quad(r.x0, r.y0, r.x1, r.y1, c1);
+        cells((x, y) => {
+          for (let k = 0; k < 3; k++) {
+            const px = x + hash(x, y, k) * 0.9;
+            const py = y + hash(y, x, k + 3) * 0.9;
+            pen.quad(px, py, px + 0.12, py + 0.05, c2);
+          }
+        });
+        break;
+    }
+  }
+
+  private drawWalls(room: RoomDef, wall: WallStyleDef): void {
     const r = room.rect;
     const inGap = (gaps: RoomDef["frontGaps"], a: number, c: number) =>
       gaps.some(([g0, g1]) => a < g1 && c > g0);
@@ -304,34 +426,34 @@ export class RestaurantView {
     for (let a = r.x0; a < r.x1 - 1e-6; a += seg) {
       const c = Math.min(r.x1, a + seg);
       if (inGap(room.backGaps, a, c)) continue;
-      this.wallBox(a, r.y0, c, r.y0 + WALL_T, BACK_WALL_H, WALL_INNER, depthAt(a + seg / 2, r.y0 + 0.07, -40));
+      this.wallBox(a, r.y0, c, r.y0 + WALL_T, BACK_WALL_H, wall, wall.inner, depthAt(a + seg / 2, r.y0 + 0.07, -40));
     }
     // back wall along gx = x0
     for (let a = r.y0; a < r.y1 - 1e-6; a += seg) {
       const c = Math.min(r.y1, a + seg);
-      this.wallBox(r.x0, a, r.x0 + WALL_T, c, BACK_WALL_H, WALL_INNER, depthAt(r.x0 + 0.07, a + seg / 2, -40));
+      this.wallBox(r.x0, a, r.x0 + WALL_T, c, BACK_WALL_H, wall, wall.inner, depthAt(r.x0 + 0.07, a + seg / 2, -40));
     }
     // front wall along gy = y1 (low, outer face visible)
     for (let a = r.x0; a < r.x1 - 1e-6; a += seg) {
       const c = Math.min(r.x1, a + seg);
       if (inGap(room.frontGaps, a, c)) continue;
-      this.wallBox(a, r.y1 - WALL_T, c, r.y1, FRONT_WALL_H, WALL_OUTER, depthAt(a + seg / 2, r.y1, 10));
+      this.wallBox(a, r.y1 - WALL_T, c, r.y1, FRONT_WALL_H, wall, wall.outer, depthAt(a + seg / 2, r.y1, 10));
     }
     // front wall along gx = x1
     for (let a = r.y0; a < r.y1 - 1e-6; a += seg) {
       const c = Math.min(r.y1, a + seg);
-      this.wallBox(r.x1 - WALL_T, a, r.x1, c, FRONT_WALL_H, WALL_OUTER, depthAt(r.x1, a + seg / 2, 10));
+      this.wallBox(r.x1 - WALL_T, a, r.x1, c, FRONT_WALL_H, wall, wall.outer, depthAt(r.x1, a + seg / 2, 10));
     }
   }
 
-  private wallBox(x0: number, y0: number, x1: number, y1: number, h: number, face: number, depth: number): void {
+  private wallBox(x0: number, y0: number, x1: number, y1: number, h: number, wall: WallStyleDef, face: number, depth: number): void {
     const g = this.graphics(depth);
     const pen = new Pen(g);
-    pen.box(x0, y0, x1, y1, 0, h, { top: WALL_CAP, left: face, right: shade(face, 0.88) });
+    pen.box(x0, y0, x1, y1, 0, h, { top: wall.cap, left: face, right: shade(face, 0.88) });
     if (h > 20) {
       // wainscot stripe
-      if (y1 - y0 < x1 - x0) pen.leftPanel(y1, x0, x1, 0, 10, 0xd9b98a);
-      else pen.rightPanel(x1, y0, y1, 0, 10, shade(0xd9b98a, 0.9));
+      if (y1 - y0 < x1 - x0) pen.leftPanel(y1, x0, x1, 0, 10, wall.wainscot);
+      else pen.rightPanel(x1, y0, y1, 0, 10, shade(wall.wainscot, 0.9));
     }
   }
 
@@ -350,7 +472,7 @@ export class RestaurantView {
     switch (room.id) {
       case "kitchen": {
         const tools = level(b, "tools");
-        for (const s of stovesFor(b)) this.prop("stove", s.x, s.y);
+        for (const s of stovesFor(b)) this.prop(finishFor(b.look).asset, s.x, s.y);
         this.prop("counter", 6, 4.6);
         this.prop("fridge", 11.4, 3.5);
         if (tools >= 1) this.prop("sink", 1.7, 3.4);
@@ -366,19 +488,19 @@ export class RestaurantView {
         break;
       }
       case "dining": {
-        tablesFor(b, "dining").forEach((t) => this.tableSet(t, "table_dining", "booth"));
+        tablesFor(b, "dining").forEach((t) => this.tableSet(t, furnitureFor(b.look, "dining")));
         this.decor(b, pen);
         break;
       }
       case "vip": {
-        tablesFor(b, "vip").forEach((t) => this.tableSet(t, "table_vip", "vipchair"));
+        tablesFor(b, "vip").forEach((t) => this.tableSet(t, furnitureFor(b.look, "vip")));
         this.prop("plant", 14.6, 5.6);
         this.prop("plant", 24.4, 5.6);
         this.prop("plant", 24.4, 12.4);
         break;
       }
       case "terrace": {
-        tablesFor(b, "terrace").forEach((t) => this.tableSet(t, "table_terrace", "chair"));
+        tablesFor(b, "terrace").forEach((t) => this.tableSet(t, furnitureFor(b.look, "terrace")));
         this.prop("plant", 14.4, 15.4);
         this.prop("plant", 24.6, 15.4);
         break;
@@ -445,10 +567,18 @@ export class RestaurantView {
     }
   }
 
-  private tableSet(t: Pt, tableKey: string, chairKey: string): void {
-    this.prop(`${chairKey}_l`, t.x - 0.85, t.y, -5);
-    this.prop(tableKey, t.x, t.y);
-    this.prop(`${chairKey}_r`, t.x + 0.85, t.y, -5);
+  private tableSet(t: Pt, set: { readonly table: string; readonly chair: string }): void {
+    this.prop(`${set.chair}_l`, t.x - 0.85, t.y, -5);
+    this.prop(set.table, t.x, t.y);
+    this.prop(`${set.chair}_r`, t.x + 0.85, t.y, -5);
+  }
+
+  /** The decor the player placed (design/GAME_DESIGN.md). */
+  private placedDecor(b: BranchState): void {
+    for (const d of b.look?.decor ?? []) {
+      const def = DECOR_BY_ID[d.id];
+      if (def) this.prop(def.asset, d.x, d.y);
+    }
   }
 
   private decor(b: BranchState, pen: Pen): void {

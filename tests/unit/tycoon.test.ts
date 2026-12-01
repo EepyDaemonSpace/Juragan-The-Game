@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BRANCHES, CITIES, FACILITIES, branchesInCity, localPriceMult } from "@game/tycoon/data";
+import { BRANCHES, CITIES, FACILITIES, branchesInCity, cityReleased, featureReleased, localPriceMult } from "@game/tycoon/data";
 import {
   branchParams,
   emptyBranch,
@@ -12,7 +12,7 @@ import {
   type BranchState,
 } from "@game/tycoon/economy";
 import { formatMoney } from "@game/tycoon/format";
-import { GOALS, nextGoal } from "@game/tycoon/goals";
+import { GOALS, goalAvailable, nextGoal } from "@game/tycoon/goals";
 import { fmt, lang, stringsFor } from "@i18n/tycoon";
 import { ROOMS, STOVE_SLOTS, TABLE_SLOTS, pointInRect, seatsFor } from "@game/tycoon/layout";
 import { parseState } from "@game/tycoon/save";
@@ -135,20 +135,21 @@ describe("branches", () => {
     expect(openBranch(r, "ancol").ok).toBe(false);
   });
 
-  it("locks a city until 2 branches run in the city before it", () => {
+  // City unlocking for released cities is covered in cities.test.ts (all cities released there).
+  it("only Jakarta is released; every other city is coming soon", () => {
+    expect(cityReleased("jakarta")).toBe(true);
+    for (const c of CITIES.filter((x) => x.id !== "jakarta")) expect(cityReleased(c.id)).toBe(false);
+  });
+
+  it("can't open a branch in a coming-soon city, however many branches run", () => {
     let s = rich(initialState(0));
-    const locked = openBranch(s, "dago");
-    expect(locked.ok).toBe(false);
-    if (!locked.ok) {
-      expect(locked.reason).toBe("cityLocked");
-      expect(locked.city).toBe("jakarta");
-    }
+    for (const id of ["monas", "kotatua", "ancol"] as const) s = mustOk(openBranch(s, id));
+    expect(branchCount(s, "jakarta")).toBe(4);
     expect(cityUnlocked(s, "bandung")).toBe(false);
-    s = mustOk(openBranch(s, "monas"));
-    expect(cityUnlocked(s, "bandung")).toBe(true);
-    s = mustOk(openBranch(s, "dago"));
-    expect(branchCount(s, "bandung")).toBe(1);
-    expect(openBranch(s, "malioboro").ok).toBe(false);
+    const r = openBranch(s, "dago");
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe("comingSoon");
+    expect(s.branches.dago).toBeUndefined();
   });
 
   it("every city has at least 3 locations with map pins on the map", () => {
@@ -172,19 +173,26 @@ describe("branches", () => {
 });
 
 describe("visiting locations", () => {
-  it("can travel anywhere, even a locked city, without owning a branch", () => {
+  it("can look around a location without owning a branch there", () => {
     const s0 = initialState(0);
-    const r = switchBranch(s0, "uluwatu");
+    const r = switchBranch(s0, "ancol");
     if (!r.ok) throw new Error(r.reason);
-    expect(r.state.activeBranch).toBe("uluwatu");
+    expect(r.state.activeBranch).toBe("ancol");
     expect(isVisiting(r.state)).toBe(true);
     expect(isVisiting(s0)).toBe(false);
   });
 
+  it("can't travel to a coming-soon city", () => {
+    const s0 = initialState(0);
+    const r = switchBranch(s0, "uluwatu");
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toBe("comingSoon");
+  });
+
   it("can't build where it doesn't own a branch", () => {
-    const r = switchBranch(rich(initialState(0)), "ubud");
+    const r = switchBranch(rich(initialState(0)), "ancol");
     if (!r.ok) throw new Error(r.reason);
-    const b = buyFacility(r.state, "ubud", "kitchen");
+    const b = buyFacility(r.state, "ancol", "kitchen");
     expect(b.ok).toBe(false);
     if (!b.ok) expect(b.reason).toBe("noBranch");
   });
@@ -198,9 +206,45 @@ describe("visiting locations", () => {
   });
 
   it("keeps the visited location in a save", () => {
-    const s = parseState({ activeBranch: "uluwatu", branches: { kemang: { lots: 1 } } }, 0);
-    expect(s.activeBranch).toBe("uluwatu");
-    expect(s.branches.uluwatu).toBeUndefined();
+    const s = parseState({ activeBranch: "ancol", branches: { kemang: { lots: 1 } } }, 0);
+    expect(s.activeBranch).toBe("ancol");
+    expect(s.branches.ancol).toBeUndefined();
+  });
+
+  it("a save standing in a coming-soon city wakes up at home, keeping its branches", () => {
+    const s = parseState({ activeBranch: "uluwatu", branches: { kemang: { lots: 1 }, dago: { lots: 2 } } }, 0);
+    expect(s.activeBranch).toBe("kemang");
+    expect(s.branches.dago?.lots).toBe(2);
+    expect(homeBranch(s, "dago")).toBe("kemang");
+  });
+});
+
+describe("goals with coming-soon cities", () => {
+  it("skips goals that need an unreleased city, so the next step never gets stuck", () => {
+    const s: GameState = { ...initialState(0), claimedGoals: GOALS.filter((g) => !g.needs).map((g) => g.id) };
+    expect(nextGoal(s)).toBeUndefined();
+    for (const id of ["city_bandung", "branches_6", "city_bali", "branch_all"]) {
+      const g = GOALS.find((x) => x.id === id);
+      expect(g && goalAvailable(g, s)).toBe(false);
+    }
+  });
+
+  it("Jakarta-only goals stay available", () => {
+    const s = initialState(0);
+    for (const g of GOALS.filter((x) => !x.needs && !x.feature)) expect(goalAvailable(g, s)).toBe(true);
+  });
+});
+
+describe("goals with coming-soon features", () => {
+  it("skips the decor goal while the Design menu is coming soon", () => {
+    const decor = GOALS.find((g) => g.id === "decor_1");
+    expect(decor?.feature).toBe("design");
+    expect(featureReleased("design")).toBe(false);
+    const s = initialState(0);
+    expect(decor && goalAvailable(decor, s)).toBe(false);
+    // with everything before it claimed, the next step moves past it instead of getting stuck
+    const before = GOALS.slice(0, GOALS.findIndex((g) => g.id === "decor_1")).map((g) => g.id);
+    expect(nextGoal({ ...s, claimedGoals: before })?.id).toBe("menu_3");
   });
 });
 
@@ -317,7 +361,8 @@ describe("save parsing", () => {
     );
     expect(s.branches.kemang?.lots).toBe(2);
     expect(s.branches.dago?.lots).toBe(1);
-    expect(s.activeBranch).toBe("dago");
+    // Bandung is coming soon, so the save opens at home (cities.test.ts covers the released case)
+    expect(s.activeBranch).toBe("kemang");
   });
 });
 

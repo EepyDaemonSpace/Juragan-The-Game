@@ -128,7 +128,7 @@ export class Pen {
    * Rounded ("soft") box: the footprint gets rounded corners, the visible sides
    * shade smoothly around each curve, and the top rim catches a highlight.
    */
-  private softBox(x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, r: number, top: number, left: number, right: number, drawTop = true): void {
+  private softBox(x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, r: number, top: number, left: number, right: number, drawTop = true, base = false): void {
     // `drawTop` false: still fill the top, but skip the rim line and highlight.
     const pts: { x: number; y: number; nx: number; ny: number }[] = [];
     const arc = (cx: number, cy: number, a0: number) => {
@@ -173,12 +173,23 @@ export class Pen {
         }
       }
     }
+    if (base && this.inked && z1 - z0 > 5) this.contactBands(pts, z0, z1);
     // Always fill the top (stacked slices rely on it to cover the ink layer);
     // only the final slice gets the rim line and highlight.
     const topPts = pts.map((q) => this.p(q.x, q.y, z1));
     this.poly(topPts, top);
     if (!drawTop) return;
     if (this.inked) {
+      // soft sheen: a lighter inner patch pushed toward the upper-left light
+      let cx = 0;
+      let cy = 0;
+      for (const q of topPts) {
+        cx += q.x;
+        cy += q.y;
+      }
+      cx /= topPts.length;
+      cy /= topPts.length;
+      this.poly(topPts.map((q) => ({ x: cx + (q.x - cx) * 0.72 - 1, y: cy + (q.y - cy) * 0.72 - 0.6 })), shade(top, 1.09), 0.55);
       this.outline(topPts, shade(top, 0.62), 0.9, 0.55);
       // bevel highlight along the front rim of the top
       this.g.lineStyle(1.4, shade(top, 1.22), 0.9);
@@ -200,6 +211,24 @@ export class Pen {
     }
   }
 
+  /** Ambient-occlusion band at the foot of the visible walls plus a warm ground bounce above it. */
+  private contactBands(pts: readonly { x: number; y: number; nx: number; ny: number }[], z0: number, z1: number): void {
+    const chain: typeof pts[number][] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % pts.length];
+      if (!a || !b || (a.nx + b.nx) / 2 + (a.ny + b.ny) / 2 <= 0.001) continue;
+      if (chain.length === 0) chain.push(a);
+      chain.push(b);
+    }
+    if (chain.length < 2) return;
+    const band = (h0: number, h1: number, color: number, alpha: number) =>
+      this.poly([...chain.map((q) => this.p(q.x, q.y, z0 + h1)), ...chain.map((q) => this.p(q.x, q.y, z0 + h0)).reverse()], color, alpha);
+    const hgt = z1 - z0;
+    band(1.5, Math.min(5.5, hgt * 0.3), 0xffb878, 0.13);
+    band(0, Math.min(2.2, hgt * 0.2), 0x2a1a20, 0.2);
+  }
+
   /**
    * Chibi "pillow" box: a rounded box whose top edge also rolls over softly,
    * like a cushion. The straight part is one soft box; the top few pixels are
@@ -209,11 +238,11 @@ export class Pen {
     const minSide = Math.min(x1 - x0, y1 - y0);
     const cap = Math.min(8, (z1 - z0) * 0.4, minSide * TILE_PX * 0.35);
     if (cap < 2.5) {
-      this.softBox(x0, y0, x1, y1, z0, z1, r, top, left, right);
+      this.softBox(x0, y0, x1, y1, z0, z1, r, top, left, right, true, true);
       return;
     }
     const zb = z1 - cap;
-    this.softBox(x0, y0, x1, y1, z0, zb, r, top, left, right, false);
+    this.softBox(x0, y0, x1, y1, z0, zb, r, top, left, right, false, true);
     const n = Math.max(2, Math.ceil(cap / 1.2));
     const maxIn = Math.min(cap / TILE_PX, minSide * 0.3);
     for (let i = 0; i < n; i++) {
@@ -248,6 +277,14 @@ export class Pen {
       const b = L(e1, t1, t);
       this.g.lineBetween(a.x, a.y, b.x, b.y);
     }
+    // lighter rim just below each course line: the lit edge of the tile row
+    this.g.lineStyle(1, shade(color, 1.28), 0.42);
+    for (let k = 1; k < courses; k++) {
+      const t = k / courses;
+      const a = L(e0, t0, t);
+      const b = L(e1, t1, t);
+      this.g.lineBetween(a.x, a.y + 1.1, b.x, b.y + 1.1);
+    }
     const len = Math.hypot(e1.x - e0.x, e1.y - e0.y);
     const seams = Math.floor(len / 9);
     this.g.lineStyle(0.8, shade(color, 0.85), 0.28);
@@ -261,9 +298,22 @@ export class Pen {
 
   /** Fascia board under a visible eave, and the shadow the overhang casts on the wall below. */
   private eave(a: ScreenPt, b: ScreenPt, color: number): void {
-    this.poly([a, b, { x: b.x, y: b.y + 9 }, { x: a.x, y: a.y + 9 }], 0x000000, 0.12);
+    this.poly([a, b, { x: b.x, y: b.y + 11 }, { x: a.x, y: a.y + 11 }], 0x2a1a20, 0.1);
+    this.poly([a, b, { x: b.x, y: b.y + 6 }, { x: a.x, y: a.y + 6 }], 0x2a1a20, 0.12);
     this.poly([a, b, { x: b.x, y: b.y + 3.6 }, { x: a.x, y: a.y + 3.6 }], shade(color, 0.58));
     if (!this.inked) return;
+    // rounded tile ends scalloping the fascia
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const k = Math.max(2, Math.floor(len / 5.2));
+    for (let i = 0; i < k; i++) {
+      const t = (i + 0.5) / k;
+      const cx = a.x + (b.x - a.x) * t;
+      const cy = a.y + (b.y - a.y) * t + 3.4;
+      this.g.fillStyle(shade(color, i % 2 ? 0.72 : 0.8), 1);
+      this.g.fillCircle(cx, cy, len / k / 2 + 0.2);
+      this.g.fillStyle(shade(color, 1.2), 0.55);
+      this.g.fillCircle(cx - 0.7, cy - 0.9, 0.9);
+    }
     this.g.lineStyle(1.3, shade(color, 1.28), 0.9);
     this.g.lineBetween(a.x, a.y + 0.3, b.x, b.y + 0.3);
   }
@@ -380,6 +430,31 @@ export class Pen {
     return b > r + 25 && b >= g - 10 && b > 120;
   }
 
+  /** Warm lamp-lit lower glass, a curtain drape on one side and a lit sill. Varies per window. */
+  private windowDress(onLeft: boolean, at: number, a: number, b: number, z0: number, z1: number, glass: number, k: number): void {
+    const w = b - a;
+    const h = z1 - z0;
+    const P = (u: number, z: number) => (onLeft ? this.p(u, at, z) : this.p(at, u, z));
+    const hv = Math.abs(Math.sin((a * 37.1 + at * 11.3 + z0 * 0.7) * 12.9898)) % 1;
+    // lit sill with a little shadow under it
+    this.poly([P(a - 0.05, z0 - 1.6), P(b + 0.05, z0 - 1.6), P(b + 0.05, z0 + 0.2), P(a - 0.05, z0 + 0.2)], shade(0xf1ecdf, k), 1);
+    this.poly([P(a - 0.05, z0 - 3.2), P(b + 0.05, z0 - 3.2), P(b + 0.05, z0 - 1.6), P(a - 0.05, z0 - 1.6)], 0x2a1a20, 0.14);
+    if (hv < 0.55) {
+      // warm interior glow low in the glass
+      this.poly([P(a, z0), P(b, z0), P(b, z0 + h * 0.42), P(a, z0 + h * 0.42)], mix(0xffd9a0, glass, 0.15), 0.26);
+    }
+    if (w >= 0.24 && hv > 0.3) {
+      const cc = hv > 0.75 ? 0xf08a7a : hv > 0.5 ? 0xf6e7b4 : 0xa9d8c6;
+      const cw = w * 0.3;
+      const left = hv > 0.62;
+      const u0 = left ? a : b - cw;
+      const u1 = left ? a + cw : b;
+      const tip = left ? u1 : u0;
+      const root = left ? u0 : u1;
+      this.poly([P(root, z1), P(tip, z1), P(tip - (left ? 0.03 : -0.03), z0 + h * 0.3), P(root, z0 + h * 0.18)], shade(cc, k), 0.78);
+    }
+  }
+
   /** Window/panel on the left (gy = y) face, between gx a..b and heights z0..z1. */
   leftPanel(y: number, a: number, b: number, z0: number, z1: number, color: number, alpha = 1): void {
     if (this.soft && b - a >= 0.12 && z1 - z0 >= 4) {
@@ -393,6 +468,8 @@ export class Pen {
       const h = z1 - z0;
       this.poly([this.p(a, y, z1 - h * 0.35), this.p(b, y, z1 - h * 0.35), this.p(b, y, z1), this.p(a, y, z1)], shade(color, 1.18));
       this.poly([this.p(a + w * 0.18, y, z0 + h * 0.2), this.p(a + w * 0.3, y, z0 + h * 0.2), this.p(a + w * 0.48, y, z1 - h * 0.15), this.p(a + w * 0.36, y, z1 - h * 0.15)], 0xffffff, 0.75);
+      this.poly([this.p(a + w * 0.52, y, z0 + h * 0.2), this.p(a + w * 0.58, y, z0 + h * 0.2), this.p(a + w * 0.7, y, z1 - h * 0.15), this.p(a + w * 0.64, y, z1 - h * 0.15)], 0xffffff, 0.5);
+      this.windowDress(true, y, a, b, z0, z1, color, 1);
     }
   }
 
@@ -408,6 +485,8 @@ export class Pen {
       const w = b - a;
       const h = z1 - z0;
       this.poly([this.p(x, a + w * 0.18, z0 + h * 0.2), this.p(x, a + w * 0.3, z0 + h * 0.2), this.p(x, a + w * 0.48, z1 - h * 0.15), this.p(x, a + w * 0.36, z1 - h * 0.15)], 0xffffff, 0.45);
+      this.poly([this.p(x, a + w * 0.52, z0 + h * 0.2), this.p(x, a + w * 0.58, z0 + h * 0.2), this.p(x, a + w * 0.7, z1 - h * 0.15), this.p(x, a + w * 0.64, z1 - h * 0.15)], 0xffffff, 0.3);
+      this.windowDress(false, x, a, b, z0, z1, color, 0.8);
     }
   }
 

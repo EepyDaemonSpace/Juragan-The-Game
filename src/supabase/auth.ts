@@ -81,6 +81,24 @@ export async function upgradeWithGoogle(): Promise<{ ok: boolean; error?: string
   return { ok: true };
 }
 
+/**
+ * "Login with Google" from the settings: a guest's account is upgraded in place
+ * (same user id, so their progress goes online with them). If that Google
+ * account already belongs to another player, sign in to it instead; the game
+ * then keeps whichever save was played most recently.
+ * Needs the Google provider and manual identity linking enabled in Supabase Auth.
+ */
+export async function loginWithGoogle(): Promise<{ ok: boolean; error?: string }> {
+  const sb = getSupabase();
+  if (!sb) return { ok: false, error: "cloud_disabled" };
+  if (current.user && current.isAnonymous) {
+    const linked = await upgradeWithGoogle();
+    if (linked.ok || !/already|exists/i.test(linked.error ?? "")) return linked;
+  }
+  const { error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin } });
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
+
 export async function signOut(): Promise<void> {
   const sb = getSupabase();
   if (!sb) return;

@@ -8,6 +8,7 @@ import {
   BRANCHES,
   BRANCH_BY_ID,
   CITIES,
+  cityReleased,
   DISH_BY_ID,
   DISH_MAX_LEVEL,
   FACILITY_BY_ID,
@@ -36,7 +37,10 @@ import {
 } from "./economy";
 import { GOALS } from "./goals";
 import { offlineMult } from "./shop";
+import { checkName, isGender, type Profile } from "./profile";
 import { dailyGift, dailyStatus, dayKey, levelUpGift, repBonus, repLevel, type DailyState } from "./progression";
+import type { SpotIssue } from "./layout";
+import type { Signature } from "./designCatalog";
 
 export interface GameState {
   readonly money: number;
@@ -53,6 +57,12 @@ export interface GameState {
   readonly daily: DailyState;
   /** One-time shop items the player owns (shop.ts). */
   readonly iapOwned: readonly string[];
+  /** Looks the player has bought, as "kind:id" (designCatalog.ts styleKey); usable in every branch. */
+  readonly styles: readonly string[];
+  /** Saved signature looks the player can apply and share. */
+  readonly signatures: readonly Signature[];
+  /** Warung name and gender, set on first play; null until then. */
+  readonly profile: Profile | null;
 }
 
 export type ReasonCode =
@@ -66,16 +76,28 @@ export type ReasonCode =
   | "mastered"
   | "alreadyOpen"
   | "cityLocked"
+  | "comingSoon"
   | "unknownGoal"
   | "claimed"
   | "notDone"
-  | "dailyTaken";
+  | "dailyTaken"
+  | "nameShort"
+  | "nameLong"
+  | "noGender"
+  | "repLow"
+  | "styleLocked"
+  | "badSpot"
+  | "noItem";
 
 export interface Failure {
   readonly ok: false;
   readonly reason: ReasonCode;
   readonly lot?: LotNumber;
   readonly city?: CityId;
+  /** For "badSpot": why the spot was refused. */
+  readonly spot?: SpotIssue;
+  /** For "repLow": the reputation level needed. */
+  readonly rep?: number;
 }
 
 export type ActionResult = { readonly ok: true; readonly state: GameState } | Failure;
@@ -95,10 +117,13 @@ export function initialState(now: number = Date.now()): GameState {
     repClaimed: 1,
     daily: { day: 0, last: null },
     iapOwned: [],
+    styles: [],
+    signatures: [],
+    profile: null,
   };
 }
 
-function fail(reason: ReasonCode, extra: { lot?: LotNumber; city?: CityId } = {}): Failure {
+export function fail(reason: ReasonCode, extra: { lot?: LotNumber; city?: CityId; spot?: SpotIssue; rep?: number } = {}): Failure {
   return { ok: false, reason, ...extra };
 }
 
@@ -161,8 +186,9 @@ export function branchCount(s: GameState, city?: CityId): number {
   return BRANCHES.filter((b) => s.branches[b.id] && (!city || b.city === city)).length;
 }
 
-/** A city opens once you run enough branches in the city before it. */
+/** A city opens once you run enough branches in the city before it (and it has been released). */
 export function cityUnlocked(s: GameState, city: CityId): boolean {
+  if (!cityReleased(city)) return false;
   const idx = CITIES.findIndex((c) => c.id === city);
   const def = CITIES[idx];
   const prev = CITIES[idx - 1];
@@ -173,6 +199,7 @@ export function cityUnlocked(s: GameState, city: CityId): boolean {
 export function openBranch(s: GameState, id: BranchId): ActionResult {
   if (s.branches[id]) return fail("alreadyOpen");
   const def = BRANCH_BY_ID[id];
+  if (!cityReleased(def.city)) return fail("comingSoon");
   if (!cityUnlocked(s, def.city)) {
     const idx = CITIES.findIndex((c) => c.id === def.city);
     const prev = CITIES[idx - 1];
@@ -193,9 +220,12 @@ export function openBranch(s: GameState, id: BranchId): ActionResult {
 /**
  * Travel to any location on the map. You don't need a branch there (or even an
  * unlocked city) to look around; building still requires opening a branch.
+ * Cities that are still "coming soon" can't be visited yet.
  */
 export function switchBranch(s: GameState, id: BranchId): ActionResult {
-  if (!BRANCH_BY_ID[id]) return fail("noBranch");
+  const def = BRANCH_BY_ID[id];
+  if (!def) return fail("noBranch");
+  if (!cityReleased(def.city)) return fail("comingSoon");
   return { ok: true, state: { ...s, activeBranch: id } };
 }
 
@@ -206,8 +236,9 @@ export function isVisiting(s: GameState): boolean {
 
 /** An owned branch to return to from a visit (preferring `preferred`). */
 export function homeBranch(s: GameState, preferred?: BranchId): BranchId {
-  if (preferred && s.branches[preferred]) return preferred;
-  return BRANCHES.find((b) => s.branches[b.id])?.id ?? START_BRANCH;
+  const reachable = (id: BranchId): boolean => Boolean(s.branches[id]) && cityReleased(BRANCH_BY_ID[id].city);
+  if (preferred && reachable(preferred)) return preferred;
+  return BRANCHES.find((b) => reachable(b.id))?.id ?? START_BRANCH;
 }
 
 export function earn(s: GameState, amount: number, guests: number): GameState {
@@ -281,6 +312,14 @@ export function claimDaily(s: GameState, now: number = Date.now()): ActionResult
     ok: true,
     state: { ...s, money: s.money + gift, daily: { day: st.day + 1, last: dayKey(now) } },
   };
+}
+
+/** Set (or change) the warung's name and the owner's gender. */
+export function setProfile(s: GameState, rawName: string, gender: unknown): ActionResult {
+  const checked = checkName(rawName);
+  if (!checked.ok) return fail(checked.error);
+  if (!isGender(gender)) return fail("noGender");
+  return { ok: true, state: { ...s, profile: { name: checked.name, gender } } };
 }
 
 export { branchesInCity };

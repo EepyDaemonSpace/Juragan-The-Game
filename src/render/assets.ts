@@ -19,6 +19,11 @@ export interface AssetSpec {
   readonly ay: number;
   /** Bake resolution override (big scenery uses less to save memory). */
   readonly res?: number;
+  /**
+   * Texture px per drawn px for assets baked lazily (vehicles, scenery),
+   * before the size factor; overrides the registry's default density.
+   */
+  readonly density?: number;
   /** Add the chibi ink outline around the silhouette when baking (default true). */
   readonly outline?: boolean;
   readonly draw: (pen: Pen) => void;

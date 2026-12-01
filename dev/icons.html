@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Juragan — icon &amp; art sheet</title>
+    <!-- Dev-only contact sheet for the HUD icon and illustration sets (not part of the build). -->
+    <style>
+      body {
+        margin: 0;
+        padding: 20px;
+        font: 13px/1.4 "Plus Jakarta Sans", system-ui, sans-serif;
+        color: #26232f;
+        background: #f8f5ef;
+      }
+      h2 {
+        margin: 24px 0 10px;
+        font-size: 14px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        gap: 8px;
+      }
+      .cell {
+        display: grid;
+        justify-items: center;
+        gap: 6px;
+        padding: 10px 4px 8px;
+        background: #fff;
+        border: 1px solid #ebe6dc;
+        border-radius: 12px;
+      }
+      .cell small {
+        font-size: 10px;
+        color: #686477;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .i {
+        width: 1em;
+        height: 1em;
+        display: block;
+      }
+      .i.s20 {
+        font-size: 20px;
+        color: #686477;
+      }
+      .i.s20.on {
+        color: #7a5200;
+      }
+      .i.s20.on .duo {
+        fill: #f5b82e;
+        fill-opacity: 1;
+      }
+      .i.hued {
+        color: var(--hue-ink);
+      }
+      .i.hued .duo {
+        fill: var(--hue);
+        fill-opacity: 0.38;
+      }
+      .i.s20.on.hued .duo {
+        fill: var(--hue);
+        fill-opacity: 1;
+      }
+      .i.s48 {
+        font-size: 48px;
+      }
+      .tile {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        border-radius: 12px;
+        background: #f8f5ef;
+      }
+      .art.s32 {
+        width: 32px;
+        height: 32px;
+      }
+      .art.s88 {
+        width: 88px;
+        height: 88px;
+      }
+      .ground {
+        background: #7cc85a;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="sheet"></div>
+    <script type="module" src="./icons.ts"></script>
+  </body>
+</html>

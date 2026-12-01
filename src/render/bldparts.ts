@@ -87,9 +87,18 @@ export function door(pen: Pen, f: Face, a: number, b: number, z0: number, z1: nu
   slab(pen, f, a + 0.05, b - 0.05, z0 + 2, mid - 1.5, inset);
   slab(pen, f, a + 0.05, b - 0.05, mid + 1, z1 - 2, inset);
   if (double) slab(pen, f, (a + b) / 2 - 0.012, (a + b) / 2 + 0.012, z0, z1, shade(color, 0.55));
+  // lit left edge, chunky step and a lintel shadow
+  slab(pen, f, a, a + 0.03, z0, z1, shade(color, 1.25), 0.8);
+  slab(pen, f, a - 0.08, b + 0.08, z0 - 2.2, z0, 0xd8d1c2);
+  slab(pen, f, a - 0.08, b + 0.08, z0 - 0.8, z0, 0xf3eee2);
+  slab(pen, f, a, b, z1 - 2.5, z1, 0x2a1a20, 0.18);
   const h = fp(pen, f, double ? (a + b) / 2 + 0.05 : b - 0.07, mid);
+  pen.g.fillStyle(0x8a6a22, 1);
+  pen.g.fillCircle(h.x, h.y + 0.5, 1.7);
   pen.g.fillStyle(0xe8c25a, 1);
-  pen.g.fillCircle(h.x, h.y, 1.2);
+  pen.g.fillCircle(h.x, h.y, 1.4);
+  pen.g.fillStyle(0xfff3b8, 0.9);
+  pen.g.fillCircle(h.x - 0.4, h.y - 0.5, 0.5);
 }
 
 /** Folding steel rolling door with slats and a housing box on top. */
@@ -171,7 +180,17 @@ export function awning(pen: Pen, a: number, b: number, y: number, zTop: number, 
     const c = i % 2 ? c2 : c1;
     pen.poly([pen.p(u0, y, zTop), pen.p(u1, y, zTop), pen.p(u1, y + depth, zTop - drop), pen.p(u0, y + depth, zTop - drop)], c);
     pen.poly([pen.p(u0, y + depth, zTop - drop), pen.p(u1, y + depth, zTop - drop), pen.p(u1, y + depth, zTop - drop - 2.2), pen.p(u0, y + depth, zTop - drop - 2.2)], shade(c, 0.82));
+    // rounded scallop hanging off each stripe, with a glint
+    const mid = pen.p((u0 + u1) / 2, y + depth, zTop - drop - 1.6);
+    const sr = Math.max(2, st * 32 * 0.5);
+    pen.g.fillStyle(shade(c, 0.9), 1);
+    pen.g.fillCircle(mid.x, mid.y, sr);
+    pen.g.fillStyle(0xffffff, 0.22);
+    pen.g.fillCircle(mid.x - sr * 0.3, mid.y - sr * 0.3, sr * 0.35);
   }
+  // soft sheen along the top of the canvas and a shadow thrown on the wall under it
+  pen.poly([pen.p(a, y, zTop), pen.p(b, y, zTop), pen.p(b, y + depth * 0.35, zTop - drop * 0.35), pen.p(a, y + depth * 0.35, zTop - drop * 0.35)], 0xffffff, 0.14);
+  pen.poly([pen.p(a, y + depth, zTop - drop - 3), pen.p(b, y + depth, zTop - drop - 3), pen.p(b, y + depth, zTop - drop - 9), pen.p(a, y + depth, zTop - drop - 9)], 0x2a1a20, 0.1);
 }
 
 export type RailStyle = "besi" | "kaca" | "tembok";
@@ -206,6 +225,10 @@ export function acUnit(pen: Pen, f: Face, u: number, z: number, wU = 0.3): void 
   pen.g.fillCircle(c.x, c.y, 2.3);
   pen.g.fillStyle(0xcfd6dd, 1);
   pen.g.fillCircle(c.x, c.y, 0.9);
+  pen.g.lineStyle(0.8, 0xa9b1ba, 0.8);
+  pen.g.strokeCircle(c.x, c.y, 3.4);
+  pen.g.fillStyle(0xffffff, 0.7);
+  pen.g.fillCircle(c.x - 1.2, c.y - 1.4, 0.6);
 }
 
 /** Round water tank (toren) on a steel stand. Needs a 0.34 square. */
@@ -244,8 +267,16 @@ export function cylinder(pen: Pen, gx: number, gy: number, z: number, rpx: numbe
 
 export function pot(pen: Pen, x: number, y: number, leaf: number, big = false): void {
   pen.box(x, y, x + 0.14, y + 0.14, 0, 4, { top: 0xc8633f });
+  pen.box(x - 0.01, y - 0.01, x + 0.15, y + 0.15, 3.2, 1.4, { top: 0xe08a5e });
   pen.circle(x + 0.07, y + 0.07, big ? 10 : 8, big ? 5.5 : 4, leaf);
+  pen.circle(x + 0.03, y + 0.05, big ? 11 : 9.5, big ? 4 : 3, shade(leaf, 0.88));
+  pen.circle(x + 0.1, y + 0.09, big ? 11 : 9.5, big ? 4 : 3, shade(leaf, 1.05));
   pen.circle(x + 0.05, y + 0.06, big ? 12 : 10, big ? 3.5 : 2.6, shade(leaf, 1.25));
+  const bl = pen.p(x + 0.1, y + 0.05, big ? 13 : 11);
+  pen.g.fillStyle(0xff8fb0, 1);
+  pen.g.fillCircle(bl.x, bl.y, 1.3);
+  pen.g.fillStyle(0xfff0a0, 1);
+  pen.g.fillCircle(bl.x, bl.y, 0.5);
 }
 
 /** Parked motorbike, long axis along gx. */

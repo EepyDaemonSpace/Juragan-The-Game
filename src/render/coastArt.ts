@@ -839,6 +839,16 @@ const meriam = prop("meriam", 70, 46, 35, 36, (pen) => {
     g.fillStyle(0x141216, 1);
     g.fillCircle(mz.x + 1.2, mz.y + 0.6, 2.6);
   }
+  // polished bronze: a long gold sheen along the barrel and a green-gold rim on the muzzle
+  g.lineStyle(1.6, 0xe8d08a, 0.7);
+  g.beginPath();
+  pts.forEach((q, i) => (i === 0 ? g.moveTo(q.x - q.r * 0.3, q.y - q.r * 0.55) : g.lineTo(q.x - q.r * 0.3, q.y - q.r * 0.55)));
+  g.strokePath();
+  g.fillStyle(0xffffff, 0.85);
+  const mid = pts[Math.floor(pts.length * 0.4)];
+  if (mid) g.fillCircle(mid.x - mid.r * 0.3, mid.y - mid.r * 0.6, 1.3);
+  g.fillStyle(0xf3efe3, 0.8);
+  g.fillRect(pen.ox - 14, pen.oy - 5.5, 28, 1.1);
 });
 
 // ================================================================== BOATS

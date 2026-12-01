@@ -1,10 +1,32 @@
 /** Tiny typed event bus between the Phaser scene and the DOM HUD. */
 
 import type { DishId, FacilityId, RushId } from "@game/tycoon/data";
+import type { DecorId, TableRoom } from "@game/tycoon/designCatalog";
 
-export type UiTab = "build" | "staff" | "menu" | "land" | "branches" | "goals";
+export type UiTab = "build" | "staff" | "menu" | "land" | "design" | "branches" | "goals";
+
+/** What a tap on the restaurant does while renovating. */
+export type DesignTool =
+  /** Tap a table, stove or decor item to pick it up, then tap where it goes. */
+  | { readonly kind: "arrange" }
+  /** Tap the floor to place a new decor item (bought on placing). */
+  | { readonly kind: "place"; readonly decor: DecorId };
+
+/** The object picked up in "arrange" mode. */
+export type DesignPick =
+  | { readonly kind: "table"; readonly room: TableRoom; readonly index: number }
+  | { readonly kind: "stove"; readonly index: number }
+  | { readonly kind: "decor"; readonly index: number };
 
 export interface BusEvents {
+  /** Renovation mode on/off: the restaurant pauses service while it is on. */
+  "design-mode": { on: boolean };
+  /** The HUD chose what tapping the restaurant does. */
+  "design-tool": { tool: DesignTool };
+  /** The scene picked up (or put down: null) an object in arrange mode. */
+  "design-pick": { pick: DesignPick | null };
+  /** The HUD asks the scene to drop the current pick (e.g. after removing it). */
+  "design-clear": Record<string, never>;
   open: { tab: UiTab; focus?: FacilityId };
   earned: { amount: number };
   /** A crowd rush started (`rush` set) or ended / the branch changed (`rush` null). */

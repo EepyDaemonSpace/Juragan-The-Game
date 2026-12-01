@@ -194,19 +194,41 @@ export interface CityDef {
   readonly name: string;
   /** Branches needed in the previous city before this one unlocks. */
   readonly unlockBranches: number;
+  /**
+   * Not released yet. The city shows on the map as "coming soon" (you can look
+   * at its map and locations), but you can't open a branch there or travel to
+   * it, and goals that need it wait. Release a city by removing the flag.
+   */
+  readonly comingSoon?: boolean;
 }
 
 export const CITIES: readonly CityDef[] = [
   { id: "jakarta", name: "Jakarta", unlockBranches: 0 },
-  { id: "bandung", name: "Bandung", unlockBranches: 2 },
-  { id: "yogyakarta", name: "Yogyakarta", unlockBranches: 2 },
-  { id: "surabaya", name: "Surabaya", unlockBranches: 2 },
-  { id: "bali", name: "Bali", unlockBranches: 2 },
+  { id: "bandung", name: "Bandung", unlockBranches: 2, comingSoon: true },
+  { id: "yogyakarta", name: "Yogyakarta", unlockBranches: 2, comingSoon: true },
+  { id: "surabaya", name: "Surabaya", unlockBranches: 2, comingSoon: true },
+  { id: "bali", name: "Bali", unlockBranches: 2, comingSoon: true },
 ];
 
 export const CITY_BY_ID: Readonly<Record<CityId, CityDef>> = Object.fromEntries(
   CITIES.map((c) => [c.id, c]),
 ) as Record<CityId, CityDef>;
+
+/** False for a city that is still "coming soon". */
+export function cityReleased(id: CityId): boolean {
+  return !CITY_BY_ID[id].comingSoon;
+}
+
+/** Game features that can ship "coming soon": the HUD shows a teaser, goals that need them wait. */
+export type Feature = "design";
+const FEATURES: Readonly<Record<Feature, boolean>> = {
+  // the Design menu (decor, floors, walls, furniture) is not ready to ship yet
+  design: false,
+};
+
+export function featureReleased(f: Feature): boolean {
+  return FEATURES[f];
+}
 
 /** A location inside a city. Each location can hold one branch. */
 export type BranchId =

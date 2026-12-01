@@ -61,7 +61,7 @@ async function start(): Promise<void> {
 }
 
 void start().catch((err: unknown) => {
-  console.error("[warung-mimpi] fatal boot error", err);
+  console.error("[juragan] fatal boot error", err);
   const splash = document.getElementById("boot-splash");
   if (splash) {
     splash.innerHTML = `<div class="boot-splash__inner">

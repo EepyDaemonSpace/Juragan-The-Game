@@ -321,9 +321,9 @@ export class StallScene extends Phaser.Scene {
     g.fillStyle(PALETTE.GENTENG_MERAH, 0.9);
     g.fillRect(bandX1, bandY1 - WALL_HEIGHT + 10, bandX2 - bandX1, 10);
 
-    // Hanging sign on the back wall — "Warung Mimpi" plaque
+    // Hanging sign on the back wall — "Juragan" plaque
     const signText = this.add
-      .text(this.originX, bandY1 - WALL_HEIGHT + 32, "Warung Mimpi", {
+      .text(this.originX, bandY1 - WALL_HEIGHT + 32, "Juragan", {
         fontFamily: "Fraunces, 'Playfair Display', Georgia, serif",
         fontStyle: "italic",
         fontSize: "18px",

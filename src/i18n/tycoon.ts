@@ -9,6 +9,8 @@ import type { BranchId, CityId, FacilityId, LotNumber, RushId, StaffRole } from 
 import type { MissingCode } from "@game/tycoon/economy";
 import type { GoalId } from "@game/tycoon/goals";
 import type { ReasonCode } from "@game/tycoon/state";
+import type { DecorId, DesignRoom, FinishId, FloorId, FurnitureId, WallId } from "@game/tycoon/designCatalog";
+import type { SpotIssue } from "@game/tycoon/layout";
 
 export type Lang = "id" | "en";
 
@@ -22,6 +24,8 @@ interface Strings {
     readonly goals: string;
     readonly perMin: string;
     readonly served: string;
+    readonly statsLabel: string;
+    readonly dockLabel: string;
     readonly open: string;
     readonly closed: string;
     readonly nextGoal: string;
@@ -91,6 +95,45 @@ interface Strings {
     readonly dailyTitle: string;
     readonly dailyShort: string;
     readonly shopTitle: string;
+    readonly profileTitle: string;
+    readonly settingsTitle: string;
+    readonly accountSection: string;
+    readonly guestStatus: string;
+    readonly signedInStatus: string;
+    readonly cloudOff: string;
+    readonly loginGoogle: string;
+    readonly loginOpening: string;
+    readonly loginFailed: string;
+    readonly saveNow: string;
+    readonly savedOnline: string;
+    readonly saveFailed: string;
+    readonly signOut: string;
+    readonly profileSection: string;
+    readonly edit: string;
+    readonly soundOn: string;
+    readonly soundOff: string;
+    readonly musicOn: string;
+    readonly musicOff: string;
+    readonly textSize: string;
+    readonly textNormal: string;
+    readonly textLarge: string;
+    readonly textXL: string;
+    readonly volumeMaster: string;
+    readonly volumeMusic: string;
+    readonly volumeSfx: string;
+    readonly volumeAmbient: string;
+    readonly profileEditTitle: string;
+    readonly profileHint: string;
+    readonly profileName: string;
+    readonly profilePlaceholder: string;
+    readonly profileGender: string;
+    readonly genderPria: string;
+    readonly genderWanita: string;
+    readonly honorific: Readonly<Record<"pria" | "wanita", string>>;
+    readonly profileStart: string;
+    readonly profileSave: string;
+    readonly profileSaved: string;
+    readonly welcomeOwner: string;
     readonly shopShort: string;
     readonly shopHint: string;
     readonly shopTest: string;
@@ -122,6 +165,11 @@ interface Strings {
     readonly lotsOwned: string;
     readonly prices: string;
     readonly cityLockedNote: string;
+    readonly comingSoon: string;
+    readonly cityComingSoonNote: string;
+    readonly designSoonTitle: string;
+    readonly soonShort: string;
+    readonly designSoonNote: string;
     readonly branchesHere: string;
     readonly tapToBuild: string;
     readonly buildRoom: string;
@@ -148,6 +196,49 @@ interface Strings {
   readonly city: Readonly<Record<CityId, string>>;
   readonly loc: Readonly<Record<BranchId, string>>;
   readonly rush: Readonly<Record<RushId, { readonly title: string; readonly blurb: string }>>;
+  readonly design: {
+    readonly title: string;
+    readonly hint: string;
+    readonly enter: string;
+    readonly done: string;
+    readonly renovating: string;
+    readonly room: Readonly<Record<DesignRoom | "garden", string>>;
+    readonly tab: Readonly<Record<"floor" | "wall" | "furniture" | "finish" | "layout" | "decor" | "signature", string>>;
+    readonly buy: string;
+    readonly use: string;
+    readonly inUse: string;
+    readonly needRep: string;
+    readonly ambience: string;
+    readonly ambienceBonus: string;
+    readonly charm: string;
+    readonly reset: string;
+    readonly tapTable: string;
+    readonly tapStove: string;
+    readonly tapPlace: string;
+    readonly tapDecor: string;
+    readonly picked: string;
+    readonly takeBack: string;
+    readonly tableName: string;
+    readonly stoveName: string;
+    readonly placed: string;
+    readonly removed: string;
+    readonly moved: string;
+    readonly noTables: string;
+    readonly onlyOutdoor: string;
+    readonly onlyIndoor: string;
+    readonly spot: Readonly<Record<SpotIssue, string>>;
+    readonly saveSignature: string;
+    readonly signatureNamePlaceholder: string;
+    readonly save: string;
+    readonly noSignatures: string;
+    readonly copyCode: string;
+    readonly apply: string;
+    readonly floor: Readonly<Record<FloorId, string>>;
+    readonly wall: Readonly<Record<WallId, string>>;
+    readonly furniture: Readonly<Record<FurnitureId, string>>;
+    readonly finish: Readonly<Record<FinishId, string>>;
+    readonly decor: Readonly<Record<DecorId, string>>;
+  };
 }
 
 const id: Strings = {
@@ -160,6 +251,8 @@ const id: Strings = {
     goals: "Misi",
     perMin: "/mnt",
     served: "tamu",
+    statsLabel: "Keuangan warung",
+    dockLabel: "Menu utama",
     open: "● BUKA",
     closed: "● TUTUP",
     nextGoal: "MISI",
@@ -228,6 +321,45 @@ const id: Strings = {
     dailyTitle: "Hadiah Harian",
     dailyShort: "Hadiah",
     shopTitle: "Toko Warung",
+    profileTitle: "Selamat datang, calon Juragan!",
+    settingsTitle: "Pengaturan",
+    accountSection: "Akun",
+    guestStatus: "Main sebagai tamu. Progresmu tersimpan di perangkat ini. Masuk dengan Google untuk menyimpannya online dan main di perangkat lain.",
+    signedInStatus: "Masuk sebagai {email}. Progresmu tersimpan online.",
+    cloudOff: "Login online belum diatur di versi ini. Progres tetap tersimpan di perangkat ini.",
+    loginGoogle: "Masuk dengan Google",
+    loginOpening: "Membuka Google…",
+    loginFailed: "Gagal masuk dengan Google, coba lagi",
+    saveNow: "Simpan online sekarang",
+    savedOnline: "Tersimpan online",
+    saveFailed: "Gagal menyimpan online; progres tetap aman di perangkat ini",
+    signOut: "Keluar",
+    profileSection: "Profil",
+    edit: "Ubah",
+    soundOn: "Suara aktif",
+    soundOff: "Suara mati",
+    musicOn: "Musik aktif",
+    musicOff: "Musik mati",
+    textSize: "Ukuran teks",
+    textNormal: "Normal",
+    textLarge: "Besar",
+    textXL: "Sangat besar",
+    volumeMaster: "Volume utama",
+    volumeMusic: "Musik",
+    volumeSfx: "Efek suara",
+    volumeAmbient: "Suasana & lalu lintas",
+    profileEditTitle: "Profil Juragan",
+    profileHint: "Beri nama warungmu dan pilih siapa juragannya. Bisa diubah kapan saja.",
+    profileName: "Nama warungmu",
+    profilePlaceholder: "contoh: Warung Bu Sari",
+    profileGender: "Juragannya…",
+    genderPria: "Laki-laki",
+    genderWanita: "Perempuan",
+    honorific: { pria: "Pak", wanita: "Bu" },
+    profileStart: "Buka warung!",
+    profileSave: "Simpan",
+    profileSaved: "Profil disimpan",
+    welcomeOwner: "Selamat datang, {hon} Juragan! {name} siap buka.",
     shopShort: "Toko",
     shopHint: "Semua bisa dicapai gratis. Toko ini cuma mempercepat — beli kalau kamu mau mendukung game ini.",
     shopTest: "MODE UJI — tidak ada uang sungguhan yang dipakai.",
@@ -264,6 +396,11 @@ const id: Strings = {
     lotsOwned: "{n}/4 lahan",
     prices: "harga ×{mult}",
     cityLockedNote: "Buka {n} cabang di {city} untuk membuka kota ini.",
+    comingSoon: "Segera hadir",
+    cityComingSoonNote: "{city} segera hadir! Sementara itu, kembangkan warungmu di Jakarta.",
+    designSoonTitle: "Menu Desain segera hadir",
+    soonShort: "Segera",
+    designSoonNote: "Hiasan, lantai, dinding dan furnitur untuk menghias warungmu sedang disiapkan. Nantikan ya!",
     branchesHere: "{n}/{total} cabang",
     tapToBuild: "ketuk untuk membangun",
     buildRoom: "Bangun {name}",
@@ -306,6 +443,7 @@ const id: Strings = {
     hire_chef: "Rekrut seorang koki",
     hire_waiter: "Rekrut pelayan dan buka pintu",
     serve_25: "Layani 25 tamu",
+    decor_1: "Hias warungmu: taruh 1 hiasan (menu Desain)",
     menu_3: "Tambahkan menu ketiga",
     tables_4: "Perbesar ruang makan jadi 4 meja",
     tools_3: "Tingkatkan peralatan dapur ke level 3",
@@ -335,10 +473,18 @@ const id: Strings = {
     mastered: "Resep sudah sempurna",
     alreadyOpen: "Cabang sudah dibuka",
     cityLocked: "Buka 2 cabang di {city} dulu",
+    comingSoon: "Kota ini segera hadir",
     unknownGoal: "Misi tidak dikenal",
     claimed: "Hadiah sudah diambil",
     notDone: "Misi belum selesai",
     dailyTaken: "Hadiah hari ini sudah diambil",
+    nameShort: "Nama warung minimal 2 huruf",
+    nameLong: "Nama warung maksimal 24 huruf",
+    noGender: "Pilih juragannya dulu",
+    repLow: "Butuh reputasi lebih tinggi",
+    styleLocked: "Beli dulu gaya ini",
+    badSpot: "Tidak bisa ditaruh di situ",
+    noItem: "Barang itu tidak ada",
   },
   missing: {
     kitchen: "Bangun dapur",
@@ -377,6 +523,84 @@ const id: Strings = {
     rombongan_turis: { title: "Rombongan turis", blurb: "Bus wisata berhenti, satu rombongan turun sekaligus!" },
     libur_akhir_pekan: { title: "Libur akhir pekan", blurb: "Keluarga memadati pantai, semua lapar habis main." },
   },
+  design: {
+    title: "Desain",
+    hint: "Buat warungmu beda dari yang lain: lantai, dinding, perabot, tata letak dan hiasan.",
+    enter: "Mulai renovasi",
+    done: "Selesai",
+    renovating: "Renovasi — warung tutup sebentar",
+    room: { kitchen: "Dapur", dining: "Ruang Makan", vip: "Ruang VIP", terrace: "Teras", garden: "Taman" },
+    tab: { floor: "Lantai", wall: "Dinding", furniture: "Perabot", finish: "Kompor", layout: "Tata letak", decor: "Hiasan", signature: "Tanda Tangan" },
+    buy: "Beli",
+    use: "Pakai",
+    inUse: "Dipakai",
+    needRep: "Reputasi Lv {n}",
+    ambience: "Suasana",
+    ambienceBonus: "+{pct}% harga menu",
+    charm: "{n} poin pesona",
+    reset: "Tata ulang",
+    tapTable: "Ketuk meja, lalu ketuk tempat barunya di barisnya.",
+    tapStove: "Ketuk kompor, lalu ketuk tempat barunya di dinding dapur.",
+    tapPlace: "Ketuk lantai untuk menaruh {name}.",
+    tapDecor: "Ketuk hiasan yang sudah ada untuk memindah atau mengambilnya (uang kembali 50%).",
+    picked: "{name} dipilih",
+    takeBack: "Ambil kembali",
+    tableName: "Meja",
+    stoveName: "Kompor",
+    placed: "{name} ditaruh",
+    removed: "{name} diambil · +{money}",
+    moved: "Dipindah",
+    noTables: "Bangun ruangan ini dulu.",
+    onlyOutdoor: "Untuk teras dan taman",
+    onlyIndoor: "Untuk dalam ruangan",
+    spot: {
+      row: "Meja hanya bisa di barisnya",
+      wall: "Terlalu dekat dinding",
+      walkway: "Itu jalan pelanggan dan pelayan",
+      overlap: "Sudah ada barang di situ",
+      room: "Hanya di ruang makan, VIP, teras atau taman",
+      place: "Barang ini tidak cocok di ruangan itu",
+    },
+    saveSignature: "Simpan Tampilan",
+    signatureNamePlaceholder: "Nama tampilan (mis. \"Kemang Hangat\")",
+    save: "Simpan",
+    noSignatures: "Belum ada tampilan tersimpan. Buat satu di atas!",
+    copyCode: "Salin kode",
+    apply: "Terapkan",
+    floor: {
+      checker: "Kotak klasik",
+      kitchen_tile: "Keramik dapur",
+      carpet_red: "Karpet merah",
+      deck: "Papan teras",
+      teraso: "Teraso",
+      kayu: "Parket kayu",
+      tegel: "Tegel kunci",
+      bambu: "Anyaman bambu",
+      batik: "Motif batik",
+      marmer: "Marmer",
+      rumput: "Rumput",
+      bata: "Bata merah",
+      batu: "Batu alam",
+    },
+    wall: { krem: "Krem", mint: "Mint", langit: "Biru langit", terakota: "Terakota", sage: "Hijau sage", mawar: "Merah muda", arang: "Arang" },
+    furniture: { warung: "Warung", velvet: "Beludru", payung: "Payung", rotan: "Rotan", bistro: "Bistro", jati: "Kayu jati", neon: "Neon kafe" },
+    finish: { steel: "Stainless", tembaga: "Tembaga", hitam: "Hitam doff", retro: "Retro mint" },
+    decor: {
+      pot_bunga: "Pot bunga",
+      plant: "Tanaman",
+      bush: "Semak",
+      kipas: "Kipas angin",
+      bangku: "Bangku taman",
+      lamp: "Lampu berdiri",
+      lampion: "Lampion",
+      bookshelf: "Rak buku",
+      sofa: "Sofa",
+      tree_round: "Pohon",
+      gerobak: "Gerobak pajangan",
+      akuarium: "Akuarium",
+      gunungan: "Gunungan wayang",
+    },
+  },
 };
 
 const en: Strings = {
@@ -389,6 +613,8 @@ const en: Strings = {
     goals: "Goals",
     perMin: "/min",
     served: "served",
+    statsLabel: "Warung finances",
+    dockLabel: "Main menu",
     open: "● OPEN",
     closed: "● CLOSED",
     nextGoal: "GOAL",
@@ -457,6 +683,45 @@ const en: Strings = {
     dailyTitle: "Daily Gift",
     dailyShort: "Gifts",
     shopTitle: "Warung Shop",
+    profileTitle: "Welcome, future Juragan!",
+    settingsTitle: "Settings",
+    accountSection: "Account",
+    guestStatus: "Playing as a guest. Your progress is saved on this device. Sign in with Google to save it online and play on other devices.",
+    signedInStatus: "Signed in as {email}. Your progress is saved online.",
+    cloudOff: "Online sign-in isn't set up in this build. Progress is still saved on this device.",
+    loginGoogle: "Sign in with Google",
+    loginOpening: "Opening Google…",
+    loginFailed: "Couldn't sign in with Google, please try again",
+    saveNow: "Save online now",
+    savedOnline: "Saved online",
+    saveFailed: "Couldn't save online; progress is still safe on this device",
+    signOut: "Sign out",
+    profileSection: "Profile",
+    edit: "Edit",
+    soundOn: "Sound on",
+    soundOff: "Sound off",
+    musicOn: "Music on",
+    musicOff: "Music off",
+    textSize: "Text size",
+    textNormal: "Normal",
+    textLarge: "Large",
+    textXL: "Extra large",
+    volumeMaster: "Master volume",
+    volumeMusic: "Music",
+    volumeSfx: "Sound effects",
+    volumeAmbient: "Ambience & traffic",
+    profileEditTitle: "Juragan profile",
+    profileHint: "Name your warung and choose who runs it. You can change this any time.",
+    profileName: "Your warung's name",
+    profilePlaceholder: "e.g. Warung Bu Sari",
+    profileGender: "The owner is…",
+    genderPria: "Male",
+    genderWanita: "Female",
+    honorific: { pria: "Pak", wanita: "Bu" },
+    profileStart: "Open my warung!",
+    profileSave: "Save",
+    profileSaved: "Profile saved",
+    welcomeOwner: "Welcome, {hon} Juragan! {name} is ready to open.",
     shopShort: "Shop",
     shopHint: "Everything can be reached for free. The shop only speeds things up — buy if you'd like to support the game.",
     shopTest: "TEST MODE — no real money is used.",
@@ -493,6 +758,11 @@ const en: Strings = {
     lotsOwned: "{n}/4 lots",
     prices: "prices ×{mult}",
     cityLockedNote: "Run {n} branches in {city} to unlock this city.",
+    comingSoon: "Coming soon",
+    cityComingSoonNote: "{city} is coming soon! Grow your warung in Jakarta for now.",
+    designSoonTitle: "The Design menu is coming soon",
+    soonShort: "Soon",
+    designSoonNote: "Decor, floors, walls and furniture to make your warung your own are on the way. Stay tuned!",
     branchesHere: "{n}/{total} branches",
     tapToBuild: "tap to build",
     buildRoom: "Build {name}",
@@ -535,6 +805,7 @@ const en: Strings = {
     hire_chef: "Hire a chef",
     hire_waiter: "Hire a waiter and open the doors",
     serve_25: "Serve 25 guests",
+    decor_1: "Make it yours: place 1 decor item (Design menu)",
     menu_3: "Add a third dish to the menu",
     tables_4: "Grow the dining hall to 4 tables",
     tools_3: "Upgrade kitchen tools to level 3",
@@ -564,10 +835,18 @@ const en: Strings = {
     mastered: "Recipe mastered",
     alreadyOpen: "Branch already open",
     cityLocked: "Open 2 branches in {city} first",
+    comingSoon: "This city is coming soon",
     unknownGoal: "Unknown goal",
     claimed: "Already claimed",
     notDone: "Not finished yet",
     dailyTaken: "Today's gift is already claimed",
+    nameShort: "The name needs at least 2 characters",
+    nameLong: "The name can be at most 24 characters",
+    noGender: "Choose who runs the warung",
+    repLow: "Needs a higher reputation",
+    styleLocked: "Buy this style first",
+    badSpot: "It can't go there",
+    noItem: "That item doesn't exist",
   },
   missing: {
     kitchen: "Build a kitchen",
@@ -605,6 +884,84 @@ const en: Strings = {
     makan_siang: { title: "Office lunch rush", blurb: "Office workers flood in for a quick lunch." },
     rombongan_turis: { title: "Tour group", blurb: "A tour bus pulls up and a whole group hops off at once!" },
     libur_akhir_pekan: { title: "Weekend holiday", blurb: "Families pack the beach and everyone is hungry." },
+  },
+  design: {
+    title: "Design",
+    hint: "Make your warung like no other: floors, walls, furniture, layout and decor.",
+    enter: "Start renovating",
+    done: "Done",
+    renovating: "Renovating — the warung is briefly closed",
+    room: { kitchen: "Kitchen", dining: "Dining Hall", vip: "VIP Hall", terrace: "Terrace", garden: "Garden" },
+    tab: { floor: "Floor", wall: "Walls", furniture: "Furniture", finish: "Stoves", layout: "Layout", decor: "Decor", signature: "Signature" },
+    buy: "Buy",
+    use: "Use",
+    inUse: "In use",
+    needRep: "Reputation Lv {n}",
+    ambience: "Ambience",
+    ambienceBonus: "+{pct}% menu prices",
+    charm: "{n} charm points",
+    reset: "Reset",
+    tapTable: "Tap a table, then tap its new spot on its row.",
+    tapStove: "Tap a stove, then tap its new spot along the kitchen wall.",
+    tapPlace: "Tap the floor to place the {name}.",
+    tapDecor: "Tap a placed item to move or take it back (50% refunded).",
+    picked: "{name} selected",
+    takeBack: "Take back",
+    tableName: "Table",
+    stoveName: "Stove",
+    placed: "{name} placed",
+    removed: "{name} taken back · +{money}",
+    moved: "Moved",
+    noTables: "Build this room first.",
+    onlyOutdoor: "For the terrace and garden",
+    onlyIndoor: "For indoors",
+    spot: {
+      row: "Tables stay on their row",
+      wall: "Too close to the wall",
+      walkway: "That's where guests and waiters walk",
+      overlap: "Something is already there",
+      room: "Only in the dining hall, VIP hall, terrace or garden",
+      place: "This item doesn't suit that room",
+    },
+    saveSignature: "Save Look",
+    signatureNamePlaceholder: "Look name (e.g. \"Kemang Warm\")",
+    save: "Save",
+    noSignatures: "No saved looks yet. Create one above!",
+    copyCode: "Copy code",
+    apply: "Apply",
+    floor: {
+      checker: "Classic check",
+      kitchen_tile: "Kitchen tile",
+      carpet_red: "Red carpet",
+      deck: "Deck boards",
+      teraso: "Terrazzo",
+      kayu: "Wood parquet",
+      tegel: "Patterned tegel",
+      bambu: "Woven bamboo",
+      batik: "Batik motif",
+      marmer: "Marble",
+      rumput: "Grass",
+      bata: "Red brick",
+      batu: "Natural stone",
+    },
+    wall: { krem: "Cream", mint: "Mint", langit: "Sky blue", terakota: "Terracotta", sage: "Sage", mawar: "Rose", arang: "Charcoal" },
+    furniture: { warung: "Warung", velvet: "Velvet", payung: "Parasol", rotan: "Rattan", bistro: "Bistro", jati: "Teak", neon: "Neon café" },
+    finish: { steel: "Stainless", tembaga: "Copper", hitam: "Matte black", retro: "Retro mint" },
+    decor: {
+      pot_bunga: "Flower pot",
+      plant: "Plant",
+      bush: "Bush",
+      kipas: "Standing fan",
+      bangku: "Garden bench",
+      lamp: "Floor lamp",
+      lampion: "Lantern",
+      bookshelf: "Bookshelf",
+      sofa: "Sofa",
+      tree_round: "Tree",
+      gerobak: "Display cart",
+      akuarium: "Aquarium",
+      gunungan: "Gunungan wayang",
+    },
   },
 };
 

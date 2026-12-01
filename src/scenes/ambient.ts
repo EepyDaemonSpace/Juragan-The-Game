@@ -11,7 +11,7 @@ import type Phaser from "phaser";
 import type { LifeSpec, LifeSpot, Mover } from "../render/city";
 import { WORLD_M as WORLD } from "../render/city";
 import { depthAt, toScreen } from "../render/iso";
-import { personKey, type PersonFrame } from "../render/people";
+import { personKey, walkFrame, type PersonFrame } from "../render/people";
 import { ensureTexture, placeAsset } from "../render/registry";
 
 interface Pt {
@@ -38,6 +38,8 @@ interface Npc {
   phase: number;
   /** Stands snapping photos: a flash now and then. */
   photo?: boolean;
+  /** Walking up the screen, away from the camera (shown from behind). */
+  away?: boolean;
 }
 
 /** One traveller on a Mover route. */
@@ -50,7 +52,18 @@ interface Rider {
   s: number;
   dir: 1 | -1;
   phase: number;
+  /** On screen last frame (vehicles sound once as they come into view). */
+  seen: boolean;
+  /** Screen x last frame. */
+  sx: number;
 }
+
+/** Something in the street life that makes a sound, at a screen point. */
+export type LifeSound =
+  | { readonly type: "vehicle"; readonly key: string; readonly x: number; readonly y: number; readonly dx: number }
+  | { readonly type: "animal"; readonly kind: string; readonly x: number; readonly y: number }
+  | { readonly type: "flock"; readonly x: number; readonly y: number }
+  | { readonly type: "photo"; readonly x: number; readonly y: number };
 
 interface Drop {
   obj: Phaser.GameObjects.Arc;
@@ -86,6 +99,11 @@ export class AmbientLife {
   private readonly routes = new Map<Mover, Route>();
   private drops: Drop[] = [];
   private readonly rand = Math.random;
+  private animalTimer = 3;
+  /** Listener for street-life sounds (set by the scene). */
+  onSound: ((e: LifeSound) => void) | null = null;
+  /** Fountains on screen as of the last update. */
+  fountainsInView = 0;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -224,6 +242,8 @@ export class AmbientLife {
         s: ((i + this.rand() * 0.4) / m.count) * r.total,
         dir: m.loop || this.rand() < 0.5 ? 1 : -1,
         phase: this.rand() * 1000,
+        seen: true,
+        sx: 0,
       });
     }
   }
@@ -251,6 +271,9 @@ export class AmbientLife {
     const lift = m.z ?? 0;
     const visible = cam.contains(p.x, p.y - lift) || cam.contains(p.x, p.y - lift - 300);
     rd.img.setVisible(visible);
+    if (m.kind === "vehicle" && visible && !rd.seen) this.onSound?.({ type: "vehicle", key: rd.key, x: p.x, y: p.y - lift, dx: p.x - rd.sx });
+    rd.seen = visible;
+    rd.sx = p.x;
     if (!visible) return;
     const dx = (b.x - a.x) * rd.dir;
     const dy = (b.y - a.y) * rd.dir;
@@ -264,7 +287,8 @@ export class AmbientLife {
       }
     } else {
       if (m.kind === "person") {
-        const key = personKey("guest", rd.look, (Math.floor((now + rd.phase) / 120) % 2) as PersonFrame);
+        // screen y grows with gx + gy: heading up the screen means walking away
+        const key = personKey("guest", rd.look, walkFrame(Math.floor((now + rd.phase) / 120), dx + dy < 0));
         if (rd.img.texture.key !== key) rd.img.setTexture(key);
       }
       const sdx = dx - dy;
@@ -282,9 +306,12 @@ export class AmbientLife {
     this.fxTimer -= dt;
     if (this.fxTimer <= 0) {
       this.fxTimer = 0.05;
+      let inView = 0;
       for (const f of fx.fountains) {
         const g = toScreen(f.x, f.y);
-        if (!cam.contains(g.x, g.y - f.z) || this.drops.length > 260) continue;
+        if (!cam.contains(g.x, g.y - f.z)) continue;
+        inView += 1;
+        if (this.drops.length > 260) continue;
         for (let k = 0; k < 4; k++) {
           const a = this.rand() * Math.PI * 2;
           const out = f.r * (5 + this.rand() * 9);
@@ -294,6 +321,7 @@ export class AmbientLife {
           this.drops.push({ obj, x: g.x, y: g.y - f.z, vx: Math.cos(a) * out, vy: -f.r * (55 + this.rand() * 30), floor: g.y + Math.sin(a) * f.r * 7 - f.r, g: f.r * 95 });
         }
       }
+      this.fountainsInView = inView;
     }
     this.drops = this.drops.filter((d) => {
       d.vy += d.g * dt;
@@ -370,6 +398,7 @@ export class AmbientLife {
       vx: (fromLeft ? 1 : -1) * (110 + this.rand() * 50),
       t: 0,
     });
+    this.onSound?.({ type: "flock", x: fromLeft ? cam.x : cam.right, y: cam.centerY });
   }
 
   // ---------------------------------------------------------------- update
@@ -379,6 +408,7 @@ export class AmbientLife {
     const view = this.scene.cameras.main.worldView;
     for (const r of this.riders) this.stepRider(r, dt, now, view);
     this.stepFx(dt, view);
+    this.stepAnimalCalls(dt, view);
 
     // clouds drift, shadows follow on the ground
     const left = toScreen(WORLD.x0, WORLD.y1).x - 300;
@@ -430,6 +460,16 @@ export class AmbientLife {
     }
   }
 
+  /** Now and then an animal on screen calls out (a cat meows, a hen clucks). */
+  private stepAnimalCalls(dt: number, cam: Phaser.Geom.Rectangle): void {
+    this.animalTimer -= dt;
+    if (this.animalTimer > 0 || !this.onSound) return;
+    this.animalTimer = 4 + this.rand() * 6;
+    const seen = this.npcs.filter((n) => n.kind === "animal" && cam.contains(n.img.x, n.img.y));
+    const n = seen[Math.floor(this.rand() * seen.length)];
+    if (n) this.onSound({ type: "animal", kind: n.base, x: n.img.x, y: n.img.y });
+  }
+
   private step(n: Npc, dt: number, now: number): void {
     let moving = false;
     if (n.path) {
@@ -458,8 +498,10 @@ export class AmbientLife {
       n.wait = n.photo ? 1.5 + this.rand() * 4 : 2 + this.rand() * 5;
     } else n.wait -= dt;
 
-    const frame: PersonFrame = n.sitting ? 2 : moving ? ((Math.floor((now + n.phase) / 170) % 2) as 0 | 1) : 0;
-    const key = n.kind === "person" ? personKey(n.who, n.look, frame) : `${n.base}_${moving ? Math.floor((now + n.phase) / 140) % 2 : 0}`;
+    // standing still keeps the way they were walking (back turned if heading away)
+    const frame: PersonFrame = n.sitting ? 2 : walkFrame(moving ? Math.floor((now + n.phase) / 170) : 0, n.away === true);
+    // animals: 0/1 side view, 2/3 rear view walking away; both mirrored for the other two directions
+    const key = n.kind === "person" ? personKey(n.who, n.look, frame) : `${n.base}_${(n.away ? 2 : 0) + (moving ? Math.floor((now + n.phase) / 140) % 2 : 0)}`;
     if (n.img.texture.key !== key) n.img.setTexture(key);
     const s = toScreen(n.x, n.y);
     const bob = moving && n.kind === "person" ? -Math.abs(Math.sin((now + n.phase) / 110)) * 1.4 : 0;
@@ -473,6 +515,7 @@ export class AmbientLife {
     const x = n.img.x + (n.img.flipX ? -6 : 6);
     const y = n.img.y - 30;
     if (!cam.contains(x, y)) return;
+    this.onSound?.({ type: "photo", x, y });
     const d = n.img.depth + 1;
     const parts = [
       this.scene.add.circle(x, y, 5, 0xffffff, 0.95).setDepth(d).setBlendMode(1),
@@ -490,6 +533,8 @@ export class AmbientLife {
     const stepLen = n.speed * dt;
     const sdx = dx - dy;
     if (Math.abs(sdx) > 0.01) n.img.setFlipX(sdx < 0);
+    const sdy = dx + dy;
+    if (Math.abs(sdy) > 0.01) n.away = sdy < 0;
     if (d <= stepLen || d < 0.01) {
       n.x = t.x;
       n.y = t.y;

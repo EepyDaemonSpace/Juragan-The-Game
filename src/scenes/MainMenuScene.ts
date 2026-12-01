@@ -30,7 +30,7 @@ export class MainMenuScene extends Phaser.Scene {
       .setStrokeStyle(1, PALETTE.LAMPU_MINYAK, 0.4);
 
     this.add
-      .text(width / 2, height * 0.21, "Warung Mimpi", {
+      .text(width / 2, height * 0.21, "Juragan", {
         fontFamily: "Fraunces, 'Playfair Display', serif",
         fontSize: "60px",
         fontStyle: "italic",
