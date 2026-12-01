@@ -46,3 +46,20 @@ Thumbs.db
 
 # claude code (personal settings)
 .claude/settings.local.json
+
+# vercel
+.vercel/
+
+# local only: AI tooling, knowledge graphs and planning notes (not game source)
+CLAUDE.md
+.claude/
+skills-lock.json
+graphify-out/
+blueprint/
+docs/
+design/
+GAME_DESIGN.md
+CONCEPT.md
+PRODUCT_BRIEF.md
+SOURCE_BIBLE.md
+ASSET_SOURCES.md
