@@ -1,0 +1,46 @@
+{
+  "name": "warung-mimpi",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "description": "Sebuah warung yang buka selamanya. An endless Indonesian street-food PWA game.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint \"src/**/*.ts\"",
+    "format": "prettier --write \"src/**/*.{ts,css,json}\"",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "supabase:start": "supabase start",
+    "supabase:stop": "supabase stop",
+    "supabase:reset": "supabase db reset",
+    "supabase:migrate": "supabase migration up"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.0",
+    "howler": "^2.2.4",
+    "idb-keyval": "^6.2.1",
+    "phaser": "^3.90.0",
+    "zustand": "^4.5.5"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0",
+    "@types/howler": "^2.2.11",
+    "eslint": "^9.14.0",
+    "prettier": "^3.3.0",
+    "sharp": "^0.35.6",
+    "supabase": "^1.207.0",
+    "typescript": "^5.6.0",
+    "typescript-eslint": "^8.14.0",
+    "vite": "^6.0.0",
+    "vite-plugin-pwa": "^0.21.0",
+    "vitest": "^2.1.0",
+    "workbox-window": "^7.3.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

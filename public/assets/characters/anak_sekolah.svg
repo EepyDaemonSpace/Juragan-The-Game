@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 160" width="100" height="160">
+  <!--
+    Anak Sekolah — SMA uniform. White top (KERTAS_TUA cream, not pure white per palette rule),
+    grey-indigo trousers (ASAP), ransel (HUJAN). Lamp-amber rim on right.
+  -->
+  <!-- soft ground shadow -->
+  <ellipse cx="50" cy="152" rx="26" ry="4" fill="#1A1D3A" opacity="0.55"/>
+
+  <!-- backpack body (behind torso) -->
+  <rect x="14" y="66" width="22" height="46" rx="5" fill="#5E7A8C"/>
+  <rect x="14" y="66" width="7" height="46" rx="3" fill="#4A4A52" opacity="0.6"/>
+  <rect x="17" y="72" width="16" height="5" fill="#4A4A52"/>
+  <rect x="17" y="90" width="16" height="3" fill="#4A4A52" opacity="0.6"/>
+  <!-- strap on right shoulder -->
+  <path d="M36 66 Q40 60 44 62 L44 108 Q40 108 36 110 Z" fill="#5E7A8C"/>
+  <path d="M36 66 Q40 60 44 62" fill="none" stroke="#4A4A52" stroke-width="0.6" opacity="0.5"/>
+
+  <!-- trousers -->
+  <rect x="34" y="108" width="12" height="42" fill="#4A4A52"/>
+  <rect x="54" y="108" width="12" height="42" fill="#4A4A52"/>
+  <!-- trouser crease (lit side) -->
+  <line x1="40" y1="112" x2="40" y2="148" stroke="#1A1D3A" stroke-width="0.8" opacity="0.6"/>
+  <line x1="60" y1="112" x2="60" y2="148" stroke="#1A1D3A" stroke-width="0.8" opacity="0.6"/>
+  <!-- shoes -->
+  <rect x="32" y="148" width="16" height="6" rx="2" fill="#1A1D3A"/>
+  <rect x="52" y="148" width="16" height="6" rx="2" fill="#1A1D3A"/>
+
+  <!-- shirt -->
+  <path d="M28 62 L72 62 L74 112 L26 112 Z" fill="#F5E8D0"/>
+  <!-- shirt shadow side (left) -->
+  <path d="M28 62 L42 62 L40 112 L26 112 Z" fill="#C9A14B" opacity="0.18"/>
+  <!-- shirt lamp-lit rim (right) -->
+  <path d="M72 62 L74 112" stroke="#D4A275" stroke-width="2" stroke-linecap="round" opacity="0.7"/>
+  <!-- collar v + tie knot hint (red SMA tie) -->
+  <path d="M46 62 L50 72 L54 62 Z" fill="#1A1D3A"/>
+  <path d="M48 70 L52 70 L54 86 L46 86 Z" fill="#D94838"/>
+
+  <!-- neck -->
+  <rect x="45" y="52" width="10" height="12" fill="#B88B6B"/>
+  <rect x="45" y="60" width="4" height="4" fill="#8A5F42" opacity="0.7"/>
+
+  <!-- head -->
+  <ellipse cx="50" cy="40" rx="15" ry="17" fill="#B88B6B"/>
+  <!-- head shadow side -->
+  <path d="M50 23 Q38 25 35 40 Q37 56 50 57 Z" fill="#8A5F42" opacity="0.55"/>
+  <!-- head lamp rim -->
+  <path d="M50 23 Q62 25 65 40 Q63 52 60 55" fill="none" stroke="#D4A275" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
+
+  <!-- hair — short student cut -->
+  <path d="M35 36 Q38 22 50 20 Q62 22 65 36 L65 40 Q50 32 35 40 Z" fill="#1A1D3A"/>
+
+  <!-- face — minimal -->
+  <path d="M44 42 L45 42" stroke="#1A1D3A" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M55 42 L56 42" stroke="#1A1D3A" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M46 50 Q50 52 54 50" stroke="#1A1D3A" stroke-width="1" fill="none" stroke-linecap="round" opacity="0.85"/>
+
+  <!-- arms -->
+  <rect x="20" y="66" width="9" height="40" rx="4" fill="#F5E8D0"/>
+  <rect x="20" y="66" width="3" height="40" rx="2" fill="#C9A14B" opacity="0.25"/>
+  <rect x="71" y="66" width="9" height="40" rx="4" fill="#F5E8D0"/>
+  <path d="M77 66 L80 106" stroke="#D4A275" stroke-width="1.2" opacity="0.7"/>
+  <!-- hands -->
+  <circle cx="24.5" cy="110" r="4" fill="#B88B6B"/>
+  <circle cx="75.5" cy="110" r="4" fill="#B88B6B"/>
+</svg>

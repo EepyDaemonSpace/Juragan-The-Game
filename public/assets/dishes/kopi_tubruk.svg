@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Kopi Tubruk — cartoon style, chunky ceramic cup and saucer. -->
+  <ellipse cx="64" cy="114" rx="42" ry="5" fill="#1A1D3A" opacity="0.5"/>
+
+  <!-- saucer (big chunky disc) -->
+  <ellipse cx="64" cy="102" rx="46" ry="8"
+           fill="#F5E8D0" stroke="#1A1D3A" stroke-width="3"/>
+  <ellipse cx="64" cy="100" rx="40" ry="6"
+           fill="#FAF6EC" stroke="#1A1D3A" stroke-width="2"/>
+
+  <!-- cup body (trapezoid, thick outline) -->
+  <path d="M40 58 L88 58 L82 98 L46 98 Z"
+        fill="#F5E8D0" stroke="#1A1D3A" stroke-width="3" stroke-linejoin="round"/>
+  <!-- cup decorative band (bright batik-inspired band) -->
+  <rect x="41" y="74" width="47" height="8" fill="#C9A14B" stroke="#1A1D3A" stroke-width="1.5"/>
+  <line x1="50" y1="76" x2="50" y2="80" stroke="#1A1D3A" stroke-width="1.2"/>
+  <line x1="62" y1="76" x2="62" y2="80" stroke="#1A1D3A" stroke-width="1.2"/>
+  <line x1="74" y1="76" x2="74" y2="80" stroke="#1A1D3A" stroke-width="1.2"/>
+
+  <!-- handle (chunky C-curve) -->
+  <path d="M88 68 Q104 68 104 80 Q104 92 88 92"
+        fill="none" stroke="#1A1D3A" stroke-width="7" stroke-linecap="round"/>
+  <path d="M88 68 Q104 68 104 80 Q104 92 88 92"
+        fill="none" stroke="#F5E8D0" stroke-width="4" stroke-linecap="round"/>
+
+  <!-- coffee surface (dark pool, chunky ellipse) -->
+  <ellipse cx="64" cy="60" rx="22" ry="5"
+           fill="#1A1D3A" stroke="#1A1D3A" stroke-width="2"/>
+  <ellipse cx="64" cy="58" rx="18" ry="3.5"
+           fill="#4A4A52" stroke="#1A1D3A" stroke-width="1.5"/>
+  <!-- surface highlight -->
+  <ellipse cx="58" cy="57" rx="7" ry="1.5" fill="#8A5F42" opacity="0.8"/>
+
+  <!-- happy steam puffs -->
+  <circle cx="54" cy="36" r="4" fill="#FAF6EC" stroke="#1A1D3A" stroke-width="1.5" opacity="0.9"/>
+  <circle cx="64" cy="28" r="5" fill="#FAF6EC" stroke="#1A1D3A" stroke-width="1.5" opacity="0.9"/>
+  <circle cx="74" cy="36" r="4" fill="#FAF6EC" stroke="#1A1D3A" stroke-width="1.5" opacity="0.9"/>
+  <!-- warm steam highlight -->
+  <circle cx="64" cy="16" r="3" fill="#E8A54A" stroke="#1A1D3A" stroke-width="1.5" opacity="0.7"/>
+</svg>

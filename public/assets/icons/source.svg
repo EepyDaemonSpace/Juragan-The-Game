@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!--
+    PWA source icon — square, safe-area friendly for maskable.
+    All colors from the palette. 20% maskable safe inset.
+  -->
+  <defs>
+    <radialGradient id="iconGlow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#E8A54A" stop-opacity="0.7"/>
+      <stop offset="60%" stop-color="#E8A54A" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#E8A54A" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- background -->
+  <rect width="512" height="512" fill="#1A1D3A"/>
+
+  <!-- subtle star field -->
+  <g fill="#FAF6EC" opacity="0.35">
+    <circle cx="80" cy="90" r="2"/>
+    <circle cx="140" cy="160" r="1.5"/>
+    <circle cx="420" cy="100" r="2"/>
+    <circle cx="460" cy="180" r="1.5"/>
+    <circle cx="60" cy="200" r="1.2"/>
+  </g>
+
+  <!-- lamp glow (centered, 80% safe area) -->
+  <circle cx="256" cy="230" r="160" fill="url(#iconGlow)"/>
+
+  <!-- stall roof -->
+  <path d="M136 320 L376 320 L360 280 L152 280 Z" fill="#B65432"/>
+  <rect x="150" y="318" width="212" height="4" fill="#8A3E24"/>
+
+  <!-- counter wood top -->
+  <rect x="130" y="304" width="252" height="18" fill="#A8703E"/>
+  <rect x="130" y="304" width="252" height="3" fill="#D4A275" opacity="0.6"/>
+  <!-- counter front -->
+  <rect x="140" y="320" width="232" height="100" fill="#8A3E24"/>
+  <rect x="140" y="326" width="232" height="4" fill="#C9A14B" opacity="0.3"/>
+
+  <!-- support posts -->
+  <rect x="140" y="320" width="14" height="100" fill="#8A3E24"/>
+  <rect x="358" y="320" width="14" height="100" fill="#8A3E24"/>
+  <rect x="368" y="320" width="4" height="100" fill="#D4A275" opacity="0.4"/>
+
+  <!-- hanging lamp cord -->
+  <line x1="256" y1="180" x2="256" y2="215" stroke="#C9A14B" stroke-width="4"/>
+  <!-- lamp body (brass) -->
+  <ellipse cx="256" cy="235" rx="30" ry="24" fill="#C9A14B"/>
+  <ellipse cx="256" cy="235" rx="30" ry="24" fill="#8A3E24" opacity="0.18"/>
+  <!-- flame -->
+  <circle cx="256" cy="230" r="18" fill="#E8A54A"/>
+  <circle cx="256" cy="224" r="8" fill="#FAF6EC"/>
+  <!-- flame tip -->
+  <path d="M250 218 Q256 206 262 218 Q258 212 256 214 Q254 212 250 218 Z" fill="#E8A54A" opacity="0.8"/>
+
+  <!-- papan nama (small sign under roof) -->
+  <rect x="204" y="290" width="104" height="24" fill="#F5E8D0"/>
+  <rect x="204" y="290" width="104" height="24" fill="none" stroke="#8A3E24" stroke-width="1.5"/>
+  <text x="256" y="308" text-anchor="middle"
+        font-family="Fraunces, 'Playfair Display', Georgia, serif"
+        font-style="italic" font-weight="500"
+        font-size="14" fill="#B65432" letter-spacing="-0.3">Warung Mimpi</text>
+</svg>

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Mi — dry noodle block, palette-locked. -->
+  <!-- shadow -->
+  <ellipse cx="32" cy="58" rx="22" ry="3" fill="#1A1D3A" opacity="0.5"/>
+  <!-- noodle block base -->
+  <path d="M10 22 L54 22 L52 52 L12 52 Z" fill="#C9A14B"/>
+  <!-- block lamp rim -->
+  <path d="M54 22 L52 52" stroke="#D4A275" stroke-width="1.5" stroke-linecap="round" opacity="0.8"/>
+  <!-- block shadow side -->
+  <path d="M10 22 L18 22 L16 52 L12 52 Z" fill="#8A5F42" opacity="0.5"/>
+  <!-- woven noodle texture -->
+  <g stroke="#E8A54A" stroke-width="1.4" fill="none" stroke-linecap="round">
+    <path d="M14 28 Q20 24 28 28 Q36 32 44 28 Q48 26 50 28"/>
+    <path d="M14 32 Q20 28 28 32 Q36 36 44 32 Q48 30 50 32"/>
+    <path d="M14 36 Q20 32 28 36 Q36 40 44 36 Q48 34 50 36"/>
+    <path d="M14 40 Q20 36 28 40 Q36 44 44 40 Q48 38 50 40"/>
+    <path d="M14 44 Q20 40 28 44 Q36 48 44 44 Q48 42 50 44"/>
+    <path d="M14 48 Q20 44 28 48 Q36 52 44 48 Q48 46 50 48"/>
+  </g>
+  <!-- cross strands -->
+  <g stroke="#8A3E24" stroke-width="0.6" fill="none" opacity="0.55">
+    <path d="M20 22 Q20 36 20 52"/>
+    <path d="M28 22 Q28 36 28 52"/>
+    <path d="M36 22 Q36 36 36 52"/>
+    <path d="M44 22 Q44 36 44 52"/>
+  </g>
+  <!-- wrapper band (brass) -->
+  <rect x="10" y="30" width="44" height="6" fill="#C9A14B" opacity="0.7"/>
+  <rect x="10" y="30" width="44" height="1" fill="#8A3E24" opacity="0.5"/>
+  <rect x="10" y="35" width="44" height="1" fill="#8A3E24" opacity="0.5"/>
+</svg>

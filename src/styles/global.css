@@ -1,0 +1,142 @@
+/* Warung Mimpi - global styles
+   Palette is the single source of truth. See blueprint/03_ART_STYLE.md */
+
+:root {
+  /* Base */
+  --color-indigo-dalam: #1a1d3a;
+  --color-biru-wayang: #253b6e;
+  --color-lampu-minyak: #e8a54a;
+  --color-genteng-merah: #b65432;
+  --color-kertas-tua: #f5e8d0;
+  --color-asap: #4a4a52;
+
+  /* Accents */
+  --color-bara: #d94838;
+  --color-kuningan: #c9a14b;
+  --color-melati: #faf6ec;
+  --color-hujan: #5e7a8c;
+
+  /* Semantic */
+  --bg: var(--color-indigo-dalam);
+  --fg: var(--color-kertas-tua);
+  --fg-muted: color-mix(in srgb, var(--color-kertas-tua) 70%, transparent);
+  --accent: var(--color-lampu-minyak);
+  --accent-hot: var(--color-bara);
+  --surface: color-mix(in srgb, var(--color-biru-wayang) 90%, var(--color-indigo-dalam));
+  --border: color-mix(in srgb, var(--color-lampu-minyak) 30%, transparent);
+
+  /* Type */
+  --font-display: "Fraunces", Georgia, serif;
+  --font-body: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+
+  /* Motion */
+  --dur-fast: 150ms;
+  --dur-base: 240ms;
+  --dur-slow: 400ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  height: 100%;
+  overscroll-behavior: none;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+}
+
+#game-root {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+#game-root canvas {
+  display: block;
+  max-width: 100vw;
+  max-height: 100vh;
+  image-rendering: auto;
+}
+
+#ui-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+#ui-overlay > * {
+  pointer-events: auto;
+}
+
+/* Boot splash - shown until Phaser signals ready */
+#boot-splash {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  z-index: 1000;
+  transition: opacity var(--dur-slow) var(--ease);
+}
+
+#boot-splash[aria-hidden="true"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.boot-splash__inner {
+  text-align: center;
+  color: var(--fg);
+}
+
+.boot-splash__title {
+  font-family: var(--font-display);
+  font-style: italic;
+  font-weight: 500;
+  font-size: clamp(28px, 7vw, 40px);
+  letter-spacing: -0.01em;
+  color: var(--color-lampu-minyak);
+}
+
+.boot-splash__hint {
+  margin-top: 0.75rem;
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

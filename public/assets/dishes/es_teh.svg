@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Es Teh — cartoon style, chunky glass with ice cubes and bendy straw. -->
+  <ellipse cx="64" cy="118" rx="36" ry="5" fill="#1A1D3A" opacity="0.5"/>
+
+  <!-- glass body (thick outline, trapezoid) -->
+  <path d="M40 28 L88 28 L82 112 L46 112 Z"
+        fill="#FAF6EC" fill-opacity="0.15"
+        stroke="#1A1D3A" stroke-width="3" stroke-linejoin="round"/>
+
+  <!-- tea fill -->
+  <path d="M44 38 L84 38 L80 108 L48 108 Z"
+        fill="#B65432" stroke="#1A1D3A" stroke-width="2.5" stroke-linejoin="round"/>
+  <!-- warm highlight -->
+  <ellipse cx="64" cy="40" rx="18" ry="2.5" fill="#E8A54A" opacity="0.8"/>
+
+  <!-- ice cubes (chunky, outlined squares) -->
+  <rect x="48" y="44" width="14" height="14" rx="2" fill="#FAF6EC"
+        stroke="#1A1D3A" stroke-width="2.5"/>
+  <rect x="65" y="52" width="13" height="13" rx="2" fill="#F5E8D0"
+        stroke="#1A1D3A" stroke-width="2.5"/>
+  <rect x="52" y="64" width="12" height="12" rx="2" fill="#FAF6EC"
+        stroke="#1A1D3A" stroke-width="2.5"/>
+  <!-- cool highlights -->
+  <line x1="50" y1="46" x2="60" y2="46" stroke="#5E7A8C" stroke-width="1.5"/>
+  <line x1="66" y1="54" x2="76" y2="54" stroke="#5E7A8C" stroke-width="1.5"/>
+
+  <!-- straw (bent, chunky) -->
+  <path d="M68 18 L68 30 L78 30 L78 80"
+        fill="none" stroke="#D94838" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M68 18 L68 30 L78 30 L78 80"
+        fill="none" stroke="#1A1D3A" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M68 18 L68 30 L78 30 L78 80"
+        fill="none" stroke="#D94838" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- glass rim -->
+  <ellipse cx="64" cy="28" rx="26" ry="4" fill="#F5E8D0" stroke="#1A1D3A" stroke-width="2.5"/>
+
+  <!-- lemon wedge on rim (cute) -->
+  <path d="M82 24 L94 24 L88 32 Z"
+        fill="#E8A54A" stroke="#1A1D3A" stroke-width="2"/>
+  <line x1="88" y1="24" x2="88" y2="32" stroke="#1A1D3A" stroke-width="1"/>
+</svg>

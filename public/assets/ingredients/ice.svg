@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Es batu — ice cube stack, palette-locked. No pure white. -->
+  <!-- shadow -->
+  <ellipse cx="32" cy="58" rx="22" ry="3" fill="#1A1D3A" opacity="0.5"/>
+  <!-- cube back-left -->
+  <path d="M10 26 L28 24 L30 42 L12 44 Z" fill="#F5E8D0"/>
+  <path d="M10 26 L28 24 L26 28 L14 30 Z" fill="#FAF6EC"/>
+  <path d="M28 24 L30 42 L30 30 Z" fill="#5E7A8C" opacity="0.4"/>
+  <!-- cube back-right -->
+  <path d="M34 18 L52 20 L54 38 L34 36 Z" fill="#F5E8D0"/>
+  <path d="M34 18 L52 20 L50 24 L36 22 Z" fill="#FAF6EC"/>
+  <path d="M52 20 L54 38 L54 26 Z" fill="#5E7A8C" opacity="0.4"/>
+  <!-- cube front -->
+  <path d="M20 38 L42 40 L44 56 L22 54 Z" fill="#F5E8D0"/>
+  <path d="M20 38 L42 40 L40 44 L22 42 Z" fill="#FAF6EC"/>
+  <path d="M42 40 L44 56 L44 44 Z" fill="#5E7A8C" opacity="0.4"/>
+  <!-- cool highlights -->
+  <line x1="14" y1="28" x2="24" y2="27" stroke="#5E7A8C" stroke-width="0.6" opacity="0.5"/>
+  <line x1="36" y1="20" x2="48" y2="21" stroke="#5E7A8C" stroke-width="0.6" opacity="0.5"/>
+  <line x1="24" y1="40" x2="38" y2="41" stroke="#5E7A8C" stroke-width="0.6" opacity="0.5"/>
+  <!-- warm rim where lamp catches -->
+  <path d="M42 40 L44 56" stroke="#D4A275" stroke-width="1" opacity="0.5"/>
+</svg>

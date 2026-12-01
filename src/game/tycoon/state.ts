@@ -1,0 +1,286 @@
+/**
+ * Tycoon game state + pure actions. Every action returns a new state or a
+ * reason code it could not be done; the Zustand store just wraps these and
+ * the HUD translates reason codes for the player.
+ */
+
+import {
+  BRANCHES,
+  BRANCH_BY_ID,
+  CITIES,
+  DISH_BY_ID,
+  DISH_MAX_LEVEL,
+  FACILITY_BY_ID,
+  LOTS,
+  STARTING_MONEY,
+  branchesInCity,
+  type BranchId,
+  type CityId,
+  type DishId,
+  type FacilityId,
+  type LotNumber,
+  type StaffRole,
+} from "./data";
+import {
+  dishUpgradeCost,
+  emptyBranch,
+  facilityCost,
+  hireCost,
+  level,
+  lotCost,
+  offlineEarnings,
+  ratePerMin,
+  staffCap,
+  type BranchState,
+  type MenuState,
+} from "./economy";
+import { GOALS } from "./goals";
+import { offlineMult } from "./shop";
+import { dailyGift, dailyStatus, dayKey, levelUpGift, repBonus, repLevel, type DailyState } from "./progression";
+
+export interface GameState {
+  readonly money: number;
+  readonly lifetimeEarned: number;
+  readonly customersServed: number;
+  readonly activeBranch: BranchId;
+  readonly branches: Readonly<Partial<Record<BranchId, BranchState>>>;
+  readonly menu: MenuState;
+  readonly claimedGoals: readonly string[];
+  readonly lastOnlineAt: number;
+  /** Highest reputation level already celebrated (its gift paid). */
+  readonly repClaimed: number;
+  /** The daily gift calendar. */
+  readonly daily: DailyState;
+  /** One-time shop items the player owns (shop.ts). */
+  readonly iapOwned: readonly string[];
+}
+
+export type ReasonCode =
+  | "noBranch"
+  | "needLot"
+  | "maxLevel"
+  | "noMoney"
+  | "allLand"
+  | "needStove"
+  | "staffFull"
+  | "mastered"
+  | "alreadyOpen"
+  | "cityLocked"
+  | "unknownGoal"
+  | "claimed"
+  | "notDone"
+  | "dailyTaken";
+
+export interface Failure {
+  readonly ok: false;
+  readonly reason: ReasonCode;
+  readonly lot?: LotNumber;
+  readonly city?: CityId;
+}
+
+export type ActionResult = { readonly ok: true; readonly state: GameState } | Failure;
+
+export const START_BRANCH: BranchId = "kemang";
+
+export function initialState(now: number = Date.now()): GameState {
+  return {
+    money: STARTING_MONEY,
+    lifetimeEarned: 0,
+    customersServed: 0,
+    activeBranch: START_BRANCH,
+    branches: { [START_BRANCH]: emptyBranch() },
+    menu: { es_teh: 1, nasi_goreng: 1 },
+    claimedGoals: [],
+    lastOnlineAt: now,
+    repClaimed: 1,
+    daily: { day: 0, last: null },
+    iapOwned: [],
+  };
+}
+
+function fail(reason: ReasonCode, extra: { lot?: LotNumber; city?: CityId } = {}): Failure {
+  return { ok: false, reason, ...extra };
+}
+
+function getBranch(s: GameState, id: BranchId): BranchState | undefined {
+  return s.branches[id];
+}
+
+function withBranch(s: GameState, id: BranchId, b: BranchState, cost: number): GameState {
+  return { ...s, money: s.money - cost, branches: { ...s.branches, [id]: b } };
+}
+
+export function buyFacility(s: GameState, branchId: BranchId, id: FacilityId): ActionResult {
+  const b = getBranch(s, branchId);
+  if (!b) return fail("noBranch");
+  const def = FACILITY_BY_ID[id];
+  if (b.lots < def.lot) return fail("needLot", { lot: def.lot });
+  const lvl = level(b, id);
+  if (lvl >= def.maxLevel) return fail("maxLevel");
+  const cost = facilityCost(id, lvl, branchId);
+  if (s.money < cost) return fail("noMoney");
+  const next: BranchState = { ...b, facilities: { ...b.facilities, [id]: lvl + 1 } };
+  return { ok: true, state: withBranch(s, branchId, next, cost) };
+}
+
+export function buyNextLot(s: GameState, branchId: BranchId): ActionResult {
+  const b = getBranch(s, branchId);
+  if (!b) return fail("noBranch");
+  if (b.lots >= LOTS.length) return fail("allLand");
+  const lot = (b.lots + 1) as LotNumber;
+  const cost = lotCost(lot, branchId);
+  if (s.money < cost) return fail("noMoney");
+  return { ok: true, state: withBranch(s, branchId, { ...b, lots: lot }, cost) };
+}
+
+export function hire(s: GameState, branchId: BranchId, role: StaffRole): ActionResult {
+  const b = getBranch(s, branchId);
+  if (!b) return fail("noBranch");
+  const count = role === "chef" ? b.chefs : b.waiters;
+  if (count >= staffCap(role, b)) return fail(role === "chef" ? "needStove" : "staffFull");
+  const cost = hireCost(role, count, branchId);
+  if (s.money < cost) return fail("noMoney");
+  const next: BranchState =
+    role === "chef" ? { ...b, chefs: b.chefs + 1 } : { ...b, waiters: b.waiters + 1 };
+  return { ok: true, state: withBranch(s, branchId, next, cost) };
+}
+
+export function upgradeDish(s: GameState, id: DishId): ActionResult {
+  const def = DISH_BY_ID[id];
+  const lvl = s.menu[id] ?? 0;
+  if (lvl >= DISH_MAX_LEVEL) return fail("mastered");
+  const cost = dishUpgradeCost(def, lvl);
+  if (s.money < cost) return fail("noMoney");
+  return {
+    ok: true,
+    state: { ...s, money: s.money - cost, menu: { ...s.menu, [id]: lvl + 1 } },
+  };
+}
+
+export function branchCount(s: GameState, city?: CityId): number {
+  return BRANCHES.filter((b) => s.branches[b.id] && (!city || b.city === city)).length;
+}
+
+/** A city opens once you run enough branches in the city before it. */
+export function cityUnlocked(s: GameState, city: CityId): boolean {
+  const idx = CITIES.findIndex((c) => c.id === city);
+  const def = CITIES[idx];
+  const prev = CITIES[idx - 1];
+  if (!def || !prev) return true;
+  return branchCount(s, prev.id) >= def.unlockBranches;
+}
+
+export function openBranch(s: GameState, id: BranchId): ActionResult {
+  if (s.branches[id]) return fail("alreadyOpen");
+  const def = BRANCH_BY_ID[id];
+  if (!cityUnlocked(s, def.city)) {
+    const idx = CITIES.findIndex((c) => c.id === def.city);
+    const prev = CITIES[idx - 1];
+    return fail("cityLocked", prev ? { city: prev.id } : {});
+  }
+  if (s.money < def.openCost) return fail("noMoney");
+  return {
+    ok: true,
+    state: {
+      ...s,
+      money: s.money - def.openCost,
+      branches: { ...s.branches, [id]: emptyBranch() },
+      activeBranch: id,
+    },
+  };
+}
+
+/**
+ * Travel to any location on the map. You don't need a branch there (or even an
+ * unlocked city) to look around; building still requires opening a branch.
+ */
+export function switchBranch(s: GameState, id: BranchId): ActionResult {
+  if (!BRANCH_BY_ID[id]) return fail("noBranch");
+  return { ok: true, state: { ...s, activeBranch: id } };
+}
+
+/** True while looking around a location where you don't own a branch. */
+export function isVisiting(s: GameState): boolean {
+  return !s.branches[s.activeBranch];
+}
+
+/** An owned branch to return to from a visit (preferring `preferred`). */
+export function homeBranch(s: GameState, preferred?: BranchId): BranchId {
+  if (preferred && s.branches[preferred]) return preferred;
+  return BRANCHES.find((b) => s.branches[b.id])?.id ?? START_BRANCH;
+}
+
+export function earn(s: GameState, amount: number, guests: number): GameState {
+  if (amount <= 0 && guests <= 0) return s;
+  return {
+    ...s,
+    money: s.money + amount,
+    lifetimeEarned: s.lifetimeEarned + Math.max(0, amount),
+    customersServed: s.customersServed + guests,
+  };
+}
+
+export function claimGoal(s: GameState, goalId: string): ActionResult {
+  const goal = GOALS.find((g) => g.id === goalId);
+  if (!goal) return fail("unknownGoal");
+  if (s.claimedGoals.includes(goalId)) return fail("claimed");
+  if (!goal.done(s)) return fail("notDone");
+  return {
+    ok: true,
+    state: earn({ ...s, claimedGoals: [...s.claimedGoals, goalId] }, goal.reward, 0),
+  };
+}
+
+/** Earnings across every open branch for time spent away. */
+export function computeOffline(s: GameState, now: number): { amount: number; hours: number } {
+  const hours = Math.max(0, (now - s.lastOnlineAt) / 3_600_000);
+  if (hours < 1 / 60) return { amount: 0, hours };
+  let amount = 0;
+  for (const def of BRANCHES) {
+    const b = s.branches[def.id];
+    if (b) amount += offlineEarnings(b, s.menu, def.id, hours, incomeBonus(s));
+  }
+  amount = Math.floor(amount * offlineMult(s));
+  return { amount, hours };
+}
+
+/** The player's price bonus from reputation. */
+export function incomeBonus(s: GameState): number {
+  return repBonus(repLevel(s.lifetimeEarned));
+}
+
+/** Estimated rupiah per minute across every open branch. */
+export function totalIncomePerMin(s: GameState): number {
+  const bonus = incomeBonus(s);
+  let r = 0;
+  for (const def of BRANCHES) {
+    const b = s.branches[def.id];
+    if (b) r += ratePerMin(b, s.menu, def.id, bonus);
+  }
+  return r;
+}
+
+/**
+ * Celebrate the next uncelebrated reputation level, if lifetime earnings have
+ * reached it: pays its gift and remembers it. Call repeatedly to catch up.
+ */
+export function reputationUp(s: GameState): { state: GameState; level: number; gift: number } | null {
+  const reached = repLevel(s.lifetimeEarned);
+  if (reached <= s.repClaimed) return null;
+  const level = s.repClaimed + 1;
+  const gift = levelUpGift(level);
+  return { state: { ...s, repClaimed: level, money: s.money + gift }, level, gift };
+}
+
+/** Claim today's gift from the daily calendar. */
+export function claimDaily(s: GameState, now: number = Date.now()): ActionResult {
+  const st = dailyStatus(s.daily, now);
+  if (!st.available) return fail("dailyTaken");
+  const gift = dailyGift(st.day, totalIncomePerMin(s));
+  return {
+    ok: true,
+    state: { ...s, money: s.money + gift, daily: { day: st.day + 1, last: dayKey(now) } },
+  };
+}
+
+export { branchesInCity };

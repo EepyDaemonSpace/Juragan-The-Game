@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!--
+    Kopi — a small heap of whole beans in a woven tray.
+    Kopi tubruk uses coarse-ground whole beans; this reads correctly for the warung.
+  -->
+  <!-- shadow -->
+  <ellipse cx="32" cy="58" rx="24" ry="3" fill="#1A1D3A" opacity="0.5"/>
+
+  <!-- woven tray rim (shadow + lit side) -->
+  <ellipse cx="32" cy="50" rx="24" ry="7" fill="#8A3E24"/>
+  <ellipse cx="32" cy="48" rx="24" ry="7" fill="#B65432"/>
+  <!-- weave hashing -->
+  <g stroke="#8A3E24" stroke-width="0.6" opacity="0.6">
+    <line x1="12" y1="46" x2="52" y2="46"/>
+    <line x1="14" y1="50" x2="50" y2="50"/>
+  </g>
+  <!-- inner tray (shadow) -->
+  <ellipse cx="32" cy="46" rx="20" ry="5" fill="#1A1D3A" opacity="0.8"/>
+
+  <!-- bean heap -->
+  <!-- row 1 (back) -->
+  <ellipse cx="20" cy="42" rx="4" ry="5" fill="#4A4A52"/>
+  <ellipse cx="28" cy="40" rx="4" ry="5" fill="#4A4A52"/>
+  <ellipse cx="36" cy="40" rx="4" ry="5" fill="#4A4A52"/>
+  <ellipse cx="44" cy="42" rx="4" ry="5" fill="#4A4A52"/>
+  <!-- row 2 (front) -->
+  <ellipse cx="24" cy="46" rx="4" ry="5" fill="#8A5F42"/>
+  <ellipse cx="32" cy="44" rx="4" ry="5" fill="#8A5F42"/>
+  <ellipse cx="40" cy="46" rx="4" ry="5" fill="#8A5F42"/>
+  <!-- top bean (highlight) -->
+  <ellipse cx="32" cy="38" rx="4" ry="5" fill="#B65432"/>
+  <!-- the characteristic bean groove -->
+  <g stroke="#1A1D3A" stroke-width="0.7" fill="none" opacity="0.8">
+    <path d="M20 38 Q20 42 20 46"/>
+    <path d="M28 36 Q28 40 28 44"/>
+    <path d="M36 36 Q36 40 36 44"/>
+    <path d="M44 38 Q44 42 44 46"/>
+    <path d="M24 42 Q24 46 24 50"/>
+    <path d="M32 40 Q32 44 32 48"/>
+    <path d="M40 42 Q40 46 40 50"/>
+    <path d="M32 34 Q32 38 32 42"/>
+  </g>
+  <!-- lamp rim on top bean -->
+  <ellipse cx="33" cy="36" rx="1.5" ry="2" fill="#D4A275" opacity="0.7"/>
+</svg>

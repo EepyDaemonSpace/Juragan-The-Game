@@ -1,0 +1,659 @@
+/**
+ * Tycoon-mode strings in Bahasa Indonesia (default) and English.
+ * `Strings` is the contract: both languages must fill every key, so a missing
+ * translation is a type error, not a blank button.
+ */
+
+import type { ShopItemId } from "@game/tycoon/shop";
+import type { BranchId, CityId, FacilityId, LotNumber, RushId, StaffRole } from "@game/tycoon/data";
+import type { MissingCode } from "@game/tycoon/economy";
+import type { GoalId } from "@game/tycoon/goals";
+import type { ReasonCode } from "@game/tycoon/state";
+
+export type Lang = "id" | "en";
+
+interface Strings {
+  readonly ui: {
+    readonly build: string;
+    readonly staff: string;
+    readonly menu: string;
+    readonly land: string;
+    readonly map: string;
+    readonly goals: string;
+    readonly perMin: string;
+    readonly served: string;
+    readonly open: string;
+    readonly closed: string;
+    readonly nextGoal: string;
+    readonly claim: string;
+    readonly claimReward: string;
+    readonly closePanel: string;
+    readonly lvl: string;
+    readonly locked: string;
+    readonly owned: string;
+    readonly forSale: string;
+    readonly max: string;
+    readonly buildBtn: string;
+    readonly upgradeBtn: string;
+    readonly needs: string;
+    readonly hire: string;
+    readonly fullTeam: string;
+    readonly addStoveFirst: string;
+    readonly unlock: string;
+    readonly improve: string;
+    readonly mastered: string;
+    readonly buyLand: string;
+    readonly buyLotFirst: string;
+    readonly lotN: string;
+    readonly yourFirstBuilding: string;
+    readonly done: string;
+    readonly ready: string;
+    readonly reward: string;
+    readonly menuNote: string;
+    readonly sellsFor: string;
+    readonly sellsForHere: string;
+    /** "{dish}" and "{pct}" placeholders. */
+    readonly localSpecialty: string;
+    readonly localBadge: string;
+    readonly landNote: string;
+    readonly guestsPerMin: string;
+    readonly flowArrivals: string;
+    readonly flowSeating: string;
+    readonly flowKitchen: string;
+    readonly flowService: string;
+    readonly tipClosed: string;
+    readonly tipArrivals: string;
+    readonly tipSeating: string;
+    readonly tipKitchen: string;
+    readonly tipService: string;
+    readonly addDish: string;
+    readonly welcomeBack: string;
+    readonly awayFor: string;
+    readonly collect: string;
+    readonly collected: string;
+    readonly goalDone: string;
+    readonly upgraded: string;
+    readonly hired: string;
+    readonly dishImproved: string;
+    readonly landBought: string;
+    readonly branchOpened: string;
+    readonly nowViewing: string;
+    readonly language: string;
+    readonly sound: string;
+    readonly legendMine: string;
+    readonly legendHere: string;
+    readonly legendOrder: string;
+    readonly repLevel: string;
+    readonly repBonus: string;
+    readonly repUp: string;
+    readonly repTitles: readonly string[];
+    readonly repHint: string;
+    readonly dailyTitle: string;
+    readonly dailyShort: string;
+    readonly shopTitle: string;
+    readonly shopShort: string;
+    readonly shopHint: string;
+    readonly shopTest: string;
+    readonly shopUnavailable: string;
+    readonly shopOwned: string;
+    readonly shopThanks: string;
+    readonly shopFailed: string;
+    readonly shopGives: string;
+    readonly shopItems: Readonly<Record<ShopItemId, { readonly name: string; readonly desc: string }>>;
+    readonly testPayTitle: string;
+    readonly testPayBody: string;
+    readonly testPayOk: string;
+    readonly cancel: string;
+    readonly dailyHint: string;
+    readonly dailyDay: string;
+    readonly dailyClaim: string;
+    readonly dailyDone: string;
+    readonly dailyBack: string;
+    readonly dailyGot: string;
+    readonly starUp: string;
+    readonly nextStar: string;
+    readonly allStars: string;
+    readonly tipGot: string;
+    readonly mapTitle: string;
+    readonly mapHint: string;
+    readonly here: string;
+    readonly visit: string;
+    readonly openBranch: string;
+    readonly lotsOwned: string;
+    readonly prices: string;
+    readonly cityLockedNote: string;
+    readonly branchesHere: string;
+    readonly tapToBuild: string;
+    readonly buildRoom: string;
+    readonly saleSign: string;
+    readonly lockedSign: string;
+    readonly billboardTagline: string;
+    readonly mapButton: string;
+    readonly visiting: string;
+    readonly visitTitle: string;
+    readonly visitOpen: string;
+    readonly visitLocked: string;
+    readonly backHome: string;
+    readonly lookAround: string;
+    readonly needBranchHere: string;
+    readonly vacantSign: string;
+    readonly tapToOpen: string;
+  };
+  readonly facility: Readonly<Record<FacilityId, { readonly name: string; readonly blurb: string }>>;
+  readonly lot: Readonly<Record<LotNumber, string>>;
+  readonly staff: Readonly<Record<StaffRole, { readonly name: string; readonly desc: string }>>;
+  readonly goal: Readonly<Record<GoalId, string>>;
+  readonly reason: Readonly<Record<ReasonCode, string>>;
+  readonly missing: Readonly<Record<MissingCode, string>>;
+  readonly city: Readonly<Record<CityId, string>>;
+  readonly loc: Readonly<Record<BranchId, string>>;
+  readonly rush: Readonly<Record<RushId, { readonly title: string; readonly blurb: string }>>;
+}
+
+const id: Strings = {
+  ui: {
+    build: "Bangun",
+    staff: "Staf",
+    menu: "Menu",
+    land: "Tanah",
+    map: "Peta",
+    goals: "Misi",
+    perMin: "/mnt",
+    served: "tamu",
+    open: "● BUKA",
+    closed: "● TUTUP",
+    nextGoal: "MISI",
+    claim: "Ambil",
+    claimReward: "Ambil {amount}",
+    closePanel: "Tutup panel",
+    lvl: "Lv {n}/{max}",
+    locked: "🔒",
+    owned: "✓ Milik kamu",
+    forSale: "Dijual",
+    max: "MAKS",
+    buildBtn: "Bangun",
+    upgradeBtn: "Tingkatkan",
+    needs: "Butuh {what}",
+    hire: "Rekrut",
+    fullTeam: "Tim penuh",
+    addStoveFirst: "Tambah kompor dulu",
+    unlock: "Buka resep",
+    improve: "Tingkatkan",
+    mastered: "Sempurna",
+    buyLand: "Beli tanah",
+    buyLotFirst: "Beli lahan {n} dulu",
+    lotN: "lahan {n}",
+    yourFirstBuilding: "bangunan pertamamu",
+    done: "Selesai",
+    ready: "Siap!",
+    reward: "Hadiah {amount}",
+    menuNote: "Resep berlaku di semua cabang. Tiap level menaikkan harga 15%.",
+    sellsFor: "Harga {price} · masak {sec} dtk",
+    sellsForHere: "Harga di sini {price} · berikutnya {next}",
+    localSpecialty: "Andalan lokal: {dish} +{pct}%",
+    localBadge: "⭐ Andalan +{pct}%",
+    landNote: "Beli tanah di sebelah untuk membangun fasilitas baru. Lahan dibeli berurutan.",
+    guestsPerMin: "Tamu per menit",
+    flowArrivals: "Tamu datang",
+    flowSeating: "Tempat duduk",
+    flowKitchen: "Dapur",
+    flowService: "Pelayanan",
+    tipClosed: "Restoranmu masih tutup. {what}.",
+    tipArrivals: "Tamu kurang ramai. Bangun parkiran, papan reklame, atau percantik interior.",
+    tipSeating: "Meja penuh! Tambah meja di Ruang Makan, Ruang VIP, atau Teras.",
+    tipKitchen: "Dapur kewalahan. Rekrut koki, tambah kompor, atau upgrade peralatan.",
+    tipService: "Pelayan tidak terkejar. Rekrut pelayan atau bangun ruang staf.",
+    addDish: "Tambahkan menu",
+    welcomeBack: "Selamat datang kembali, Bos!",
+    awayFor: "Stafmu tetap bekerja selama {time} saat kamu pergi.",
+    collect: "Ambil",
+    collected: "Pendapatan diambil!",
+    goalDone: "Misi selesai! Hadiah diterima.",
+    upgraded: "{name} ditingkatkan!",
+    hired: "{name} baru direkrut!",
+    dishImproved: "{name} makin enak!",
+    landBought: "Tanah dibeli! Ruangan baru bisa dibangun.",
+    branchOpened: "Selamat datang di {name}! Bangun cabang barumu.",
+    nowViewing: "Pindah ke {name}",
+    language: "Bahasa",
+    sound: "Suara",
+    legendMine: "Cabangmu",
+    legendHere: "Kamu di sini",
+    legendOrder: "Urutan buka",
+    repLevel: "Lv {n}",
+    repBonus: "+{pct}% harga",
+    repUp: "Reputasi naik! Lv {n} · {title}",
+    repTitles: ["Gerobak", "Warung Kaki Lima", "Warung Kampung", "Rumah Makan", "Restoran Keluarga", "Restoran Kota", "Kuliner Legendaris", "Ikon Nusantara"],
+    repHint: "Reputasi naik dari total pendapatanmu. Tiap level: harga +3% di semua cabang.",
+    dailyTitle: "Hadiah Harian",
+    dailyShort: "Hadiah",
+    shopTitle: "Toko Warung",
+    shopShort: "Toko",
+    shopHint: "Semua bisa dicapai gratis. Toko ini cuma mempercepat — beli kalau kamu mau mendukung game ini.",
+    shopTest: "MODE UJI — tidak ada uang sungguhan yang dipakai.",
+    shopUnavailable: "Pembelian belum tersedia. Main gratis tetap jalan seperti biasa!",
+    shopOwned: "Sudah dimiliki ✓",
+    shopThanks: "Terima kasih! {name} aktif",
+    shopFailed: "Pembelian gagal, coba lagi nanti",
+    shopGives: "Dapat {money} sekarang",
+    shopItems: {
+      starter: { name: "Paket Pemula", desc: "Modal awal sebesar 1 jam pendapatan (min. Rp 100rb). Sekali beli." },
+      night_shift: { name: "Shift Malam", desc: "Pendapatan saat kamu tidak main jadi 2×, selamanya." },
+      tip_magnet: { name: "Magnet Tip", desc: "Pelanggan meninggalkan tip 2× lebih sering, selamanya." },
+      money_bag: { name: "Kantong Rupiah", desc: "Langsung dapat 2 jam pendapatan (min. Rp 250rb)." },
+    },
+    testPayTitle: "Simulasi pembayaran",
+    testPayBody: "Ini mode uji: tidak ada uang yang ditarik. Lanjutkan membeli {name} seharga {price}?",
+    testPayOk: "Simulasikan bayar",
+    cancel: "Batal",
+    dailyHint: "Mampir tiap hari: hadiah makin besar sampai hari ke-7. Lewat sehari masih aman.",
+    dailyDay: "Hari {n}",
+    dailyClaim: "Ambil hadiah",
+    dailyDone: "Sudah diambil hari ini",
+    dailyBack: "Kembali besok untuk hari {n}",
+    dailyGot: "Hadiah harian +{money}",
+    starUp: "⭐ {name} dapat bintang {n}! Harga ×1,35",
+    nextStar: "★ berikutnya di Lv {n}",
+    allStars: "Semua bintang terkumpul!",
+    tipGot: "Tip +{money}",
+    mapTitle: "Peta Kota",
+    mapHint: "Pilih lokasi untuk membuka cabang atau berkunjung.",
+    here: "● Di sini",
+    visit: "Kunjungi",
+    openBranch: "Buka cabang",
+    lotsOwned: "{n}/4 lahan",
+    prices: "harga ×{mult}",
+    cityLockedNote: "Buka {n} cabang di {city} untuk membuka kota ini.",
+    branchesHere: "{n}/{total} cabang",
+    tapToBuild: "ketuk untuk membangun",
+    buildRoom: "Bangun {name}",
+    saleSign: "DIJUAL",
+    lockedSign: "TERKUNCI",
+    billboardTagline: "RASA JUARA, HARGA MERAKYAT",
+    mapButton: "Peta",
+    visiting: "● BERKUNJUNG",
+    visitTitle: "Berkunjung ke {name}, {city}",
+    visitOpen: "Belum ada cabangmu di sini. Buka cabang untuk mulai membangun.",
+    visitLocked: "{city} masih terkunci. Buka {n} cabang di {prev} dulu.",
+    backHome: "Kembali ke cabangku",
+    lookAround: "Lihat lokasi",
+    needBranchHere: "Buka cabang di {name} dulu untuk membangun di sini.",
+    vacantSign: "LOKASI CABANG",
+    tapToOpen: "ketuk untuk membuka cabang",
+  },
+  facility: {
+    kitchen: { name: "Dapur", blurb: "Tiap level menambah kompor. Satu koki per kompor." },
+    dining: { name: "Ruang Makan", blurb: "Tiap level menambah satu meja untuk dua orang." },
+    tools: { name: "Peralatan Dapur", blurb: "Wajan, oven, dan kulkas lebih baik. Masak +15% lebih cepat per level." },
+    interior: { name: "Desain Interior", blurb: "Tanaman, lukisan wayang, dan lampu. Harga menu +10% per level." },
+    restroom: { name: "Toilet", blurb: "Tamu lebih nyaman. Tip +10% per level." },
+    storage: { name: "Gudang Pendingin", blurb: "Bahan lebih segar. Harga menu +8% per level." },
+    vip: { name: "Ruang VIP", blurb: "Tiap level menambah meja VIP. Tamu VIP bayar 50% lebih." },
+    parking: { name: "Area Parkir", blurb: "Lebih banyak pengendara mampir. Tamu +25% per level." },
+    terrace: { name: "Teras Taman", blurb: "Tiap level menambah meja di luar ruangan." },
+    staffroom: { name: "Ruang Staf", blurb: "Staf istirahat cukup, kerja lebih cepat. Kecepatan +15% per level." },
+    office: { name: "Kantor Manajer", blurb: "Batas pendapatan offline +3 jam dan +15% per level." },
+    billboard: { name: "Papan Reklame", blurb: "Iklan sekota. Tamu +20% per level." },
+  },
+  lot: { 1: "Lahan Awal", 2: "Lahan Timur", 3: "Halaman Depan", 4: "Lahan Samping" },
+  staff: {
+    chef: { name: "Koki", desc: "Memasak pesanan. Satu koki per kompor." },
+    waiter: { name: "Pelayan", desc: "Mengantar makanan dari dapur ke meja." },
+  },
+  goal: {
+    build_kitchen: "Bangun dapur pertamamu",
+    build_dining: "Siapkan ruang makan",
+    hire_chef: "Rekrut seorang koki",
+    hire_waiter: "Rekrut pelayan dan buka pintu",
+    serve_25: "Layani 25 tamu",
+    menu_3: "Tambahkan menu ketiga",
+    tables_4: "Perbesar ruang makan jadi 4 meja",
+    tools_3: "Tingkatkan peralatan dapur ke level 3",
+    lot_2: "Beli Lahan Timur",
+    vip_1: "Buka Ruang VIP",
+    serve_500: "Layani 500 tamu",
+    lot_3: "Beli Halaman Depan",
+    branch_2: "Buka cabang kedua lewat Peta",
+    parking_1: "Bangun area parkir",
+    lot_4: "Beli Lahan Samping",
+    office_1: "Bangun kantor manajer",
+    city_bandung: "Buka cabang di Bandung",
+    branches_6: "Kelola 6 cabang",
+    city_yogyakarta: "Buka cabang di Yogyakarta",
+    city_surabaya: "Buka cabang di Surabaya",
+    city_bali: "Buka cabang di Bali",
+    branch_all: "Buka cabang di semua lokasi",
+  },
+  reason: {
+    noBranch: "Cabang belum dibuka",
+    needLot: "Beli {lot} dulu",
+    maxLevel: "Sudah level maksimal",
+    noMoney: "Uangmu belum cukup",
+    allLand: "Semua tanah sudah dibeli",
+    needStove: "Tambah kompor dulu (tingkatkan dapur)",
+    staffFull: "Staf sudah penuh",
+    mastered: "Resep sudah sempurna",
+    alreadyOpen: "Cabang sudah dibuka",
+    cityLocked: "Buka 2 cabang di {city} dulu",
+    unknownGoal: "Misi tidak dikenal",
+    claimed: "Hadiah sudah diambil",
+    notDone: "Misi belum selesai",
+    dailyTaken: "Hadiah hari ini sudah diambil",
+  },
+  missing: {
+    kitchen: "Bangun dapur",
+    dining: "Bangun ruang makan",
+    chef: "Rekrut koki",
+    waiter: "Rekrut pelayan",
+  },
+  city: {
+    jakarta: "Ibu kota yang tak pernah tidur",
+    bandung: "Kota kembang yang sejuk",
+    yogyakarta: "Kota budaya dan pelajar",
+    surabaya: "Kota pahlawan di tepi selat",
+    bali: "Pulau dewata",
+  },
+  loc: {
+    kemang: "Kawasan hijau dengan kafe dan kali kecil",
+    monas: "Taman Medan Merdeka dan tugu nasional",
+    kotatua: "Alun-alun kolonial, sepeda ontel, dan gedung tua",
+    ancol: "Pantai, bianglala, dan angin laut",
+    dago: "Kafe di lereng bukit berhutan pinus",
+    braga: "Jalan art deco dan galeri lukisan",
+    lembang: "Kebun teh di kaki gunung berapi",
+    malioboro: "Jalan legendaris penuh becak dan andong",
+    kraton: "Istana Sultan dengan pendopo joglo",
+    prambanan: "Candi megah di tengah sawah",
+    tunjungan: "Pusat kota dengan gedung tinggi dan tugu pahlawan",
+    perak: "Pelabuhan sibuk dengan kapal dan peti kemas",
+    kenjeran: "Pantai timur dengan jembatan panjang ke Madura",
+    seminyak: "Pantai senja dan klub tepi laut",
+    ubud: "Sawah terasering dan pura di tengah hutan",
+    uluwatu: "Tebing tinggi dan pura di atas laut",
+  },
+  rush: {
+    malam_minggu: { title: "Malam Minggu", blurb: "Anak muda nongkrong di kafe, ramai sampai larut!" },
+    makan_siang: { title: "Jam makan siang kantor", blurb: "Karyawan kantor berbondong-bondong cari makan siang." },
+    rombongan_turis: { title: "Rombongan turis", blurb: "Bus wisata berhenti, satu rombongan turun sekaligus!" },
+    libur_akhir_pekan: { title: "Libur akhir pekan", blurb: "Keluarga memadati pantai, semua lapar habis main." },
+  },
+};
+
+const en: Strings = {
+  ui: {
+    build: "Build",
+    staff: "Staff",
+    menu: "Menu",
+    land: "Land",
+    map: "Map",
+    goals: "Goals",
+    perMin: "/min",
+    served: "served",
+    open: "● OPEN",
+    closed: "● CLOSED",
+    nextGoal: "GOAL",
+    claim: "Claim",
+    claimReward: "Claim {amount}",
+    closePanel: "Close panel",
+    lvl: "Lv {n}/{max}",
+    locked: "🔒",
+    owned: "✓ Owned",
+    forSale: "For sale",
+    max: "MAX",
+    buildBtn: "Build",
+    upgradeBtn: "Upgrade",
+    needs: "Needs {what}",
+    hire: "Hire",
+    fullTeam: "Full team",
+    addStoveFirst: "Add a stove first",
+    unlock: "Unlock",
+    improve: "Improve",
+    mastered: "Mastered",
+    buyLand: "Buy land",
+    buyLotFirst: "Buy lot {n} first",
+    lotN: "lot {n}",
+    yourFirstBuilding: "your first building",
+    done: "Done",
+    ready: "Ready!",
+    reward: "Reward {amount}",
+    menuNote: "Recipes are shared by every branch. Each level raises the price by 15%.",
+    sellsFor: "Sells for {price} · cooks in {sec}s",
+    sellsForHere: "Sells for {price} here · next {next}",
+    localSpecialty: "Local favourite: {dish} +{pct}%",
+    localBadge: "⭐ Local +{pct}%",
+    landNote: "Buy neighbouring land to make room for new facilities. Lots are bought in order.",
+    guestsPerMin: "Guests per minute",
+    flowArrivals: "Guests arriving",
+    flowSeating: "Seating",
+    flowKitchen: "Kitchen",
+    flowService: "Service",
+    tipClosed: "Your restaurant is closed. {what}.",
+    tipArrivals: "Not enough guests. Build parking, a billboard, or improve the interior.",
+    tipSeating: "Tables are full. Add tables in the Dining Hall, VIP Hall or Terrace.",
+    tipKitchen: "The kitchen is the bottleneck. Hire chefs, add stoves, or upgrade tools.",
+    tipService: "Waiters can't keep up. Hire more waiters or build a staff room.",
+    addDish: "Add a dish to the menu",
+    welcomeBack: "Welcome back, boss!",
+    awayFor: "Your staff kept things running for {time} while you were away.",
+    collect: "Collect",
+    collected: "Earnings collected!",
+    goalDone: "Goal complete! Reward collected.",
+    upgraded: "{name} upgraded!",
+    hired: "New {name} hired!",
+    dishImproved: "{name} got tastier!",
+    landBought: "Land purchased! New rooms can be built.",
+    branchOpened: "Welcome to {name}! Build your new branch.",
+    nowViewing: "Now at {name}",
+    language: "Language",
+    sound: "Sound",
+    legendMine: "Your branch",
+    legendHere: "You are here",
+    legendOrder: "Unlock order",
+    repLevel: "Lv {n}",
+    repBonus: "+{pct}% prices",
+    repUp: "Reputation up! Lv {n} · {title}",
+    repTitles: ["Food Cart", "Street Stall", "Village Warung", "Eatery", "Family Restaurant", "City Restaurant", "Legendary Kitchen", "Icon of the Archipelago"],
+    repHint: "Reputation grows from everything you've earned. Each level: +3% prices at every branch.",
+    dailyTitle: "Daily Gift",
+    dailyShort: "Gifts",
+    shopTitle: "Warung Shop",
+    shopShort: "Shop",
+    shopHint: "Everything can be reached for free. The shop only speeds things up — buy if you'd like to support the game.",
+    shopTest: "TEST MODE — no real money is used.",
+    shopUnavailable: "Purchases aren't available yet. Free play works exactly the same!",
+    shopOwned: "Owned ✓",
+    shopThanks: "Thank you! {name} is active",
+    shopFailed: "Purchase failed, please try again later",
+    shopGives: "Get {money} now",
+    shopItems: {
+      starter: { name: "Starter Pack", desc: "Start-up money worth 1 hour of income (min. Rp 100k). One-time." },
+      night_shift: { name: "Night Shift", desc: "Earnings while you're away are doubled, forever." },
+      tip_magnet: { name: "Tip Magnet", desc: "Guests leave tips twice as often, forever." },
+      money_bag: { name: "Rupiah Bag", desc: "Instantly get 2 hours of income (min. Rp 250k)." },
+    },
+    testPayTitle: "Simulated payment",
+    testPayBody: "This is test mode: no money is charged. Continue buying {name} for {price}?",
+    testPayOk: "Simulate payment",
+    cancel: "Cancel",
+    dailyHint: "Drop by every day: gifts grow until day 7. Missing one day is fine.",
+    dailyDay: "Day {n}",
+    dailyClaim: "Claim gift",
+    dailyDone: "Claimed today",
+    dailyBack: "Come back tomorrow for day {n}",
+    dailyGot: "Daily gift +{money}",
+    starUp: "⭐ {name} earned star {n}! Price ×1.35",
+    nextStar: "Next ★ at Lv {n}",
+    allStars: "All stars collected!",
+    tipGot: "Tip +{money}",
+    mapTitle: "City Map",
+    mapHint: "Pick a location to open a branch or visit one.",
+    here: "● Here",
+    visit: "Visit",
+    openBranch: "Open branch",
+    lotsOwned: "{n}/4 lots",
+    prices: "prices ×{mult}",
+    cityLockedNote: "Run {n} branches in {city} to unlock this city.",
+    branchesHere: "{n}/{total} branches",
+    tapToBuild: "tap to build",
+    buildRoom: "Build {name}",
+    saleSign: "FOR SALE",
+    lockedSign: "LOCKED",
+    billboardTagline: "CHAMPION TASTE, FRIENDLY PRICES",
+    mapButton: "Map",
+    visiting: "● VISITING",
+    visitTitle: "Visiting {name}, {city}",
+    visitOpen: "You don't have a branch here yet. Open one to start building.",
+    visitLocked: "{city} is still locked. Run {n} branches in {prev} first.",
+    backHome: "Back to my branch",
+    lookAround: "Look around",
+    needBranchHere: "Open a branch in {name} first to build here.",
+    vacantSign: "BRANCH SITE",
+    tapToOpen: "tap to open a branch",
+  },
+  facility: {
+    kitchen: { name: "Kitchen", blurb: "Each level adds a stove. One chef cooks per stove." },
+    dining: { name: "Dining Hall", blurb: "Each level adds a table for two." },
+    tools: { name: "Kitchen Tools", blurb: "Better woks, ovens and fridges. +15% cooking speed per level." },
+    interior: { name: "Interior Design", blurb: "Plants, wayang art and lighting. +10% menu prices per level." },
+    restroom: { name: "Restrooms", blurb: "Happier guests. +10% tips per level." },
+    storage: { name: "Cold Storage", blurb: "Fresher ingredients. +8% menu prices per level." },
+    vip: { name: "VIP Hall", blurb: "Each level adds a VIP table. VIP guests pay 50% more." },
+    parking: { name: "Parking Lot", blurb: "More drivers stop by. +25% customers per level." },
+    terrace: { name: "Garden Terrace", blurb: "Each level adds an outdoor table." },
+    staffroom: { name: "Staff Room", blurb: "Rested staff work faster. +15% staff speed per level." },
+    office: { name: "Manager Office", blurb: "+3h offline earnings cap and +15% offline rate per level." },
+    billboard: { name: "Billboard", blurb: "City-wide advertising. +20% customers per level." },
+  },
+  lot: { 1: "Starter Plot", 2: "East Lot", 3: "Front Yard", 4: "Annex Lot" },
+  staff: {
+    chef: { name: "Chef", desc: "Cooks orders. One chef per stove." },
+    waiter: { name: "Waiter", desc: "Carries food from the kitchen to tables." },
+  },
+  goal: {
+    build_kitchen: "Build your first kitchen",
+    build_dining: "Set up the dining hall",
+    hire_chef: "Hire a chef",
+    hire_waiter: "Hire a waiter and open the doors",
+    serve_25: "Serve 25 guests",
+    menu_3: "Add a third dish to the menu",
+    tables_4: "Grow the dining hall to 4 tables",
+    tools_3: "Upgrade kitchen tools to level 3",
+    lot_2: "Buy the East Lot",
+    vip_1: "Open the VIP Hall",
+    serve_500: "Serve 500 guests",
+    lot_3: "Buy the Front Yard",
+    branch_2: "Open a second branch from the Map",
+    parking_1: "Build a parking lot",
+    lot_4: "Buy the Annex Lot",
+    office_1: "Build a manager office",
+    city_bandung: "Open a branch in Bandung",
+    branches_6: "Run 6 branches",
+    city_yogyakarta: "Open a branch in Yogyakarta",
+    city_surabaya: "Open a branch in Surabaya",
+    city_bali: "Open a branch in Bali",
+    branch_all: "Open a branch in every location",
+  },
+  reason: {
+    noBranch: "Branch not open",
+    needLot: "Buy the {lot} first",
+    maxLevel: "Already at max level",
+    noMoney: "Not enough money",
+    allLand: "All land already owned",
+    needStove: "Add a stove first (upgrade the kitchen)",
+    staffFull: "Staff is full",
+    mastered: "Recipe mastered",
+    alreadyOpen: "Branch already open",
+    cityLocked: "Open 2 branches in {city} first",
+    unknownGoal: "Unknown goal",
+    claimed: "Already claimed",
+    notDone: "Not finished yet",
+    dailyTaken: "Today's gift is already claimed",
+  },
+  missing: {
+    kitchen: "Build a kitchen",
+    dining: "Build a dining hall",
+    chef: "Hire a chef",
+    waiter: "Hire a waiter",
+  },
+  city: {
+    jakarta: "The capital that never sleeps",
+    bandung: "The cool city of flowers",
+    yogyakarta: "City of culture and students",
+    surabaya: "City of heroes on the strait",
+    bali: "Island of the gods",
+  },
+  loc: {
+    kemang: "Leafy streets with cafés and a little canal",
+    monas: "Merdeka Square park and the national monument",
+    kotatua: "Colonial square, ontel bikes and old halls",
+    ancol: "Beach, a Ferris wheel and the sea breeze",
+    dago: "Hillside cafés among the pine forest",
+    braga: "Art deco street and painting galleries",
+    lembang: "Tea gardens at the foot of a volcano",
+    malioboro: "Legendary street of becak and horse carts",
+    kraton: "The Sultan's palace and its joglo pavilions",
+    prambanan: "A grand temple amid the rice fields",
+    tunjungan: "Downtown towers and the Heroes Monument",
+    perak: "A busy port of ships and containers",
+    kenjeran: "East beach and the long bridge to Madura",
+    seminyak: "Sunset beach and seaside clubs",
+    ubud: "Terraced rice fields and temples in the jungle",
+    uluwatu: "Tall cliffs and a temple above the sea",
+  },
+  rush: {
+    malam_minggu: { title: "Saturday night", blurb: "Young crowds hang out at the cafés until late!" },
+    makan_siang: { title: "Office lunch rush", blurb: "Office workers flood in for a quick lunch." },
+    rombongan_turis: { title: "Tour group", blurb: "A tour bus pulls up and a whole group hops off at once!" },
+    libur_akhir_pekan: { title: "Weekend holiday", blurb: "Families pack the beach and everyone is hungry." },
+  },
+};
+
+const DICTS: Readonly<Record<Lang, Strings>> = { id, en };
+const LANG_KEY = "warung-mimpi:lang";
+
+function readLang(): Lang {
+  try {
+    const v = typeof localStorage !== "undefined" ? localStorage.getItem(LANG_KEY) : null;
+    return v === "en" ? "en" : "id";
+  } catch {
+    return "id";
+  }
+}
+
+let current: Lang = readLang();
+const listeners = new Set<(l: Lang) => void>();
+
+export function lang(): Lang {
+  return current;
+}
+
+/** Strings for the active language. */
+export function S(): Strings {
+  return DICTS[current];
+}
+
+export function stringsFor(l: Lang): Strings {
+  return DICTS[l];
+}
+
+export function setLang(l: Lang): void {
+  if (l === current) return;
+  current = l;
+  try {
+    localStorage.setItem(LANG_KEY, l);
+  } catch (err) {
+    console.warn("[i18n] could not persist language", err);
+  }
+  if (typeof document !== "undefined") document.documentElement.lang = l;
+  listeners.forEach((fn) => fn(l));
+}
+
+export function onLangChange(fn: (l: Lang) => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+/** Replace {name} placeholders. */
+export function fmt(template: string, vars: Readonly<Record<string, string | number>> = {}): string {
+  return template.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
+}

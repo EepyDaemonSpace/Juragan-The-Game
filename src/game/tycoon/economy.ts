@@ -1,0 +1,254 @@
+/**
+ * Tycoon economy math. Pure functions over plain state.
+ *
+ * The visual simulation in the active branch and the analytic estimate used
+ * for background branches / offline earnings share these same parameters, so
+ * the "income per minute" the player sees roughly matches what the sim pays.
+ */
+
+import { starMult } from "./progression";
+import {
+  BRANCH_BY_ID,
+  DISHES,
+  DISH_BY_ID,
+  FACILITY_BY_ID,
+  LOTS,
+  dishWeight,
+  localPriceMult,
+  STAFF,
+  type BranchId,
+  type DishDef,
+  type DishId,
+  type FacilityId,
+  type LotNumber,
+  type StaffRole,
+} from "./data";
+
+export interface BranchState {
+  /** Number of lots owned, 1..4. Lots are bought in order. */
+  readonly lots: number;
+  readonly facilities: Readonly<Partial<Record<FacilityId, number>>>;
+  readonly chefs: number;
+  readonly waiters: number;
+}
+
+export type MenuState = Readonly<Partial<Record<DishId, number>>>;
+
+/** Seconds a guest spends eating once food arrives. */
+export const EAT_SEC = 7;
+/** Seconds of walking in/out and ordering per guest (sim average). */
+export const SEAT_OVERHEAD_SEC = 9;
+/** Seconds a waiter needs per delivery at speed 1. */
+export const DELIVER_SEC = 6;
+/** Base guests per minute walking in when the restaurant is open. */
+export const BASE_ARRIVALS_PER_MIN = 6;
+export const VIP_PRICE_MULT = 1.5;
+export const OFFLINE_BASE_RATE = 0.4;
+export const OFFLINE_BASE_CAP_HOURS = 2;
+
+export function emptyBranch(): BranchState {
+  return { lots: 1, facilities: {}, chefs: 0, waiters: 0 };
+}
+
+export function level(b: BranchState, id: FacilityId): number {
+  return b.facilities[id] ?? 0;
+}
+
+export function facilityCost(id: FacilityId, currentLevel: number, branch: BranchId): number {
+  const def = FACILITY_BY_ID[id];
+  return Math.round(def.baseCost * Math.pow(def.growth, currentLevel) * BRANCH_BY_ID[branch].mult);
+}
+
+export function lotCost(lot: LotNumber, branch: BranchId): number {
+  const def = LOTS[lot - 1];
+  if (!def) return Number.POSITIVE_INFINITY;
+  return Math.round(def.baseCost * BRANCH_BY_ID[branch].mult);
+}
+
+export function hireCost(role: StaffRole, currentCount: number, branch: BranchId): number {
+  const def = STAFF[role];
+  return Math.round(def.baseCost * Math.pow(def.growth, currentCount) * BRANCH_BY_ID[branch].mult);
+}
+
+/** Max staff of a role the branch can employ right now. */
+export function staffCap(role: StaffRole, b: BranchState): number {
+  if (role === "chef") return Math.min(STAFF.chef.max, level(b, "kitchen"));
+  return STAFF.waiter.max;
+}
+
+export function dishPrice(dish: DishDef, lvl: number): number {
+  if (lvl <= 0) return 0;
+  // +15% per level, and ×STAR_MULT for each star (levels 5, 10, 15, 20, 25)
+  return Math.round(dish.basePrice * (1 + 0.15 * (lvl - 1)) * starMult(lvl));
+}
+
+/** Cost to go from `lvl` → `lvl + 1` (lvl 0 = unlock). */
+export function dishUpgradeCost(dish: DishDef, lvl: number): number {
+  if (lvl <= 0) return dish.unlockCost;
+  return Math.round(dish.upgradeBase * Math.pow(1.55, lvl - 1));
+}
+
+export function unlockedDishes(menu: MenuState): DishId[] {
+  return DISHES.filter((d) => (menu[d.id] ?? 0) > 0).map((d) => d.id);
+}
+
+export interface SeatCounts {
+  readonly dining: number;
+  readonly vip: number;
+  readonly terrace: number;
+  readonly total: number;
+}
+
+export function seatCounts(b: BranchState): SeatCounts {
+  const dining = level(b, "dining") * 2;
+  const vip = b.lots >= 2 ? level(b, "vip") * 2 : 0;
+  const terrace = b.lots >= 3 ? level(b, "terrace") * 2 : 0;
+  return { dining, vip, terrace, total: dining + vip + terrace };
+}
+
+export type MissingCode = "kitchen" | "dining" | "chef" | "waiter";
+
+export function missingToOpen(b: BranchState): MissingCode[] {
+  const missing: MissingCode[] = [];
+  if (level(b, "kitchen") < 1) missing.push("kitchen");
+  if (level(b, "dining") < 1) missing.push("dining");
+  if (b.chefs < 1) missing.push("chef");
+  if (b.waiters < 1) missing.push("waiter");
+  return missing;
+}
+
+export function isOpen(b: BranchState): boolean {
+  return missingToOpen(b).length === 0;
+}
+
+export interface BranchParams {
+  readonly open: boolean;
+  readonly arrivalsPerMin: number;
+  /** Multiplier on cooking speed (higher = faster). */
+  readonly cookSpeed: number;
+  /** Multiplier on staff walking / delivery speed. */
+  readonly staffSpeed: number;
+  /** Multiplier on dish prices (interior, storage, city, tips). */
+  readonly priceMult: number;
+  readonly activeChefs: number;
+  readonly waiters: number;
+  readonly seats: SeatCounts;
+  readonly avgPrice: number;
+  readonly avgCookSec: number;
+}
+
+/** `bonus` multiplies every price: the player's reputation bonus (progression.ts). */
+export function branchParams(b: BranchState, menu: MenuState, branch: BranchId, bonus = 1): BranchParams {
+  const dishes = unlockedDishes(menu).map((id) => DISH_BY_ID[id]);
+  // Guests favour the local specialty and it sells for more, so weight the average the same way the sim does.
+  const weightSum = dishes.reduce((s, d) => s + dishWeight(branch, d.id), 0);
+  const avgPrice =
+    weightSum === 0
+      ? 0
+      : dishes.reduce((s, d) => s + dishPrice(d, menu[d.id] ?? 0) * localPriceMult(branch, d.id) * dishWeight(branch, d.id), 0) /
+        weightSum;
+  const avgCookSec =
+    dishes.length === 0 ? 0 : dishes.reduce((s, d) => s + d.cookSec, 0) / dishes.length;
+
+  const has2 = b.lots >= 2;
+  const has3 = b.lots >= 3;
+  const has4 = b.lots >= 4;
+
+  const arrivalsPerMin =
+    BASE_ARRIVALS_PER_MIN *
+    (1 + 0.25 * (has3 ? level(b, "parking") : 0)) *
+    (1 + 0.2 * (has4 ? level(b, "billboard") : 0)) *
+    (1 + 0.05 * level(b, "interior"));
+
+  const staffSpeed = 1 + 0.15 * (has4 ? level(b, "staffroom") : 0);
+  const cookSpeed = (1 + 0.15 * level(b, "tools")) * staffSpeed;
+  const priceMult =
+    (1 + 0.1 * level(b, "interior")) *
+    (1 + 0.08 * (has2 ? level(b, "storage") : 0)) *
+    (1 + 0.1 * (has2 ? level(b, "restroom") : 0)) *
+    BRANCH_BY_ID[branch].mult *
+    bonus;
+
+  return {
+    open: isOpen(b) && dishes.length > 0,
+    arrivalsPerMin,
+    cookSpeed,
+    staffSpeed,
+    priceMult,
+    activeChefs: Math.min(b.chefs, level(b, "kitchen")),
+    waiters: b.waiters,
+    seats: seatCounts(b),
+    avgPrice,
+    avgCookSec,
+  };
+}
+
+/** Bill paid by one guest for one dish. */
+export function guestBill(dishBasePrice: number, params: BranchParams, vip: boolean): number {
+  return Math.round(dishBasePrice * params.priceMult * (vip ? VIP_PRICE_MULT : 1));
+}
+
+export interface Throughput {
+  readonly arrivals: number;
+  readonly seating: number;
+  readonly kitchen: number;
+  readonly service: number;
+  readonly served: number;
+  readonly bottleneck: "arrivals" | "seating" | "kitchen" | "service" | "closed";
+}
+
+/** Guests per minute each stage can handle; served = the slowest stage. */
+export function throughput(p: BranchParams): Throughput {
+  if (!p.open) {
+    return { arrivals: 0, seating: 0, kitchen: 0, service: 0, served: 0, bottleneck: "closed" };
+  }
+  const cookSec = p.avgCookSec / p.cookSpeed;
+  const deliverSec = DELIVER_SEC / p.staffSpeed;
+  const seatSec = SEAT_OVERHEAD_SEC + cookSec + deliverSec + EAT_SEC;
+  const stages = {
+    arrivals: p.arrivalsPerMin,
+    seating: (p.seats.total * 60) / seatSec,
+    kitchen: (p.activeChefs * 60) / cookSec,
+    service: (p.waiters * 60) / deliverSec,
+  };
+  let bottleneck: Throughput["bottleneck"] = "arrivals";
+  let served = stages.arrivals;
+  for (const key of ["seating", "kitchen", "service"] as const) {
+    if (stages[key] < served) {
+      served = stages[key];
+      bottleneck = key;
+    }
+  }
+  return { ...stages, served, bottleneck };
+}
+
+/** Estimated rupiah per minute for a branch. */
+export function ratePerMin(b: BranchState, menu: MenuState, branch: BranchId, bonus = 1): number {
+  const p = branchParams(b, menu, branch, bonus);
+  const t = throughput(p);
+  if (t.served <= 0) return 0;
+  const vipShare = p.seats.total > 0 ? p.seats.vip / p.seats.total : 0;
+  const avgBill = p.avgPrice * p.priceMult * (1 + vipShare * (VIP_PRICE_MULT - 1));
+  return t.served * avgBill;
+}
+
+export function offlineCapHours(b: BranchState): number {
+  return OFFLINE_BASE_CAP_HOURS + 3 * (b.lots >= 4 ? level(b, "office") : 0);
+}
+
+export function offlineRateFactor(b: BranchState): number {
+  return OFFLINE_BASE_RATE + 0.15 * (b.lots >= 4 ? level(b, "office") : 0);
+}
+
+/** Rupiah earned by one branch while the player was away for `hours`. */
+export function offlineEarnings(
+  b: BranchState,
+  menu: MenuState,
+  branch: BranchId,
+  hours: number,
+  bonus = 1,
+): number {
+  if (hours <= 0) return 0;
+  const effective = Math.min(hours, offlineCapHours(b));
+  return Math.floor(ratePerMin(b, menu, branch, bonus) * 60 * effective * offlineRateFactor(b));
+}
