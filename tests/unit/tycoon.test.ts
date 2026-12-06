@@ -31,8 +31,10 @@ import {
   initialState,
   openBranch,
   upgradeDish,
+  reputationUp,
   type GameState,
 } from "@game/tycoon/state";
+import { repThreshold } from "@game/tycoon/progression";
 
 function rich(s: GameState): GameState {
   return { ...s, money: 1e15 };
@@ -533,5 +535,15 @@ describe("local branch character", () => {
     const after = [...sim.agents.values()].filter((a) => a.kind === "guest").length;
     expect(after - before).toBeGreaterThanOrEqual(4);
     expect(after - before).toBeLessThanOrEqual(7);
+  });
+});
+
+describe("speed board clock (JUR-022)", () => {
+  it("records the play time when level 10 is first reached, once", () => {
+    let s: GameState = { ...initialState(0), repClaimed: 9, lifetimeEarned: repThreshold(11), stats: { ...initialState(0).stats, playTimeSeconds: 3_600 } };
+    for (let up = reputationUp(s); up; up = reputationUp(s)) s = up.state;
+    expect(s.level10PlaySec).toBe(3_600);
+    const later = reputationUp({ ...s, lifetimeEarned: repThreshold(12), stats: { ...s.stats, playTimeSeconds: 9_999 } });
+    expect(later?.state.level10PlaySec).toBe(3_600);
   });
 });

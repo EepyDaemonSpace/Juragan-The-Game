@@ -89,5 +89,6 @@ export function boardTabs(active: BoardType): string {
 
 /** One line under the tabs saying what the open board ranks. */
 export function boardAbout(board: BoardType): string {
-  return escapeHtml(S().board.about[board]);
+  // every board is casual until scores are server-verified (§12.7)
+  return `${escapeHtml(S().board.about[board])} ${escapeHtml(S().board.casual)}`;
 }

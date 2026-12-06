@@ -282,10 +282,7 @@ export async function persistTycoon(forceCloud = false): Promise<boolean> {
   const saved = await writeTycoon(g);
   if (saved !== useTycoon.getState().localSaveOk) useTycoon.setState({ localSaveOk: saved });
 
-  // Sync leaderboards (uses sessionStartedAt from state)
-  if (g.sessionStartedAt) {
-    void syncLeaderboards(g, g.sessionStartedAt);
-  }
+  void syncLeaderboards(g);
 
   return pushTycoonCloud(g, forceCloud);
 }

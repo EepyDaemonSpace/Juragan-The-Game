@@ -278,6 +278,7 @@ interface Strings {
   readonly board: {
     readonly tabs: Readonly<Record<BoardType, string>>;
     readonly about: Readonly<Record<BoardType, string>>;
+    readonly casual: string;
     readonly loading: string;
     readonly empty: string;
     readonly offline: string;
@@ -741,6 +742,7 @@ const id: Strings = {
   },
   board: {
     tabs: { lifetime: "Terkaya", speed: "Tercepat Lv 10", weekly: "Minggu ini" },
+    casual: "Papan santai: skor dari perangkat pemain, belum diverifikasi server.",
     about: {
       lifetime: "Total pendapatan sepanjang masa.",
       speed: "Waktu tersingkat sampai mencapai Lv 10.",
@@ -1244,6 +1246,7 @@ const en: Strings = {
   },
   board: {
     tabs: { lifetime: "Richest", speed: "Fastest to Lv 10", weekly: "This week" },
+    casual: "Casual board: scores come from players' devices and aren't server-verified.",
     about: {
       lifetime: "All-time earnings.",
       speed: "Quickest time to reach Lv 10.",

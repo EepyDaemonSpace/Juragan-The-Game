@@ -50,6 +50,7 @@ function fullState(): GameState {
     worldMinutes: 8_140,
     dayStats: { day: 6, served: 40, earned: 120_000, walkouts: 2 },
     kitchenFatigue: { kemang: 72.5 },
+    level10PlaySec: 1_800,
   };
 }
 

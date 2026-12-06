@@ -102,6 +102,8 @@ export interface GameState {
   readonly dayStats: DayStats;
   /** Kitchen fatigue 0–100 per branch; burnout when full (disasters.ts, §10.3.1). */
   readonly kitchenFatigue: Readonly<Partial<Record<BranchId, number>>>;
+  /** Play time (s) when reputation level 10 was first reached, for the speed board; null until then (JUR-022). */
+  readonly level10PlaySec: number | null;
 }
 
 export type ReasonCode =
@@ -146,6 +148,8 @@ export interface Failure {
 export type ActionResult = { readonly ok: true; readonly state: GameState } | Failure;
 
 export const START_BRANCH: BranchId = "kemang";
+/** The level the speed board times (§12.7). */
+export const SPEED_BOARD_LEVEL = 10;
 
 export function initialState(now: number = Date.now()): GameState {
   return {
@@ -180,6 +184,7 @@ export function initialState(now: number = Date.now()): GameState {
     worldMinutes: CLOCK.startMinutes,
     dayStats: emptyDayStats(1),
     kitchenFatigue: {},
+    level10PlaySec: null,
   };
 }
 
@@ -390,7 +395,9 @@ export function reputationUp(s: GameState): { state: GameState; level: number; g
   if (reached <= s.repClaimed) return null;
   const level = s.repClaimed + 1;
   const gift = levelUpGift(level);
-  return { state: { ...s, repClaimed: level, money: s.money + gift }, level, gift };
+  // the speed board's clock: play time, not wall-clock time since the save was made (JUR-022)
+  const level10PlaySec = level === SPEED_BOARD_LEVEL && s.level10PlaySec === null ? s.stats.playTimeSeconds : s.level10PlaySec;
+  return { state: { ...s, repClaimed: level, money: s.money + gift, level10PlaySec }, level, gift };
 }
 
 /** Claim today's gift from the daily calendar. */

@@ -43,9 +43,10 @@ const SAVE_KEY = "warung-mimpi:tycoon:v1";
  * v4: branch `satisfaction` replaced by `reviews` (the last guest reviews; rating.ts).
  * v5: added the game clock `worldMinutes` and today's `dayStats` (calendar.ts).
  * v6: added `kitchenFatigue` per branch; events may carry `cookSpeed` and `treated` (§10.3.1).
+ * v7: added `level10PlaySec`, the speed board's play-time clock (JUR-022).
  * Older saves parse through the same validators: missing fields take their defaults.
  */
-export const TYCOON_SAVE_VERSION = 6;
+export const TYCOON_SAVE_VERSION = 7;
 
 interface SaveFile {
   readonly version: number;
@@ -217,6 +218,8 @@ export function parseState(raw: unknown, now: number = Date.now()): GameState {
     missions: parseMissionDay(raw.missions),
     ...parseClock(raw.worldMinutes, raw.dayStats),
     kitchenFatigue: parseFatigue(raw.kitchenFatigue, branches),
+    // unknown for saves from before v7: those never post a speed time (they can't prove one)
+    level10PlaySec: typeof raw.level10PlaySec === "number" && Number.isFinite(raw.level10PlaySec) && raw.level10PlaySec >= 0 ? raw.level10PlaySec : null,
   };
 }
 
