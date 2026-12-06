@@ -290,26 +290,72 @@ export async function persistTycoon(forceCloud = false): Promise<boolean> {
   return pushTycoonCloud(g, forceCloud);
 }
 
-export async function hydrateTycoon(): Promise<void> {
+/** How long startup waits for the cloud before the game simply plays on (A2-001). */
+export const CLOUD_TIMEOUT_MS = 8_000;
+/** Retries for an unreachable cloud, spaced this far apart. */
+export const CLOUD_RETRY_MS = 30_000;
+const CLOUD_RETRIES = 2;
+
+/** Resolves to `null` if `p` takes longer than `ms` or fails; never rejects. */
+async function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  try {
+    return await Promise.race([p.catch(() => null), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** `lastOnlineAt` of the save this device started from; a cloud save must be newer to replace it. */
+let bootSavedAt = 0;
+
+/**
+ * Loads this device's save and reload resume, never touching the network, so the game
+ * can start at once (A2-001). Cloud sync follows in the background (`syncCloud`).
+ */
+export async function hydrateLocal(): Promise<void> {
   const stored = await loadTycoon();
   // a reload a moment ago kept a newer state than the last autosave (state/resume.ts)
   const resume = readResume();
   const kept = resume ? parseState(resume.game) : null;
   const local = kept && (!stored || kept.lastOnlineAt > stored.lastOnlineAt) ? kept : stored;
-  // a signed-in player may have played more recently on another device
-  const online = await pullTycoonCloud();
-  const saved = online && (!local || online.playedAt > local.lastOnlineAt) ? parseState(online.state) : local;
-  if (!saved) {
-    await persistTycoon(true);
+  if (!local) {
+    void persistTycoon();
     return;
   }
-  const report = computeOffline(saved, Date.now());
+  bootSavedAt = local.lastOnlineAt;
+  const report = computeOffline(local, Date.now());
   useTycoon.setState({
-    game: { ...saved, lastOnlineAt: Date.now() },
+    game: { ...local, lastOnlineAt: Date.now() },
     offline: report.amount > 0 ? report : null,
   });
+}
+
+/**
+ * Signs in and syncs the online save in the background with a timeout and retries. A newer
+ * online save (another device) replaces this session's state with a notice; otherwise this
+ * device's save goes online. Never blocks play, never throws.
+ */
+export async function syncCloud(signIn: () => Promise<void>, attempt = 0): Promise<void> {
+  const signedIn = await withTimeout(signIn().then(() => true), CLOUD_TIMEOUT_MS);
+  const online = signedIn ? await withTimeout(pullTycoonCloud(), CLOUD_TIMEOUT_MS) : null;
+  if (!signedIn) {
+    console.warn("[cloud] unreachable; playing on this device");
+    if (attempt < CLOUD_RETRIES) setTimeout(() => void syncCloud(signIn, attempt + 1), CLOUD_RETRY_MS);
+    return;
+  }
+  if (online && online.playedAt > bootSavedAt) {
+    const saved = parseState(online.state);
+    const report = computeOffline(saved, Date.now());
+    bootSavedAt = online.playedAt;
+    useTycoon.setState({ game: { ...saved, lastOnlineAt: Date.now() }, offline: report.amount > 0 ? report : null });
+    emit("cloud-loaded", {});
+  }
   // e.g. the first visit after a guest linked Google: their device save goes online now
-  await persistTycoon(true);
+  await withTimeout(persistTycoon(true), CLOUD_TIMEOUT_MS);
 }
 
 let autosaveStarted = false;

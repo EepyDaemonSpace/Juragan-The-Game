@@ -374,6 +374,11 @@ export class Hud {
       playSfx("deny");
       this.refresh();
     });
+    on("cloud-loaded", () => {
+      this.toast(S().ui.cloudLoaded, "info");
+      this.showPendingOffline();
+      this.refresh();
+    });
     on("fatigue", ({ branchId, level }) => {
       this.toast(fmt(S().ui.fatigueWarn, { branch: BRANCH_BY_ID[branchId].name, pct: level }), "info");
       this.refresh();

@@ -1,14 +1,14 @@
 import Phaser from "phaser";
 import { RestaurantScene } from "@scenes/RestaurantScene";
 import { initializeAuth } from "@sb/auth";
-import { hydrateTycoon, startAutosave, useTycoon } from "@state/tycoon-store";
+import { hydrateLocal, startAutosave, syncCloud, useTycoon } from "@state/tycoon-store";
 import { Hud } from "./ui/hud";
 import { TestProvider, UnavailableProvider, setPaymentProvider } from "@game/tycoon/payments";
 import "./styles/tycoon.css";
 
 async function start(): Promise<void> {
-  await initializeAuth();
-  await hydrateTycoon();
+  // this device's save first, so a slow or unreachable cloud never holds the game on the splash (A2-001)
+  await hydrateLocal();
   startAutosave();
 
   const config: Phaser.Types.Core.GameConfig = {
@@ -39,6 +39,7 @@ async function start(): Promise<void> {
   };
 
   const game = new Phaser.Game(config);
+  void syncCloud(initializeAuth);
 
   game.events.once(Phaser.Core.Events.READY, () => {
     const overlay = document.getElementById("ui-overlay");

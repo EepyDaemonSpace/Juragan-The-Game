@@ -43,6 +43,8 @@ export interface BusEvents {
   challenge: { challenge: RushChallenge | null; result?: ChallengeResult };
   /** The player picked a tier on the rush challenge card. */
   "challenge-pick": { tier: ChallengeTier };
+  /** A newer online save (another device) replaced this session's state. */
+  "cloud-loaded": Record<string, never>;
   /** A branch's kitchen fatigue crossed a warning level (§10.3.1). */
   fatigue: { branchId: BranchId; level: number };
   /** An event began in a branch (disasters.ts). */

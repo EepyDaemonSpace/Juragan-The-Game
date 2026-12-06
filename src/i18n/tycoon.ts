@@ -218,6 +218,7 @@ interface Strings {
     readonly pathStep: string;
     readonly pathDone: string;
     readonly walkoutPop: string;
+    readonly cloudLoaded: string;
     readonly ratingChip: string;
     readonly ratingAbout: string;
     readonly turnedAwayPop: string;
@@ -561,6 +562,7 @@ const id: Strings = {
     pathStep: "Langkah {n} / {total}",
     pathDone: "Semua langkah Jalan Juragan selesai!",
     walkoutPop: "😠 Kelamaan!",
+    cloudLoaded: "Simpanan online yang lebih baru sudah dimuat.",
     ratingChip: "★ {r}",
     turnedAwayPop: "🚪 Penuh!",
     challengeGoal: "Layani {n} tamu sebelum ramai selesai, maksimal {w} tamu pergi",
@@ -1062,6 +1064,7 @@ const en: Strings = {
     pathStep: "Step {n} / {total}",
     pathDone: "Every step of Juragan's Path is done!",
     walkoutPop: "😠 Too slow!",
+    cloudLoaded: "A newer online save was loaded.",
     ratingChip: "★ {r}",
     turnedAwayPop: "🚪 Full!",
     challengeGoal: "Serve {n} guests before the rush ends, with at most {w} walk-outs",
