@@ -8,6 +8,7 @@ import { BRANCHES, type BranchId, type DishId, type FacilityId, type StaffRole }
 import { ratePerMin } from "@game/tycoon/economy";
 import { loadTycoon, parseState, writeTycoon } from "@game/tycoon/save";
 import { pullTycoonCloud, pushTycoonCloud } from "@sb/tycoonCloud";
+import { syncLeaderboards } from "@sb/leaderboards";
 import { dishStars } from "@game/tycoon/progression";
 import { grantItem, type ShopItemId } from "@game/tycoon/shop";
 import { pushProfile } from "@sb/profile";
@@ -22,18 +23,25 @@ import {
   reputationUp,
   setProfile,
   earn,
+  earnTip,
   hire,
   initialState,
   openBranch,
   homeBranch,
   switchBranch,
   upgradeDish,
+  recordSessionCompletion,
   type ActionResult,
   type Failure,
   type GameState,
 } from "@game/tycoon/state";
+import { updatePlayTime } from "@game/tycoon/statistics";
 import { applySignature, applyStyle, buyStyle, deleteSignature, moveDecor, moveStove, moveTable, placeDecor, removeDecor, resetLayout, saveSignature } from "@game/tycoon/design";
 import type { DecorId, DesignRoom, GridPt, StyleKind, TableRoom } from "@game/tycoon/designCatalog";
+import { updateBranchSatisfaction } from "@game/tycoon/satisfaction";
+import { checkAllDisasters } from "@game/tycoon/disasters";
+import { applyDynamicScaling, DEFAULT_DYNAMIC_SCALING_CONFIG } from "@game/tycoon/dynamicScaling";
+import { getSessionGoals, isSessionGoalComplete } from "@game/tycoon/sessionGoals";
 
 export interface OfflineReport {
   readonly amount: number;
@@ -59,8 +67,13 @@ interface StoreShape {
   lastOwned: BranchId | null;
   claimGoal: (id: string) => boolean;
   earn: (amount: number, guests: number) => void;
+  earnTip: (amount: number) => void;
   /** Background branches earn their estimated rate while you watch another. */
   tickBackground: (dtSec: number) => void;
+  /** Update play time statistics. */
+  tickPlayTime: (dtSec: number) => void;
+  /** Update difficulty systems: satisfaction, disasters, dynamic scaling. */
+  tickDifficulty: (dtSec: number) => void;
   claimOffline: () => void;
   claimDaily: () => boolean;
   /** Apply a purchase the payment provider confirmed; returns the in-game money it gave. */
@@ -132,6 +145,10 @@ export const useTycoon = create<StoreShape>((set, get) => {
       set({ game: settle(earn(get().game, amount, guests)) });
     },
 
+    earnTip(amount) {
+      set({ game: settle(earnTip(get().game, amount)) });
+    },
+
     tickBackground(dtSec) {
       const g = get().game;
       let amount = 0;
@@ -141,6 +158,97 @@ export const useTycoon = create<StoreShape>((set, get) => {
         amount += (ratePerMin(b, g.menu, def.id, incomeBonus(g)) / 60) * dtSec;
       }
       if (amount > 0) set({ game: settle(earn(g, amount, 0)) });
+    },
+
+    tickPlayTime(dtSec) {
+      set({ game: updatePlayTime(get().game, dtSec) });
+    },
+
+    tickDifficulty(_dtSec) {
+      const g = get().game;
+      const branch = g.branches[g.activeBranch];
+      if (!branch) return;
+
+      // **1. Update satisfaction every ~5 seconds**
+      // Estimate average wait time based on bottleneck (simplified for now)
+      const avgWaitTime = 30; // TODO: Calculate from actual sim metrics
+      const newSatisfaction = updateBranchSatisfaction(branch, g.menu, avgWaitTime);
+
+      // Update branch satisfaction if changed significantly (>1%)
+      if (Math.abs((branch.satisfaction ?? 100) - newSatisfaction) > 1) {
+        set({
+          game: {
+            ...g,
+            branches: {
+              ...g.branches,
+              [g.activeBranch]: {
+                ...branch,
+                satisfaction: newSatisfaction,
+                satisfactionLastUpdated: Date.now(),
+              },
+            },
+          },
+        });
+      }
+
+      // **2. Check for disasters (once per game day ~60 seconds real time)**
+      // Simple check: run every ~60 seconds
+      const lastCheck = (g as any).lastDisasterCheck ?? 0;
+      const timeSinceCheck = Date.now() - lastCheck;
+      if (timeSinceCheck > 60_000) {
+        const disasters = checkAllDisasters(branch, g.activeBranch);
+        if (disasters.length > 0) {
+          // Add disasters to state
+          const currentDisasters = g.activeDisasters ?? [];
+          set({
+            game: {
+              ...g,
+              activeDisasters: [...currentDisasters, ...disasters],
+              globalProgression: {
+                ...g.globalProgression,
+                disastersTriggered: (g.globalProgression?.disastersTriggered ?? 0) + disasters.length,
+              },
+              lastDisasterCheck: Date.now(),
+            } as any,
+          });
+
+          // Emit event for each disaster
+          for (const disaster of disasters) {
+            emit("disaster", { type: disaster.type });
+          }
+        } else {
+          // Update check timestamp even if no disasters
+          set({
+            game: {
+              ...g,
+              lastDisasterCheck: Date.now(),
+            } as any,
+          });
+        }
+      }
+
+      // **3. Check for session goal completions (every ~10 seconds)**
+      const goals = getSessionGoals(g, branch);
+      for (const goal of goals) {
+        if (isSessionGoalComplete(goal, g, branch)) {
+          // Grant reward automatically
+          const newGame = earn(g, goal.reward, 0);
+          set({ game: settle(newGame) });
+          emit("goal-complete", { goal: goal.id, reward: goal.reward });
+          // Only process one goal per tick to avoid flooding
+          break;
+        }
+      }
+
+      // **4. Apply dynamic scaling (run once at session start, then after major milestones)**
+      // Check if we need to recalculate skill level
+      const shouldRecalculate = !g.globalProgression?.skillLevel ||
+                                 (g.globalProgression.sessionsCompleted ?? 0) % 3 === 0;
+
+      if (shouldRecalculate) {
+        const scaledState = applyDynamicScaling(g, DEFAULT_DYNAMIC_SCALING_CONFIG);
+        set({ game: scaledState });
+      }
     },
 
     claimOffline() {
@@ -180,6 +288,12 @@ export const useTycoon = create<StoreShape>((set, get) => {
 export async function persistTycoon(forceCloud = false): Promise<boolean> {
   const g = { ...useTycoon.getState().game, lastOnlineAt: Date.now() };
   await writeTycoon(g);
+
+  // Sync leaderboards (uses sessionStartedAt from state)
+  if (g.sessionStartedAt) {
+    void syncLeaderboards(g, g.sessionStartedAt);
+  }
+
   return pushTycoonCloud(g, forceCloud);
 }
 
@@ -210,5 +324,10 @@ export function startAutosave(): void {
   window.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") void persistTycoon();
   });
-  window.addEventListener("pagehide", () => void persistTycoon());
+  window.addEventListener("pagehide", () => {
+    // Record session completion when player closes the game
+    const current = useTycoon.getState().game;
+    useTycoon.setState({ game: recordSessionCompletion(current) });
+    void persistTycoon();
+  });
 }

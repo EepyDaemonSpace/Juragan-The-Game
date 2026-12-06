@@ -32,15 +32,50 @@ import {
   offlineEarnings,
   ratePerMin,
   staffCap,
-  type BranchState,
   type MenuState,
 } from "./economy";
+import type { BranchState } from "./economy";
 import { GOALS } from "./goals";
 import { offlineMult } from "./shop";
 import { checkName, isGender, type Profile } from "./profile";
 import { dailyGift, dailyStatus, dayKey, levelUpGift, repBonus, repLevel, type DailyState } from "./progression";
+import { recordTip } from "./statistics";
 import type { SpotIssue } from "./layout";
 import type { Signature } from "./designCatalog";
+
+export interface GameStatistics {
+  /** Total tips collected (money from tip bubbles). */
+  readonly tipsCollected: number;
+  /** Total play time in seconds. */
+  readonly playTimeSeconds: number;
+  /** Best-selling dish ID and count. */
+  readonly bestSeller: { readonly dish: DishId; readonly count: number } | null;
+  /** Sales per dish ID (for tracking best seller). */
+  readonly dishSales: Readonly<Partial<Record<DishId, number>>>;
+  /** Orders per hour (0-23) for busiest hour tracking. */
+  readonly ordersByHour: readonly number[];
+  /** Fastest order completion time in seconds. */
+  readonly fastestOrderSec: number | null;
+  /** Number of dishes at 5 stars. */
+  readonly dishesMastered: number;
+  /** Average service time per order (seconds) for satisfaction tracking. */
+  readonly avgServiceTime?: number;
+  /** Historical satisfaction readings for analytics (last 10 samples). */
+  readonly satisfactionHistory?: readonly number[];
+}
+
+export interface GlobalProgression {
+  /** Detected player skill level for dynamic difficulty scaling. */
+  readonly skillLevel?: "low" | "medium" | "high";
+  /** Dynamic difficulty multiplier (0.85 for hard, 1.0 normal, 1.15 for easy). */
+  readonly scalingMultiplier?: number;
+  /** Rival encounter intensity multiplier. */
+  readonly rivalIntensity?: number;
+  /** Count of disaster events triggered (for skill detection). */
+  readonly disastersTriggered?: number;
+  /** Count of completed game sessions (for skill detection). */
+  readonly sessionsCompleted?: number;
+}
 
 export interface GameState {
   readonly money: number;
@@ -63,6 +98,16 @@ export interface GameState {
   readonly signatures: readonly Signature[];
   /** Warung name and gender, set on first play; null until then. */
   readonly profile: Profile | null;
+  /** Player statistics for dashboard. */
+  readonly stats: GameStatistics;
+  /** Session start timestamp for speed leaderboard calculation. */
+  readonly sessionStartedAt: number;
+  /** Global progression metrics for difficulty scaling and analytics. */
+  readonly globalProgression?: GlobalProgression;
+  /** Active disaster events affecting branches (disasters.ts). */
+  readonly activeDisasters?: readonly import("./disasters").DisasterEvent[];
+  /** Last disaster check timestamp (internal, for rate limiting). */
+  readonly lastDisasterCheck?: number;
 }
 
 export type ReasonCode =
@@ -120,6 +165,26 @@ export function initialState(now: number = Date.now()): GameState {
     styles: [],
     signatures: [],
     profile: null,
+    stats: {
+      tipsCollected: 0,
+      playTimeSeconds: 0,
+      bestSeller: null,
+      dishSales: {},
+      ordersByHour: Array(24).fill(0),
+      fastestOrderSec: null,
+      dishesMastered: 0,
+      avgServiceTime: 0,
+      satisfactionHistory: [],
+    },
+    sessionStartedAt: now,
+    globalProgression: {
+      skillLevel: "medium",
+      scalingMultiplier: 1.0,
+      rivalIntensity: 1.0,
+      disastersTriggered: 0,
+      sessionsCompleted: 0,
+    },
+    activeDisasters: [],
   };
 }
 
@@ -251,6 +316,11 @@ export function earn(s: GameState, amount: number, guests: number): GameState {
   };
 }
 
+/** Earn money from a tip bubble (also records to statistics). */
+export function earnTip(s: GameState, amount: number): GameState {
+  return recordTip(earn(s, amount, 0), amount);
+}
+
 export function claimGoal(s: GameState, goalId: string): ActionResult {
   const goal = GOALS.find((g) => g.id === goalId);
   if (!goal) return fail("unknownGoal");
@@ -322,4 +392,18 @@ export function setProfile(s: GameState, rawName: string, gender: unknown): Acti
   return { ok: true, state: { ...s, profile: { name: checked.name, gender } } };
 }
 
-export { branchesInCity };
+/**
+ * Record that a session has been completed (for skill tracking).
+ * Call this when the player closes the app or starts a new session.
+ */
+export function recordSessionCompletion(s: GameState): GameState {
+  return {
+    ...s,
+    globalProgression: {
+      ...s.globalProgression,
+      sessionsCompleted: (s.globalProgression?.sessionsCompleted ?? 0) + 1,
+    },
+  };
+}
+
+export { branchesInCity, type BranchState };

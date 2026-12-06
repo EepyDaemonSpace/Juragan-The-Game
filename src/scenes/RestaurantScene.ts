@@ -14,7 +14,9 @@ import { incomeBonus, type GameState } from "@game/tycoon/state";
 import { DECOR_BY_ID } from "@game/tycoon/designCatalog";
 import { useTycoon } from "@state/tycoon-store";
 import { emit } from "../ui/bus";
-import { personKey, walkFrame, type PersonFrame } from "../render/people";
+import { recordDishSale, recordOrderByHour } from "@game/tycoon/statistics";
+import { personFrame, personKey, walkFrame, type PersonFrame } from "../render/people";
+import { preloadCharacterSheets, sliceCharacterSheets } from "../render/peopleSheets";
 import { bakeAssets, placeAsset, pruneTextures, resOf } from "../render/registry";
 import { sizeOf } from "../render/scale";
 import { onLangChange } from "@i18n/tycoon";
@@ -108,7 +110,12 @@ export class RestaurantScene extends Phaser.Scene {
     super({ key: "RestaurantScene" });
   }
 
+  preload(): void {
+    preloadCharacterSheets(this);
+  }
+
   create(): void {
+    sliceCharacterSheets(this);
     bakeAssets(this);
     this.view = new RestaurantView(this);
     this.cameras.main.setBackgroundColor(0x7cc85a);
@@ -376,6 +383,13 @@ export class RestaurantScene extends Phaser.Scene {
 
   override update(_time: number, deltaMs: number): void {
     const dt = deltaMs / 1000;
+
+    // Update play time statistics
+    useTycoon.getState().tickPlayTime(dt);
+
+    // Update difficulty systems (satisfaction, disasters, dynamic scaling)
+    useTycoon.getState().tickDifficulty(dt);
+
     const events = this.sim.update(dt);
     let paid = 0;
     let guests = 0;
@@ -389,6 +403,12 @@ export class RestaurantScene extends Phaser.Scene {
       } else if (e.type === "ordered") {
         const guest = this.sim.agents.get(e.guestId);
         playSfx("order", guest ? this.sfxAt(guest.x, guest.y) : {});
+
+        // Track order statistics
+        const state = useTycoon.getState().game;
+        const hour = new Date().getHours();
+        const updated = recordOrderByHour(recordDishSale(state, e.dish), hour);
+        useTycoon.setState({ game: updated });
       } else if (e.type === "rush-start") {
         playSfx("rush");
         setRushMode(true);
@@ -466,9 +486,9 @@ export class RestaurantScene extends Phaser.Scene {
   }
 
   private frameFor(a: Agent, now: number): PersonFrame {
-    if (a.kind === "guest" && (a.guestState === "waiting" || a.guestState === "eating")) return 2;
+    if (a.kind === "guest" && (a.guestState === "waiting" || a.guestState === "eating")) return personFrame("sit", false);
     // standing still keeps the last walking direction; cooks face the room
-    if (!a.moving) return a.away && !a.cooking ? 3 : 0;
+    if (!a.moving) return personFrame("idle", a.away === true && !a.cooking);
     return walkFrame(Math.floor(now / 170 + a.id), a.away === true);
   }
 
@@ -495,7 +515,7 @@ export class RestaurantScene extends Phaser.Scene {
       if (v.img.texture.key !== key) v.img.setTexture(key);
 
       const s = toScreen(a.x, a.y);
-      const sitting = frame === 2;
+      const sitting = frame === personFrame("sit", false);
       const bob = a.moving ? Math.abs(Math.sin(now / 110 + a.id)) * -1.5 : 0;
       const cookBob = a.cooking ? Math.sin(now / 90) * 1.2 : 0;
       v.img.setPosition(s.x, s.y - (sitting ? 7 : 0) + bob + cookBob);
@@ -603,7 +623,7 @@ export class RestaurantScene extends Phaser.Scene {
   private collectTip(node: Phaser.GameObjects.Container, amount: number): void {
     node.disableInteractive();
     this.tweens.killTweensOf(node);
-    useTycoon.getState().earn(amount, 0);
+    useTycoon.getState().earnTip(amount);
     emit("tip", { amount });
     playSfx("tip");
     // a little burst of coins
