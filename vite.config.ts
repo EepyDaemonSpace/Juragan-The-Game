@@ -31,7 +31,6 @@ export default defineConfig({
         manualChunks: {
           phaser: ["phaser"],
           supabase: ["@supabase/supabase-js"],
-          audio: ["howler"],
         },
       },
     },
