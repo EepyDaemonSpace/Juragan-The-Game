@@ -3,7 +3,7 @@
  * Spec: blueprint/08_BACKEND.md §2
  */
 
-import { getSupabase, isCloudEnabled } from "@sb/client";
+import { getSupabase } from "@sb/client";
 import type { Session, User } from "@supabase/supabase-js";
 
 interface AuthSnapshot {
@@ -103,8 +103,4 @@ export async function signOut(): Promise<void> {
   const sb = getSupabase();
   if (!sb) return;
   await sb.auth.signOut();
-}
-
-export function isLeaderboardEligible(): boolean {
-  return isCloudEnabled() && !current.isAnonymous;
 }

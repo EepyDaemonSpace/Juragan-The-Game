@@ -47,7 +47,6 @@ import {
 } from "@game/tycoon/economy";
 import { formatHours, formatMoney } from "@game/tycoon/format";
 import { GOALS, goalAvailable, nextGoal, type GoalId } from "@game/tycoon/goals";
-import { getSessionGoals, getSessionGoalProgress } from "@game/tycoon/sessionGoals";
 import { branchCount, cityUnlocked, incomeBonus, isVisiting, totalIncomePerMin, type Failure, type GameState } from "@game/tycoon/state";
 import { SHOP_BY_ID, SHOP_ITEMS, canBuy, itemCash, type ShopItem, type ShopItemId } from "@game/tycoon/shop";
 import { paymentProvider, priceLabel } from "@game/tycoon/payments";
@@ -596,8 +595,7 @@ export class Hud {
       this.goalBar.classList.toggle("is-done", done);
     }
 
-    // **Session Goals Display** - Show moment-to-moment engagement targets
-    this.updateSessionGoalsDisplay(g);
+    this.updateDisasterWarnings(g);
 
     const mapOpen = this.map.getAttribute("aria-hidden") === "false";
     this.root.classList.toggle("has-panel", this.panel.getAttribute("aria-hidden") === "false");
@@ -620,65 +618,6 @@ export class Hud {
       this.toast(reasonText(st.lastError.failure), "error");
       playSfx("deny");
     }
-  }
-
-  /** Display session goals and disaster warnings. */
-  private updateSessionGoalsDisplay(g: GameState): void {
-    // Session goals: show top 3 nearest completion targets
-    const branch = g.branches[g.activeBranch];
-    if (!branch) return;
-
-    const goals = getSessionGoals(g, branch);
-
-    // Find or create session goals container in the stats area
-    let goalsContainer = this.root.querySelector<HTMLElement>(".hud-session-goals");
-    if (!goalsContainer && goals.length > 0) {
-      goalsContainer = el("div", "hud-session-goals");
-      // Insert after stats display
-      const stats = this.root.querySelector(".hud-stats");
-      if (stats?.parentElement) {
-        stats.parentElement.insertBefore(goalsContainer, stats.nextSibling);
-      }
-    }
-
-    if (goalsContainer) {
-      if (goals.length === 0) {
-        goalsContainer.style.display = "none";
-      } else {
-        goalsContainer.style.display = "block";
-        const s = S().ui;
-        goalsContainer.innerHTML = `
-          <div class="hud-session-goals__header">
-            <span class="hud-session-goals__title">${icon("goals")} ${escapeHtml(s.sessionGoals || "Session Goals")}</span>
-          </div>
-          <div class="hud-session-goals__list">
-            ${goals
-              .map((goal) => {
-                const progress = getSessionGoalProgress(goal);
-                const timeMin = Math.round(goal.timeToTarget / 60);
-                return `
-                  <div class="hud-session-goal">
-                    <div class="hud-session-goal__header">
-                      <span class="hud-session-goal__icon">${escapeHtml(goal.icon)}</span>
-                      <span class="hud-session-goal__desc">${escapeHtml(goal.description)}</span>
-                      <span class="hud-session-goal__time">~${timeMin}m</span>
-                    </div>
-                    <div class="hud-session-goal__progress">
-                      <div class="hud-session-goal__fill" style="width: ${progress}%"></div>
-                      <span class="hud-session-goal__text">${progress}%</span>
-                    </div>
-                    <div class="hud-session-goal__reward">+${formatMoney(goal.reward)}</div>
-                  </div>
-                `;
-              })
-              .join("")}
-          </div>
-        `;
-      }
-    }
-
-    // Disaster warnings: show active disasters as banners
-    this.updateDisasterWarnings(g);
   }
 
   /** Display active disaster warning banners. */

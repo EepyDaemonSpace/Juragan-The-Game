@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { ART_IDS, art, hasArt } from "../../src/ui/art";
-import { ICON_NAMES, icon } from "../../src/ui/icons";
+import { ART_IDS, art } from "../../src/ui/art";
+import { ICON_HUES, ICON_NAMES, icon, type IconName } from "../../src/ui/icons";
 import { BRANCHES, DISHES, FACILITIES, STAFF } from "../../src/game/tycoon/data";
 import { SHOP_ITEMS } from "../../src/game/tycoon/shop";
 
 /** Markup that would draw nothing or draw garbage. */
 const BROKEN = /undefined|NaN|Infinity|\$\{/;
 
-describe("illustration coverage", () => {
-  it("every facility, dish, location, staff role and shop item has art", () => {
+describe("item icon coverage", () => {
+  it("every facility, dish, location, staff role and shop item has its own coloured icon", () => {
     const ids = [
       ...FACILITIES.map((f) => f.id),
       ...DISHES.map((d) => d.id),
@@ -16,21 +16,15 @@ describe("illustration coverage", () => {
       ...Object.keys(STAFF),
       ...SHOP_ITEMS.map((i) => i.id),
     ];
-    const missing = ids.filter((id) => !hasArt(id));
-    expect(missing).toEqual([]);
-  });
-
-  it("the HUD-only pieces exist", () => {
-    for (const id of ["gift", "coins", "pria", "wanita", "plot", "flag", "coin"]) expect(hasArt(id)).toBe(true);
-  });
-
-  it("does not treat inherited keys as art", () => {
-    expect(hasArt("toString")).toBe(false);
+    const names: readonly string[] = ICON_NAMES;
+    expect(ids.filter((id) => !names.includes(id))).toEqual([]);
+    expect(ids.filter((id) => !ICON_HUES[id as IconName])).toEqual([]);
   });
 });
 
 describe("svg markup", () => {
-  it("every illustration is a decorative 32×32 svg with clean values", () => {
+  it("both owner portraits are decorative 32×32 svgs with clean values", () => {
+    expect(ART_IDS).toEqual(["pria", "wanita"]);
     for (const id of ART_IDS) {
       const svg = art(id);
       expect(svg.startsWith("<svg")).toBe(true);
@@ -40,7 +34,7 @@ describe("svg markup", () => {
     }
   });
 
-  it("every chrome icon is a decorative 24×24 svg in currentColor", () => {
+  it("every icon is a decorative 24×24 svg in currentColor", () => {
     for (const n of ICON_NAMES) {
       const svg = icon(n);
       expect(svg).toContain('viewBox="0 0 24 24"');

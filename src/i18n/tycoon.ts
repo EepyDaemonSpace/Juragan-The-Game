@@ -28,7 +28,6 @@ interface Strings {
     readonly statsLabel: string;
     readonly dockLabel: string;
     readonly open: string;
-    readonly closed: string;
     readonly nextGoal: string;
     readonly claim: string;
     readonly claimReward: string;
@@ -159,13 +158,11 @@ interface Strings {
     readonly starUp: string;
     readonly nextStar: string;
     readonly allStars: string;
-    readonly tipGot: string;
     readonly mapTitle: string;
     readonly mapHint: string;
     readonly here: string;
     readonly visit: string;
     readonly openBranch: string;
-    readonly lotsOwned: string;
     readonly prices: string;
     readonly cityLockedNote: string;
     readonly comingSoon: string;
@@ -174,13 +171,11 @@ interface Strings {
     readonly soonShort: string;
     readonly designSoonNote: string;
     readonly branchesHere: string;
-    readonly tapToBuild: string;
     readonly buildRoom: string;
     readonly saleSign: string;
     readonly lockedSign: string;
     readonly billboardTagline: string;
     readonly mapButton: string;
-    readonly visiting: string;
     readonly visitTitle: string;
     readonly visitOpen: string;
     readonly visitLocked: string;
@@ -189,14 +184,6 @@ interface Strings {
     readonly needBranchHere: string;
     readonly vacantSign: string;
     readonly tapToOpen: string;
-    readonly satisfactionHint: string;
-    readonly sessionGoals: string;
-    readonly sessionGoalDishStar1: string;
-    readonly sessionGoalDishStar2: string;
-    readonly sessionGoalDishStar3: string;
-    readonly sessionGoalDishStar4: string;
-    readonly sessionGoalDishStar5: string;
-    readonly sessionGoalRepLevel: string;
     readonly disasterWarning: string;
     readonly disasterHealthInspection: string;
     readonly disasterStaffBurnout: string;
@@ -304,7 +291,6 @@ const id: Strings = {
     statsLabel: "Keuangan warung",
     dockLabel: "Menu utama",
     open: "● BUKA",
-    closed: "● TUTUP",
     nextGoal: "Misi",
     claim: "Ambil",
     claimReward: "Ambil {amount}",
@@ -444,13 +430,11 @@ const id: Strings = {
     starUp: "⭐ {name} dapat bintang {n}! Harga ×1,35",
     nextStar: "★ berikutnya di Lv {n}",
     allStars: "Semua bintang terkumpul!",
-    tipGot: "Tip +{money}",
     mapTitle: "Peta Kota",
     mapHint: "Pilih lokasi untuk membuka cabang atau berkunjung.",
     here: "● Di sini",
     visit: "Kunjungi",
     openBranch: "Buka cabang",
-    lotsOwned: "{n}/4 lahan",
     prices: "harga ×{mult}",
     cityLockedNote: "Buka {n} cabang di {city} untuk membuka kota ini.",
     comingSoon: "Segera hadir",
@@ -459,13 +443,11 @@ const id: Strings = {
     soonShort: "Segera",
     designSoonNote: "Hiasan, lantai, dinding dan furnitur untuk menghias warungmu sedang disiapkan. Nantikan ya!",
     branchesHere: "{n}/{total} cabang",
-    tapToBuild: "ketuk untuk membangun",
     buildRoom: "Bangun {name}",
     saleSign: "DIJUAL",
     lockedSign: "TERKUNCI",
     billboardTagline: "RASA JUARA, HARGA MERAKYAT",
     mapButton: "Peta",
-    visiting: "● BERKUNJUNG",
     visitTitle: "Berkunjung ke {name}, {city}",
     visitOpen: "Belum ada cabangmu di sini. Buka cabang untuk mulai membangun.",
     visitLocked: "{city} masih terkunci. Buka {n} cabang di {prev} dulu.",
@@ -474,14 +456,6 @@ const id: Strings = {
     needBranchHere: "Buka cabang di {name} dulu untuk membangun di sini.",
     vacantSign: "LOKASI CABANG",
     tapToOpen: "ketuk untuk membuka cabang",
-    satisfactionHint: "Kepuasan Pelanggan — pengaruhi harga dan tips",
-    sessionGoals: "Target Sesi",
-    sessionGoalDishStar1: "Bintang Pertama",
-    sessionGoalDishStar2: "Bintang Kedua",
-    sessionGoalDishStar3: "Bintang Ketiga",
-    sessionGoalDishStar4: "Bintang Keempat",
-    sessionGoalDishStar5: "Sempurna! Bintang Kelima",
-    sessionGoalRepLevel: "Naik Reputasi",
     disasterWarning: "⚠️ Masalah Aktif",
     disasterHealthInspection: "Inspeksi Kesehatan: Fasilitas kurang memadai",
     disasterStaffBurnout: "Staf Kelelahan: Kecepatan masak -20%",
@@ -724,7 +698,6 @@ const en: Strings = {
     statsLabel: "Warung finances",
     dockLabel: "Main menu",
     open: "● OPEN",
-    closed: "● CLOSED",
     nextGoal: "Goal",
     claim: "Claim",
     claimReward: "Claim {amount}",
@@ -864,13 +837,11 @@ const en: Strings = {
     starUp: "⭐ {name} earned star {n}! Price ×1.35",
     nextStar: "Next ★ at Lv {n}",
     allStars: "All stars collected!",
-    tipGot: "Tip +{money}",
     mapTitle: "City Map",
     mapHint: "Pick a location to open a branch or visit one.",
     here: "● Here",
     visit: "Visit",
     openBranch: "Open branch",
-    lotsOwned: "{n}/4 lots",
     prices: "prices ×{mult}",
     cityLockedNote: "Run {n} branches in {city} to unlock this city.",
     comingSoon: "Coming soon",
@@ -879,13 +850,11 @@ const en: Strings = {
     soonShort: "Soon",
     designSoonNote: "Decor, floors, walls and furniture to make your warung your own are on the way. Stay tuned!",
     branchesHere: "{n}/{total} branches",
-    tapToBuild: "tap to build",
     buildRoom: "Build {name}",
     saleSign: "FOR SALE",
     lockedSign: "LOCKED",
     billboardTagline: "CHAMPION TASTE, FRIENDLY PRICES",
     mapButton: "Map",
-    visiting: "● VISITING",
     visitTitle: "Visiting {name}, {city}",
     visitOpen: "You don't have a branch here yet. Open one to start building.",
     visitLocked: "{city} is still locked. Run {n} branches in {prev} first.",
@@ -894,14 +863,6 @@ const en: Strings = {
     needBranchHere: "Open a branch in {name} first to build here.",
     vacantSign: "BRANCH SITE",
     tapToOpen: "tap to open a branch",
-    satisfactionHint: "Customer Satisfaction — affects prices and tips",
-    sessionGoals: "Session Goals",
-    sessionGoalDishStar1: "First Star",
-    sessionGoalDishStar2: "Second Star",
-    sessionGoalDishStar3: "Third Star",
-    sessionGoalDishStar4: "Fourth Star",
-    sessionGoalDishStar5: "Perfect! Fifth Star",
-    sessionGoalRepLevel: "Reputation Up",
     disasterWarning: "⚠️ Issue Active",
     disasterHealthInspection: "Health Inspection: Facilities inadequate",
     disasterStaffBurnout: "Staff Exhausted: Cooking speed -20%",

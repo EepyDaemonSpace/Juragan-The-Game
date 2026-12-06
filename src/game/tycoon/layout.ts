@@ -61,7 +61,6 @@ export interface RoomDef {
   readonly backGaps: readonly (readonly [number, number])[];
 }
 
-export const PLOT: Rect = { x0: 0, y0: 0, x1: 36, y1: 20 };
 export const SIDEWALK_Y = 20.55;
 
 export const LOT_RECTS: Readonly<Record<LotNumber, Rect>> = {

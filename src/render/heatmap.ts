@@ -336,36 +336,3 @@ export function createCharmSparkle(scene: Phaser.Scene, x: number, y: number): P
   scene.time.delayedCall(700, () => emitter.destroy());
   return emitter;
 }
-
-/** Ambience meter visual (shown in Design panel context bar). */
-export function drawAmbienceMeter(
-  scene: Phaser.Scene,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  percent: number // 0-15%
-): Phaser.GameObjects.Graphics {
-  const g = scene.add.graphics();
-  g.setDepth(1_000_000);
-
-  const capped = Math.min(percent, 15) / 15;
-  const barW = width * capped;
-
-  // Background
-  g.fillStyle(0xebe6dc, 1);
-  g.fillRoundedRect(x, y, width, height, 4);
-
-  // Fill (gold gradient)
-  const fillG = scene.add.graphics();
-  fillG.fillGradientStyle(0xf5b82e, 0xf5b82e, 0xffd700, 0xffd700, 1);
-  fillG.fillRoundedRect(x, y, barW, height, 4);
-
-  // Glow when near cap
-  if (percent > 12) {
-    g.lineStyle(2, 0xf5b82e, 0.8);
-    g.strokeRoundedRect(x, y, width, height, 4);
-  }
-
-  return g;
-}

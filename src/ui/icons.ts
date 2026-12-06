@@ -26,7 +26,6 @@ type ChromeIcon =
   | "shop"
   | "settings"
   | "close"
-  | "rate"
   | "guests"
   | "pin"
   | "lock"
@@ -48,14 +47,10 @@ type ChromeIcon =
   | "design"
   | "copy"
   | "trash"
-  | "smile"
-  | "neutral"
-  | "frown"
   | "trophy"
   | "chart"
   | "coin"
-  | "clock"
-  | "more";
+  | "clock";
 
 /** Panel items: each one's icon is named by its id. */
 export type ItemIcon = FacilityId | StaffRole | DishId | `lot${LotNumber}` | BranchId | ShopItemId | "coins";
@@ -161,11 +156,6 @@ const GLYPHS: Readonly<Record<IconName, Glyph>> = {
     line: `<path d="${GEAR}"/><circle cx="12" cy="12" r="3"/>`,
   },
   close: { line: '<path d="M6.5 6.5 17.5 17.5"/><path d="M17.5 6.5 6.5 17.5"/>' },
-  rate: {
-    // rising bars: income per minute
-    duo: '<rect x="3.5" y="13" width="4" height="7.5" rx="1"/><rect x="10" y="9" width="4" height="11.5" rx="1"/><rect x="16.5" y="4.5" width="4" height="16" rx="1"/>',
-    line: '<rect x="3.5" y="13" width="4" height="7.5" rx="1"/><rect x="10" y="9" width="4" height="11.5" rx="1"/><rect x="16.5" y="4.5" width="4" height="16" rx="1"/>',
-  },
   guests: { duo: PERSON, line: PERSON },
   user: { duo: PERSON, line: PERSON },
   pin: {
@@ -236,22 +226,6 @@ const GLYPHS: Readonly<Record<IconName, Glyph>> = {
     duo: '<path d="M7 6h10a1 1 0 0 1 1 1v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V7a1 1 0 0 1 1-1Z"/>',
     line: '<path d="M7 6h10a1 1 0 0 1 1 1v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V7a1 1 0 0 1 1-1Z"/><path d="M10 3V2"/><path d="M14 3V2"/><path d="M7 3h10"/><path d="M10 9v8"/><path d="M14 9v8"/>',
   },
-  // --- satisfaction states ---
-  smile: {
-    // happy face
-    duo: '<circle cx="12" cy="12" r="9.5"/>',
-    line: '<circle cx="12" cy="12" r="9.5"/><circle cx="8.5" cy="10" r="1.2"/><circle cx="15.5" cy="10" r="1.2"/><path d="M8 14.5a4.5 4.5 0 0 0 8 0"/>',
-  },
-  neutral: {
-    // neutral face
-    duo: '<circle cx="12" cy="12" r="9.5"/>',
-    line: '<circle cx="12" cy="12" r="9.5"/><circle cx="8.5" cy="10" r="1.2"/><circle cx="15.5" cy="10" r="1.2"/><path d="M8.5 15h7"/>',
-  },
-  frown: {
-    // sad face
-    duo: '<circle cx="12" cy="12" r="9.5"/>',
-    line: '<circle cx="12" cy="12" r="9.5"/><circle cx="8.5" cy="10" r="1.2"/><circle cx="15.5" cy="10" r="1.2"/><path d="M8 16.5a4.5 4.5 0 0 1 8 0"/>',
-  },
   // --- stats and analytics ---
   trophy: {
     // trophy cup
@@ -271,10 +245,6 @@ const GLYPHS: Readonly<Record<IconName, Glyph>> = {
   clock: {
     duo: '<circle cx="12" cy="12.5" r="8.5"/>',
     line: '<circle cx="12" cy="12.5" r="8.5"/><path d="M12 8v4.5l3 2"/><path d="M9.5 2.5h5"/>',
-  },
-  more: {
-    // three dots
-    line: '<circle cx="12" cy="6" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="18" r="1.5"/>',
   },
   // --- facilities (Build panel) ---
   kitchen: {
@@ -554,7 +524,6 @@ export const ICON_HUES: Readonly<Partial<Record<IconName, readonly [fill: string
   gift: ["#ec7aa6", "#962a59"],
   shop: ["#a184e0", "#5a3a9a"],
   design: ["#7f8cf0", "#3b46a8"],
-  rate: ["#4cc27f", "#1d8049"],
   guests: ["#5aa7e8", "#24538a"],
   pin: ["#ef6a55", "#9c2f1f"],
   arrive: ["#5aa7e8", "#24538a"],
@@ -562,9 +531,6 @@ export const ICON_HUES: Readonly<Partial<Record<IconName, readonly [fill: string
   flame: ["#f08a3c", "#a3521a"],
   bell: ["#f5b82e", "#8a5a00"],
   star: ["#f5b82e", "#8a5a00"],
-  smile: ["#4ade80", "#16a34a"], // green for happy
-  neutral: ["#fbbf24", "#d97706"], // amber for neutral
-  frown: ["#ef4444", "#dc2626"], // red for sad
   trophy: ["#f59e0b", "#b45309"], // gold for trophy
   chart: ["#8b5cf6", "#6d28d9"], // purple for analytics
   coin: ["#f5b82e", "#8a5a00"], // same as star/bell (gold)

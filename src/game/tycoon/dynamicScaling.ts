@@ -190,21 +190,3 @@ export function recordSessionCompletion(state: GameState): GameState {
     },
   };
 }
-
-/**
- * Get difficulty label for UI.
- *
- * @param skill Skill level
- * @returns Localization key
- */
-export function difficultyLabel(skill: "low" | "medium" | "high"): string {
-  switch (skill) {
-    case "low":
-      return "difficulty.easy";
-    case "high":
-      return "difficulty.hard";
-    case "medium":
-    default:
-      return "difficulty.normal";
-  }
-}

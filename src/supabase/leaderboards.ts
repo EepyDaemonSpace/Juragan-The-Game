@@ -19,20 +19,6 @@ export interface LeaderboardEntry {
   readonly updated_at: string;
 }
 
-export interface PlayerStatistics {
-  readonly user_id: string;
-  readonly total_customers_served: number;
-  readonly total_tips_collected: number;
-  readonly total_time_played_minutes: number;
-  readonly best_selling_dish_id: string | null;
-  readonly best_selling_dish_count: number;
-  readonly busiest_hour: number | null;
-  readonly fastest_order_seconds: number | null;
-  readonly dishes_mastered: number;
-  readonly branches_opened: number;
-  readonly updated_at: string;
-}
-
 /**
  * Update a player's leaderboard entry for a specific board.
  * Debounced on the client side — call this sparingly (e.g., on save, not every frame).
@@ -151,69 +137,4 @@ export async function syncLeaderboards(state: GameState, sessionStartedAt: numbe
   // Weekly board: this week's earnings (would need to track weekly delta separately)
   // For now, we'll implement this as a placeholder — real implementation needs weekly tracking
   // await updateLeaderboard("weekly", weeklyEarnings, displayName, { level });
-}
-
-/**
- * Update player statistics in the database.
- */
-export async function updateStatistics(stats: Partial<PlayerStatistics>): Promise<void> {
-  const supabase = getSupabase();
-  if (!supabase) return;
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return;
-
-  const { error } = await supabase.from("player_statistics").upsert(
-    {
-      user_id: user.id,
-      ...stats,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "user_id" }
-  );
-
-  if (error) {
-    console.error("[statistics] update failed:", error);
-  }
-}
-
-/**
- * Fetch current user's statistics.
- */
-export async function fetchStatistics(): Promise<PlayerStatistics | null> {
-  const supabase = getSupabase();
-  if (!supabase) return null;
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
-
-  const { data, error } = await supabase
-    .from("player_statistics")
-    .select("*")
-    .eq("user_id", user.id)
-    .maybeSingle();
-
-  if (error) {
-    console.error("[statistics] fetch error:", error);
-    return null;
-  }
-
-  return data as PlayerStatistics | null;
-}
-
-/**
- * Reset weekly leaderboard (admin function, would be called by a cron job).
- */
-export async function resetWeeklyLeaderboard(): Promise<void> {
-  const supabase = getSupabase();
-  if (!supabase) return;
-
-  const { error } = await supabase.rpc("reset_weekly_leaderboard");
-  if (error) {
-    console.error("[leaderboard] weekly reset failed:", error);
-  }
 }
