@@ -682,16 +682,15 @@ export class RestaurantScene extends Phaser.Scene {
         this.coinPop(e.x, e.y, e.amount);
         playSfx(e.vip ? "cashier" : "coin", this.sfxAt(e.x, e.y));
         this.maybeTip(e.x, e.y, e.amount, e.vip ?? false);
+        // a sale counts when the guest pays, never at the order (JUR-019): walk-outs aren't sales
+        if (e.dish) {
+          const state = useTycoon.getState().game;
+          useTycoon.setState({ game: recordOrderByHour(recordDishSale(state, e.dish), gameTime(state.worldMinutes).hour) });
+          useTycoon.getState().recordPlay({ sell: 1, dish: e.dish });
+        }
       } else if (e.type === "ordered") {
         const guest = this.sim.agents.get(e.guestId);
         playSfx("order", guest ? this.sfxAt(guest.x, guest.y) : {});
-
-        // Track order statistics
-        const state = useTycoon.getState().game;
-        const hour = new Date().getHours();
-        const updated = recordOrderByHour(recordDishSale(state, e.dish), hour);
-        useTycoon.setState({ game: updated });
-        useTycoon.getState().recordPlay({ sell: 1, dish: e.dish });
       } else if (e.type === "walkout") {
         reviews.push(1);
         useTycoon.getState().recordWalkouts(1);

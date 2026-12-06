@@ -164,8 +164,8 @@ export function branchParams(b: BranchState, menu: MenuState, branch: BranchId, 
       ? 0
       : dishes.reduce((s, d) => s + dishPrice(d, menu[d.id] ?? 0) * localPriceMult(branch, d.id) * dishWeight(branch, d.id), 0) /
         weightSum;
-  const avgCookSec =
-    dishes.length === 0 ? 0 : dishes.reduce((s, d) => s + d.cookSec, 0) / dishes.length;
+  // cook time weighted like dish choice, so the estimate matches the sim's menu mix (A2-008)
+  const avgCookSec = weightSum === 0 ? 0 : dishes.reduce((s, d) => s + d.cookSec * dishWeight(branch, d.id), 0) / weightSum;
 
   const has2 = b.lots >= 2;
   const has3 = b.lots >= 3;

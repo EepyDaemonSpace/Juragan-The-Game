@@ -148,7 +148,9 @@ const MISSION_ICON: Readonly<Record<MissionMetric, IconName>> = {
 
 function missionTitle(m: Mission): string {
   const money = m.metric === "earn" || m.metric === "tipMoney";
-  return fmt(S().mission[m.metric], { n: money ? formatMoney(m.target) : m.target, dish: m.dish ? DISH_BY_ID[m.dish].name : "" });
+  const title = fmt(S().mission[m.metric], { n: money ? formatMoney(m.target) : m.target, dish: m.dish ? DISH_BY_ID[m.dish].name : "" });
+  // guest-based missions count in one branch only (A2-009), so the card says which
+  return m.branch ? fmt(S().ui.missionAt, { title, branch: BRANCH_BY_ID[m.branch].name }) : title;
 }
 
 /** Changes when a mission is claimed, rerolled or replaced, or the path step moves: the Misi tab is rebuilt. */

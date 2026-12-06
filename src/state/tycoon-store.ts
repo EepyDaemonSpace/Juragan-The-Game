@@ -177,7 +177,7 @@ export const useTycoon = create<StoreShape>((set, get) => {
     rerollMission: (metric) => apply(rerollMission(get().game, metric)),
 
     earn(amount, guests, extra = {}) {
-      set({ game: settle(addDayStats(recordPlay(earn(get().game, amount, guests), { ...extra, serve: guests, earn: amount }), { served: guests, earned: amount })) });
+      set({ game: settle(addDayStats(recordPlay(earn(get().game, amount, guests), { ...extra, serve: guests, earn: amount, branch: get().game.activeBranch }), { served: guests, earned: amount })) });
     },
 
     payStake: (amount) => apply(payStake(get().game, amount)),
@@ -200,12 +200,12 @@ export const useTycoon = create<StoreShape>((set, get) => {
 
     recordPlay(p) {
       const g = get().game;
-      const next = recordPlay(g, p);
+      const next = recordPlay(g, { ...p, branch: g.activeBranch });
       if (next !== g) set({ game: next });
     },
 
     earnTip(amount) {
-      set({ game: settle(recordPlay(earnTip(get().game, amount), { tips: 1, tipMoney: amount })) });
+      set({ game: settle(recordPlay(earnTip(get().game, amount), { tips: 1, tipMoney: amount, branch: get().game.activeBranch })) });
     },
 
     tickBackground(dtSec) {
