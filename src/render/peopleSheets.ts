@@ -54,10 +54,12 @@ interface CharacterSheet {
  * Chef, waiter and farmers use the coded figures until their grid sheets exist.
  */
 const SHEETS: CharacterSheet[] = [
-  ...Array.from({ length: 30 }, (_, i) => ({
-    key: `person_guest_${i}`,
-    path: `/assets/characters/sheets/person_guest_${i}.png`,
-  })),
+  // The guest sheets aren't in public/ yet: listing them made 30 failed loads on every start.
+  // Uncomment when public/assets/characters/sheets/person_guest_<0-29>.png exist:
+  // ...Array.from({ length: 30 }, (_, i) => ({
+  //   key: `person_guest_${i}`,
+  //   path: `/assets/characters/sheets/person_guest_${i}.png`,
+  // })),
   // Uncomment when chef/waiter/farmer sheets are ready:
   // { key: "person_chef_0", path: "/assets/characters/sheets/person_chef_0.png" },
   // { key: "person_waiter_0", path: "/assets/characters/sheets/person_waiter_0.png" },
