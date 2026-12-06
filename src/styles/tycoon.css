@@ -1,57 +1,120 @@
-/* Tycoon HUD — clean, calm, readable on every screen. Sits over the Phaser canvas. */
+/* Tycoon HUD — Modern, vibrant, game-focused design with strong visual hierarchy */
 
 /*
- * Design
- * ------
- * Quiet chrome, loud game: every HUD surface is the same frosted-white chip
- * with a hairline edge and one soft shadow, line icons in currentColor, and a
- * single accent per job (gold = money and rewards, green = go, red = problem,
- * blue = info). No scrollbars anywhere in the HUD; lists still scroll by
- * wheel, touch and keyboard.
+ * Design Philosophy
+ * -----------------
+ * Bold and game-first: HUD elements use rich gradients, vibrant colors, and
+ * strong shadows for depth. Each stat category has its own color identity.
+ * Icons are colorful and expressive. The game world pops through, while the
+ * HUD provides clear, beautiful information hierarchy.
  *
- * Layout model
- * ------------
- * Everything is sized in rem, and the root font size steps with the screen
- * (see "Scale"), so one set of rules reads well from a 320px phone to a 4K
- * ultrawide. The HUD lives in a centred frame no wider than ~16:9 of the
- * screen height, so on ultrawides the corners stay within reach of the eye.
- *
- * Three arrangements:
- *   - wide (default): identity column top-left, numbers top-right, dock
- *     bottom centre, panel on the right between the top bar and the dock.
- *   - stacked (narrow portrait: phones, tablets upright): one compact top
- *     block and the dock, both capped to a centred column; the panel is a
- *     bottom sheet above the dock.
- *   - short (phones in landscape): compact type, dock bottom-left, panel on
- *     the right below the numbers so they stay visible.
- * --hud-top-h / --hud-top-full / --hud-dock-h are measured by Hud.watchLayout().
+ * Visual System:
+ * - Money/Currency: Rich gold gradient with warm shadows
+ * - Performance Metrics: Teal/cyan for income, purple for customers
+ * - Health/Satisfaction: Green to red spectrum with dynamic colors
+ * - Actions: Deep blue with gradient overlays
+ * - Surfaces: Deep translucent panels with colored glows
  */
 
 :root {
-  --t-ink: #26232f;
-  --t-ink-soft: #686477;
-  --t-paper: #ffffff;
-  --t-cream: #f8f5ef;
-  --t-line: #ebe6dc;
-  --t-hair: rgba(38, 35, 47, 0.08);
-  --t-green: #2fa866;
-  --t-green-dark: #1d8049;
-  --t-gold: #f5b82e;
-  --t-gold-soft: #fff3d1;
-  --t-gold-dark: #9a6a06;
-  --t-red: #e5484d;
-  --t-blue: #3d7ef5;
-  --t-blue-soft: #e8f0ff;
-  --t-glass: rgba(255, 255, 255, 0.94);
-  --t-shadow: 0 1px 2px rgba(38, 35, 47, 0.06), 0 10px 28px rgba(38, 35, 47, 0.14);
-  --t-shadow-sm: 0 1px 2px rgba(38, 35, 47, 0.06), 0 4px 14px rgba(38, 35, 47, 0.1);
+  /* Modern Color Palette - Light mode, vibrant and clean */
+  --t-ink: #3a2417;
+  --t-ink-soft: #765a45;
+  --t-paper: #fffaf0;
+  --t-bg: #f9fafb;
+  --t-surface: rgba(255, 255, 255, 0.95);
+  --t-surface-light: rgba(255, 255, 255, 0.6);
+  --t-glass: rgba(255, 255, 255, 0.85);
+  --t-blue: #2f6fd6;
+  --t-blue-soft: #e3edfd;
   --t-radius: 0.875rem;
-  --chip-h: 2.625rem;
-  --hud-pad: 0.625rem;
-  --hud-gap: 0.375rem;
-  /* the stacked layout's column: top block, dock and sheet share this width */
-  --hud-col: 34rem;
+
+  /* HUD skin: a warung signboard. Every chip, button and sheet is cream with a
+     dark brown outline and a solid drop shadow, like the signs in the world. */
+  --hud-ink: #3a2417;
+  --hud-paper: #fffaf0;
+  --hud-line: #e8d6b6;
+  --hud-edge: 0 0 0 2px var(--hud-ink);
+  --hud-lift: 0 0 0 2px var(--hud-ink), 0 4px 0 2px var(--hud-ink);
+  --hud-press: 0 0 0 2px var(--hud-ink), 0 1px 0 2px var(--hud-ink);
+  --t-shadow: var(--hud-lift);
+
+  /* Accent Colors - Vibrant and game-focused */
+  --t-gold-from: #fbbf24;
+  --t-gold-to: #f59e0b;
+  --t-gold-glow: rgba(251, 191, 36, 0.4);
+
+  --t-teal-from: #14b8a6;
+  --t-teal-to: #0d9488;
+  --t-teal-glow: rgba(20, 184, 166, 0.3);
+
+  --t-purple-from: #a78bfa;
+  --t-purple-to: #8b5cf6;
+  --t-purple-glow: rgba(167, 139, 250, 0.3);
+
+  --t-blue-from: #3b82f6;
+  --t-blue-to: #2563eb;
+  --t-blue-glow: rgba(59, 130, 246, 0.3);
+
+  --t-green: #10b981;
+  --t-green-from: #34d399;
+  --t-green-to: #10b981;
+
+  --t-red: #ef4444;
+  --t-red-from: #f87171;
+  --t-red-to: #dc2626;
+
+  /* Base colors for UI surfaces */
+  --t-gold: #f59e0b;
+  --t-gold-dark: #d97706;
+  --t-gold-soft: #fef3c7;
+  --t-cream: #fef3c7;
+  --t-line: #e5e7eb;
+  --t-hair: #d1d5db;
+  --t-green-dark: #059669;
+
+  /* Semantic Colors */
+  --t-success: var(--t-green);
+  --t-warning: #f59e0b;
+  --t-error: var(--t-red);
+  --t-info: #3b82f6;
+
+  /* Shadows - Deeper and more dramatic */
+  --t-shadow-xl:
+    0 2px 4px rgba(0, 0, 0, 0.1),
+    0 8px 24px rgba(0, 0, 0, 0.2),
+    0 16px 48px rgba(0, 0, 0, 0.15);
+  --t-shadow-lg:
+    0 2px 8px rgba(0, 0, 0, 0.12),
+    0 8px 16px rgba(0, 0, 0, 0.1);
+  --t-shadow-md:
+    0 1px 3px rgba(0, 0, 0, 0.1),
+    0 4px 12px rgba(0, 0, 0, 0.08);
+  --t-shadow-sm:
+    0 1px 2px rgba(0, 0, 0, 0.06),
+    0 2px 6px rgba(0, 0, 0, 0.04);
+
+  /* Border radius - More rounded for modern feel */
+  --t-radius-xl: 1.25rem;
+  --t-radius-lg: 1rem;
+  --t-radius-md: 0.75rem;
+  --t-radius-sm: 0.5rem;
+
+  /* Layout */
+  --chip-h: 3rem;
+  --hud-pad: 0.75rem;
+  --hud-gap: 0.5rem;
+  --hud-col: 36rem;
+
+  /* Transitions */
+  --ease-bounce: cubic-bezier(0.68, -0.55, 0.265, 1.55);
+  --ease-smooth: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-fast: 0.15s;
+  --dur-normal: 0.3s;
+  --dur-slow: 0.5s;
 }
+
+/* Light mode only - no dark mode overrides */
 
 /* ------------------------------------------------------------------ scale */
 
@@ -157,19 +220,23 @@ body {
   height: 1em;
 }
 
-/* the shared surface: frosted white, hairline edge, one soft shadow */
+/* the shared surface: the signboard recipe (see --hud-lift) */
 .hud-brand,
 .hud-res,
-.hud-status,
-.hud-settings-btn,
+.hud-tool,
 .hud-goal,
 .hud-rep,
 .hud-dock,
 .hud-visit {
-  background: var(--t-glass);
-  box-shadow:
-    0 0 0 1px var(--t-hair),
-    var(--t-shadow-sm);
+  background: var(--hud-paper);
+  color: var(--hud-ink);
+  box-shadow: var(--hud-lift);
+}
+
+/* anything you can press sinks into its shadow */
+:is(.hud-brand, .hud-rep, .hud-tool):active {
+  transform: translateY(3px);
+  box-shadow: var(--hud-press);
 }
 
 /* ---------------------------------------------------------------- top bar */
@@ -226,20 +293,23 @@ body {
   color: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background var(--dur-fast) var(--ease);
+  transition:
+    background var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
 }
 
-.hud-brand:hover {
-  background: var(--t-paper);
+:is(.hud-brand, .hud-rep, .hud-tool):hover {
+  background: #ffffff;
 }
 
 .hud-brand__mark {
   flex: 0 0 auto;
   display: block;
-  width: 2rem;
-  height: 2rem;
+  width: 2.25rem;
+  height: 2.25rem;
   border-radius: 50%;
   object-fit: cover;
+  box-shadow: var(--hud-edge);
 }
 
 .hud-brand__text {
@@ -266,8 +336,8 @@ body {
   display: flex;
   align-items: center;
   gap: 0.1875rem;
-  font-size: 0.6875rem;
-  font-weight: 600;
+  font-size: 0.75rem;
+  font-weight: 700;
   color: var(--t-ink-soft);
 }
 
@@ -280,139 +350,86 @@ body {
   text-overflow: ellipsis;
 }
 
-/* resources: one capsule, money first and loudest */
+/* money: a coin badge, the balance, and what it earns a minute underneath */
 .hud-res {
   display: flex;
   align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
   min-height: var(--chip-h);
-  padding: 0.25rem;
+  padding: 0.3125rem 1rem 0.3125rem 0.3125rem;
   border-radius: 999px;
 }
 
-.hud-stat {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.3125rem;
-  min-width: 0;
-  padding: 0.25rem 0.75rem;
-  white-space: nowrap;
-}
-
-.hud-stat + .hud-stat {
-  border-left: 1px solid var(--t-line);
-}
-
-.hud-stat--money + .hud-stat {
-  border-left: 0;
-}
-
-.hud-stat__icon {
-  font-size: 0.9375rem;
-  color: var(--t-ink-soft);
-}
-
-.hud-stat b {
-  font-size: 0.875rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.hud-stat small {
-  font-size: 0.6875rem;
-  font-weight: 600;
-  color: var(--t-ink-soft);
-}
-
-.hud-stat--money {
-  min-height: calc(var(--chip-h) - 0.5rem);
-  padding-left: 0.375rem;
-  padding-right: 0.875rem;
-  border-radius: 999px;
-  background: var(--t-gold-soft);
-}
-
-.hud-stat--money b {
-  min-width: 4.5ch;
-  font-size: 1.0625rem;
-  font-weight: 800;
-  color: #5c3f00;
-}
-
-.hud-coin {
-  flex: 0 0 auto;
-  /* the sticker coin from art.ts, sized by font-size */
-  font-size: 1.375rem;
-}
-
-/* open / closed / visiting, with a coloured dot so it reads at a glance */
-.hud-status {
-  display: flex;
-  align-items: center;
-  gap: 0.4375rem;
-  min-width: 0;
-  max-width: 16rem;
-  min-height: var(--chip-h);
-  padding: 0 0.875rem;
-  border: 0;
-  border-radius: 999px;
-  font: inherit;
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: var(--t-red);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.hud-status span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.hud-status::before {
-  content: "";
-  flex: 0 0 auto;
-  width: 0.5rem;
-  height: 0.5rem;
+.hud-res__coin {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(var(--chip-h) - 0.75rem);
+  height: calc(var(--chip-h) - 0.75rem);
   border-radius: 50%;
-  background: currentColor;
-  box-shadow: 0 0 0 0.1875rem color-mix(in srgb, currentColor 20%, transparent);
+  background: var(--t-gold);
+  box-shadow: var(--hud-edge);
+  font-size: 1.25rem;
 }
 
-.hud-status.is-open {
-  color: var(--t-green-dark);
-  cursor: default;
+.hud .hud-res__coin .i {
+  color: var(--hud-ink);
 }
 
-.hud-status.is-visiting {
-  color: var(--t-blue);
+.hud .hud-res__coin .i .duo {
+  fill: #ffe7a3;
+  fill-opacity: 1;
 }
 
-.hud-settings-btn {
-  flex: 0 0 auto;
+.hud-res__nums {
+  display: grid;
+  min-width: 0;
+  line-height: 1.1;
+}
+
+.hud-res b {
+  font-size: 1.25rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.hud-res__rate {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #1d7a45;
+  white-space: nowrap;
+}
+
+/* round buttons beside the money: rankings, stats, settings */
+.hud-tools {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.hud-tool {
+  flex: none;
   display: grid;
   place-items: center;
   width: var(--chip-h);
   height: var(--chip-h);
+  padding: 0;
   border: 0;
   border-radius: 50%;
-  font-size: 1.125rem;
-  color: var(--t-ink-soft);
+  font-size: 1.375rem;
   cursor: pointer;
-  transition: color var(--dur-fast) var(--ease);
+  transition:
+    background var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
 }
 
-.hud-settings-btn .i {
-  transition: transform var(--dur-base) var(--ease);
-}
-
-.hud-settings-btn:hover {
-  color: var(--t-ink);
-}
-
-.hud-settings-btn:hover .i {
-  transform: rotate(60deg);
+.hud .hud-tool .i.hued .duo {
+  fill-opacity: 1;
 }
 
 /* --------------------------------------------------- mission & reputation */
@@ -423,10 +440,10 @@ body {
   gap: 0.5rem;
   max-width: min(24rem, 100%);
   min-height: var(--chip-h);
-  padding: 0.3125rem 0.3125rem 0.3125rem 0.375rem;
+  padding: 0.3125rem 0.3125rem 0.3125rem 0.3125rem;
   border-radius: 999px;
-  font-weight: 600;
-  font-size: 0.8125rem;
+  font-weight: 700;
+  font-size: 0.875rem;
   line-height: 1.25;
 }
 
@@ -443,24 +460,37 @@ body {
   white-space: nowrap;
 }
 
+/* the mission flag: a red ribbon, so "this is what to do next" reads at once */
 .hud-goal__tag {
   flex: 0 0 auto;
-  padding: 0.25rem 0.5625rem;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.3125rem 0.625rem 0.3125rem 0.4375rem;
   border-radius: 999px;
-  background: var(--t-blue-soft);
-  color: #2659c4;
-  font-size: 0.6875rem;
+  background: #c83a2a;
+  color: #ffffff;
+  box-shadow: var(--hud-edge);
+  font-size: 0.75rem;
   font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+}
+
+.hud .hud-goal__tag .i {
+  font-size: 1rem;
+  color: #ffffff;
+}
+
+.hud .hud-goal__tag .i .duo {
+  fill: #ffffff;
+  fill-opacity: 0.45;
 }
 
 .hud-goal .btn {
   flex: 0 0 auto;
-  min-height: 2rem;
-  padding: 0.25rem 0.75rem;
+  min-height: 2.125rem;
+  padding: 0.25rem 0.875rem;
   border-radius: 999px;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
 }
 
 .hud-goal.is-done {
@@ -470,9 +500,8 @@ body {
 @keyframes goal-pulse {
   50% {
     box-shadow:
-      0 0 0 1px var(--t-hair),
-      0 0 0 0.25rem rgba(245, 184, 46, 0.45),
-      var(--t-shadow-sm);
+      var(--hud-lift),
+      0 0 0 0.4375rem rgba(245, 184, 46, 0.55);
   }
 }
 
@@ -485,49 +514,53 @@ body {
   border: 0;
   border-radius: 999px;
   font: inherit;
-  color: var(--t-ink);
   cursor: pointer;
+  transition:
+    background var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
 }
 
 .hud-rep__lv {
   display: grid;
   place-items: center;
   min-width: 2.25rem;
-  height: 2rem;
+  height: 2.25rem;
   padding: 0 0.5rem;
   border-radius: 999px;
   background: var(--t-gold);
-  font-size: 0.75rem;
+  box-shadow: var(--hud-edge);
+  font-size: 0.8125rem;
   font-weight: 800;
-  color: #3d2a00;
+  color: var(--hud-ink);
   white-space: nowrap;
 }
 
 .hud-rep__body {
   display: grid;
-  gap: 0.1875rem;
+  gap: 0.25rem;
   min-width: 6.5rem;
   text-align: left;
 }
 
 .hud-rep__body b {
-  font-size: 0.75rem;
-  font-weight: 700;
+  font-size: 0.8125rem;
+  font-weight: 800;
   line-height: 1.1;
   white-space: nowrap;
 }
 
 .hud-rep__body small {
-  font-size: 0.6875rem;
-  font-weight: 600;
-  color: var(--t-green-dark);
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #1d7a45;
 }
 
 .hud-rep__bar {
   display: block;
-  height: 0.25rem;
+  height: 0.5rem;
   border-radius: 99px;
-  background: var(--t-line);
+  background: var(--hud-line);
+  box-shadow: 0 0 0 1.5px var(--hud-ink);
   overflow: hidden;
 }
 
@@ -546,9 +579,9 @@ body {
   width: min(20rem, 100%);
   padding: 0.5rem 0.875rem 0.625rem;
   background: var(--t-gold);
-  color: #3d2a00;
-  border-radius: var(--t-radius);
-  box-shadow: var(--t-shadow-sm);
+  color: var(--hud-ink);
+  border-radius: 1rem;
+  box-shadow: var(--hud-lift);
   animation: toast-in var(--dur-base) var(--ease);
   pointer-events: none;
 }
@@ -559,19 +592,24 @@ body {
 
 .hud-rush__title {
   font-weight: 800;
-  font-size: 0.875rem;
+  font-size: 0.9375rem;
+}
+
+.hud .hud-rush__title .i {
+  color: var(--hud-ink);
 }
 
 .hud-rush p {
   margin: 0.0625rem 0 0.4375rem;
-  font-size: 0.75rem;
-  font-weight: 600;
+  font-size: 0.8125rem;
+  font-weight: 700;
 }
 
 .hud-rush__bar {
-  height: 0.25rem;
+  height: 0.5rem;
   border-radius: 999px;
-  background: rgba(61, 42, 0, 0.18);
+  background: rgba(58, 36, 23, 0.2);
+  box-shadow: 0 0 0 1.5px var(--hud-ink);
   overflow: hidden;
 }
 
@@ -579,7 +617,7 @@ body {
   display: block;
   height: 100%;
   width: 100%;
-  background: #3d2a00;
+  background: var(--hud-ink);
   transition: width 1s linear;
 }
 
@@ -592,10 +630,10 @@ body {
   transform: translateX(-50%);
   display: flex;
   align-items: stretch;
-  gap: 0.125rem;
+  gap: 0.25rem;
   max-width: calc(100% - var(--sa-l) - var(--sa-r));
-  padding: 0.3125rem;
-  border-radius: 1.25rem;
+  padding: 0.375rem;
+  border-radius: 1.375rem;
   z-index: 3;
 }
 
@@ -606,11 +644,11 @@ body {
   align-items: center;
   justify-content: center;
   gap: 0.25rem;
-  min-width: 4rem;
-  min-height: 3.25rem;
-  padding: 0.4375rem 0.5rem 0.375rem;
+  min-width: 4.25rem;
+  min-height: 3.5rem;
+  padding: 0.375rem 0.375rem 0.3125rem;
   border: 0;
-  border-radius: 0.9375rem;
+  border-radius: 1rem;
   background: transparent;
   font: inherit;
   color: var(--t-ink-soft);
@@ -620,50 +658,69 @@ body {
     color var(--dur-fast) var(--ease);
 }
 
+/* every tab's icon sits on a round badge in its area's colour */
 .hud-dock__btn > span {
   position: relative;
-  display: block;
-  font-size: 1.3125rem;
+  display: grid;
+  place-items: center;
+  width: 1.8em;
+  height: 1.8em;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tab-hue, var(--t-gold)) 24%, #ffffff);
+  font-size: 1.25rem;
   line-height: 1;
+  transition:
+    background var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease);
 }
 
 .hud-dock__btn small {
-  font-size: 0.6875rem;
-  font-weight: 600;
+  font-size: 0.75rem;
+  font-weight: 700;
   white-space: nowrap;
 }
 
 .hud-dock__btn:hover {
-  background: var(--t-cream);
-  color: var(--t-ink);
+  color: var(--hud-ink);
 }
 
-.hud-dock__btn:active {
-  transform: scale(0.96);
+.hud-dock__btn:hover > span {
+  background: color-mix(in srgb, var(--tab-hue, var(--t-gold)) 42%, #ffffff);
+  transform: translateY(-2px);
 }
 
-/* the selected tab takes a soft tint of its own colour */
+.hud-dock__btn:active > span {
+  transform: translateY(1px);
+}
+
+/* the open tab: tinted, outlined, its badge lifted out in white */
 .hud-dock__btn.is-active {
-  background: color-mix(in srgb, var(--tab-hue, var(--t-gold)) 18%, #ffffff);
-  color: var(--tab-ink, #7a5200);
+  background: color-mix(in srgb, var(--tab-hue, var(--t-gold)) 26%, var(--hud-paper));
+  box-shadow: inset 0 0 0 2px var(--hud-ink);
+  color: var(--hud-ink);
+}
+
+.hud-dock__btn.is-active > span {
+  background: #ffffff;
+  box-shadow: var(--hud-edge);
 }
 
 .hud-dock__btn.is-active small {
   font-weight: 800;
 }
 
-/* attention: a small dot, not a shouting badge */
+/* attention: a small red dot */
 .hud-dock__btn.has-badge > span::after,
 .hud-gift__dot {
   content: "";
   position: absolute;
-  top: -0.125rem;
-  right: -0.3125rem;
-  width: 0.5625rem;
-  height: 0.5625rem;
+  top: -0.0625rem;
+  right: -0.125rem;
+  width: 0.625rem;
+  height: 0.625rem;
   border-radius: 50%;
   background: var(--t-red);
-  box-shadow: 0 0 0 2px var(--t-paper);
+  box-shadow: 0 0 0 2px var(--hud-ink);
 }
 
 .hud-gift__dot {
@@ -691,17 +748,16 @@ body {
   top: -0.625rem;
   left: 50%;
   transform: translateX(-50%);
-  padding: 0.0625rem 0.3125rem;
+  padding: 0.0625rem 0.375rem;
   border-radius: 999px;
   background: var(--t-blue);
   color: #ffffff;
-  font-size: 0.5rem;
+  font-size: 0.625rem;
   font-style: normal;
   font-weight: 800;
   line-height: 1.35;
-  letter-spacing: 0.02em;
   white-space: nowrap;
-  box-shadow: 0 0 0 2px var(--t-paper);
+  box-shadow: 0 0 0 1.5px var(--hud-ink);
   pointer-events: none;
 }
 
@@ -757,20 +813,21 @@ body {
 }
 
 .hud-dock__sep {
-  flex: 0 0 1px;
-  margin: 0.625rem 0.1875rem;
-  background: var(--t-line);
+  flex: 0 0 2px;
+  margin: 0.75rem 0.1875rem;
+  border-radius: 2px;
+  background: var(--hud-line);
 }
 
+/* keyboard and gamepad focus: a thick blue ring, never confused with hover */
 .hud-dock__btn:focus-visible,
 .btn:focus-visible,
 .hud-panel__close:focus-visible,
-.hud-status:focus-visible,
 .hud-brand:focus-visible,
 .hud-rep:focus-visible,
-.hud-settings-btn:focus-visible {
-  outline: 2px solid var(--t-blue);
-  outline-offset: 2px;
+.hud-tool:focus-visible {
+  outline: 3px solid var(--t-blue);
+  outline-offset: 3px;
 }
 
 /* ------------------------------------------------------------------ panel */
@@ -784,11 +841,10 @@ body {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--t-cream);
+  background: #f8ecd4;
+  color: var(--hud-ink);
   border-radius: 1.25rem;
-  box-shadow:
-    0 0 0 1px var(--t-hair),
-    var(--t-shadow);
+  box-shadow: var(--hud-lift);
   transition:
     transform var(--dur-base) var(--ease),
     opacity var(--dur-base) var(--ease),
@@ -812,7 +868,10 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  padding: 0.625rem 0.625rem 0.5rem 1rem;
+  margin-bottom: 0.5rem;
+  padding: 0.5rem 0.5rem 0.5rem 1rem;
+  background: var(--hud-paper);
+  border-bottom: 2px solid var(--hud-ink);
 }
 
 .hud-panel__head h2 {
@@ -820,9 +879,8 @@ body {
   align-items: center;
   gap: 0.5rem;
   min-width: 0;
-  font-size: 1.0625rem;
+  font-size: 1.125rem;
   font-weight: 800;
-  letter-spacing: -0.01em;
 }
 
 .hud-panel__icon {
@@ -843,18 +901,23 @@ body {
   height: 2.5rem;
   border: 0;
   border-radius: 50%;
-  background: transparent;
+  background: var(--hud-paper);
+  box-shadow: var(--hud-lift);
   font-size: 1.125rem;
-  color: var(--t-ink-soft);
+  color: var(--hud-ink);
   cursor: pointer;
   transition:
     background var(--dur-fast) var(--ease),
-    color var(--dur-fast) var(--ease);
+    transform var(--dur-fast) var(--ease);
 }
 
 .hud-panel__close:hover {
-  background: rgba(38, 35, 47, 0.06);
-  color: var(--t-ink);
+  background: #ffffff;
+}
+
+.hud-panel__close:active {
+  transform: translateY(3px);
+  box-shadow: var(--hud-press);
 }
 
 .hud-panel__body {
@@ -868,11 +931,9 @@ body {
 .hud-section h3,
 .hud-flow h3 {
   margin: 0.875rem 0.375rem 0.5rem;
-  font-size: 0.6875rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--t-ink-soft);
+  font-size: 0.875rem;
+  font-weight: 800;
+  color: var(--hud-ink);
 }
 
 .hud-section:first-child h3 {
@@ -880,14 +941,13 @@ body {
 }
 
 .hud-section h3 small {
-  text-transform: none;
-  letter-spacing: 0;
-  font-weight: 500;
+  font-weight: 600;
+  color: var(--t-ink-soft);
 }
 
 .hud-note {
   margin: 0.625rem 0.375rem;
-  font-size: 0.78125rem;
+  font-size: 0.8125rem;
   line-height: 1.45;
   color: var(--t-ink-soft);
 }
@@ -915,24 +975,26 @@ body {
 
 .hud-toast {
   max-width: 100%;
-  padding: 0.5rem 1rem;
+  padding: 0.5rem 1.125rem;
   border-radius: 999px;
-  background: rgba(38, 35, 47, 0.92);
-  color: #fff;
-  font-size: 0.8125rem;
-  font-weight: 600;
+  background: var(--hud-paper);
+  color: var(--hud-ink);
+  font-size: 0.875rem;
+  font-weight: 800;
   text-align: center;
-  box-shadow: var(--t-shadow-sm);
+  box-shadow: var(--hud-lift);
   animation: toast-in var(--dur-base) var(--ease);
   transition: opacity 0.4s;
 }
 
 .hud-toast--good {
-  background: var(--t-green-dark);
+  background: #1d7a45;
+  color: #ffffff;
 }
 
 .hud-toast--error {
-  background: var(--t-red);
+  background: #c83a2a;
+  color: #ffffff;
 }
 
 .hud-toast.is-out {
@@ -972,13 +1034,14 @@ body {
 
 .hud-visit__text b {
   display: block;
-  font-size: 0.875rem;
-  font-weight: 700;
+  font-size: 0.9375rem;
+  font-weight: 800;
 }
 
 .hud-visit__text small {
   display: block;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
   color: var(--t-ink-soft);
 }
 
@@ -993,24 +1056,12 @@ body {
   margin-top: 0.25rem;
 }
 
-/* ----------------------------------------------------- wide, but not much */
-
-@media (max-width: 1100px) {
-  .hud-stat {
-    padding-inline: 0.5625rem;
-  }
-
-  .hud-status {
-    max-width: 12rem;
-  }
-}
-
 /* --------------------------------------------------------- stacked layout */
 /* Narrow portrait screens: phones upright, tablets upright, slim windows. */
 
 @media (max-width: 820px) and (min-height: 501px), (max-width: 820px) and (orientation: portrait) {
   /* One compact block, capped to a centred column on tablets:
-     [brand ........ rep ⚙] [money | rate | guests  status] [mission .........] [rush] */
+     [brand ........ rep] [money ...... 🏆 📊 ⚙] [mission .........] [rush] */
   .hud-top {
     left: max(var(--sa-l), calc(50% - var(--hud-col) / 2));
     right: max(var(--sa-r), calc(50% - var(--hud-col) / 2));
@@ -1036,36 +1087,28 @@ body {
     flex: 0 0 auto;
   }
 
-  .hud-settings-btn {
+  /* a zero-height line break: money and the round buttons always start row two */
+  .hud-top::after {
+    content: "";
     order: 3;
-    align-self: center;
+    flex: 0 0 100%;
+    margin-top: calc(-1 * var(--hud-gap));
   }
 
-  /* the numbers get a row of their own, money never squeezed */
   .hud-res {
     order: 4;
-    flex: 1 0 100%;
+    flex: 1 1 auto;
     min-width: 0;
   }
 
-  .hud-res .hud-stat {
-    flex: 1 1 auto;
-  }
-
-  .hud-stat--money {
-    flex: 1.4 0 auto;
-  }
-
-  /* [status][mission ......]: the mission title gives way with an ellipsis */
-  .hud-status {
+  .hud-tools {
     order: 5;
-    flex: 0 1 auto;
-    max-width: 62%;
   }
 
+  /* the mission always gets a full row, so its text never shrinks to a stub */
   .hud-goal {
     order: 6;
-    flex: 1 1 0;
+    flex: 1 1 100%;
     min-width: 0;
     max-width: none;
   }
@@ -1166,14 +1209,6 @@ body {
   .hud-rep__body b {
     display: none;
   }
-
-  .hud-stat {
-    padding-inline: 0.4375rem;
-  }
-
-  .hud-stat small {
-    display: none;
-  }
 }
 
 /* Bigger text on a phone: the dock goes to two rows so every label
@@ -1229,10 +1264,6 @@ body {
   .hud-dock__sep {
     margin-inline: 0.0625rem;
   }
-
-  .hud-status {
-    padding-inline: 0.75rem;
-  }
 }
 
 /* ----------------------------------------------------------- short layout */
@@ -1253,8 +1284,7 @@ body {
   }
 
   .hud-brand small,
-  .hud-rep__body small,
-  .hud-stat small {
+  .hud-rep__body small {
     display: none;
   }
 
@@ -1320,10 +1350,22 @@ body {
 }
 
 /* Small phones on their side: the dock and the panel can't share the bottom
-   row, so the panel stops above the dock and every tab stays reachable. */
+   row, so, as on an upright phone, an open panel takes the full height and the
+   dock steps aside until it closes. */
 @media (orientation: landscape) and (max-height: 500px) and (max-width: 900px) {
   .hud-panel {
-    bottom: calc(var(--hud-dock-h, 3.75rem) + 0.375rem);
+    bottom: var(--sa-b);
+  }
+
+  .hud-dock {
+    transition:
+      opacity var(--dur-fast) var(--ease),
+      visibility var(--dur-fast) var(--ease);
+  }
+
+  .hud.has-panel .hud-dock {
+    opacity: 0;
+    visibility: hidden;
   }
 
   .hud-panel__body {
@@ -1342,8 +1384,9 @@ body {
     transform: none;
   }
 
-  .hud-settings-btn:hover .i,
-  .hud-dock__btn:active {
+  .hud-dock__btn:active,
+  .hud-dock__btn > span,
+  :is(.hud-brand, .hud-rep, .hud-tool, .hud-panel__close):active {
     transform: none;
   }
 }
@@ -1354,15 +1397,16 @@ body {
 
 .hud-card {
   display: grid;
-  grid-template-columns: 2.75rem 1fr;
+  grid-template-columns: 3rem 1fr;
   grid-template-areas:
     "icon main"
     "btn btn";
   gap: 0.625rem 0.75rem;
-  margin-bottom: 0.5rem;
+  margin-bottom: 0.625rem;
   padding: 0.75rem;
-  background: var(--t-paper);
-  border: 1px solid var(--t-line);
+  background: var(--hud-paper);
+  border: 2px solid var(--hud-line);
+  border-bottom-width: 4px;
   border-radius: var(--t-radius);
   transition: border-color var(--dur-fast) var(--ease);
 }
@@ -1372,7 +1416,7 @@ body {
 }
 
 .hud-card.is-owned {
-  border-color: #bfe6cf;
+  border-color: #9fd3b2;
 }
 
 .hud-card.is-flash {
@@ -1391,11 +1435,8 @@ body {
   grid-area: icon;
   display: grid;
   place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  border-radius: 0.75rem;
-  background: var(--t-cream);
-  font-size: 1.5rem;
+  width: 3rem;
+  height: 3rem;
 }
 
 .hud-card__main {
@@ -1405,36 +1446,37 @@ body {
 
 .hud-card__title {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
-  gap: 0.5rem;
-  font-weight: 700;
+  gap: 0.25rem 0.5rem;
+  font-weight: 800;
   font-size: 0.9375rem;
 }
 
 .hud-card__meta {
   flex: none;
-  padding: 0.0625rem 0.4375rem;
-  border-radius: 999px;
-  background: var(--t-cream);
-  font-size: 0.6875rem;
-  font-weight: 700;
-  color: var(--t-ink-soft);
-  white-space: nowrap;
+  max-width: 100%;
+  padding: 0.0625rem 0.5rem;
+  border-radius: 0.75rem;
+  background: #f8ecd4;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--hud-ink);
 }
 
 .hud-card p {
   margin-top: 0.125rem;
-  font-size: 0.78125rem;
+  font-size: 0.8125rem;
   line-height: 1.4;
   color: var(--t-ink-soft);
 }
 
 .hud-card__bar {
-  height: 0.25rem;
+  height: 0.5rem;
   margin-top: 0.5rem;
   border-radius: 99px;
-  background: var(--t-line);
+  background: var(--hud-line);
   overflow: hidden;
 }
 
@@ -1442,7 +1484,7 @@ body {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--t-green);
+  background: #2f9a57;
   transition: width var(--dur-base) var(--ease);
 }
 
@@ -1452,16 +1494,18 @@ body {
 
 /* --------------------------------------------------------------- buttons */
 
+/* chunky game buttons: outlined, a darker lip along the bottom, pressing sinks them */
 .btn {
-  min-height: 2.5rem;
-  padding: 0.5rem 1rem;
-  border: 0;
-  border-radius: 0.75rem;
-  background: var(--t-green);
-  color: #fff;
+  min-height: 2.75rem;
+  padding: 0.4375rem 1rem 0.5625rem;
+  border: 2px solid var(--hud-ink);
+  border-radius: 0.875rem;
+  background: #23824a;
+  color: #ffffff;
+  box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.2);
   font: inherit;
-  font-size: 0.875rem;
-  font-weight: 700;
+  font-size: 0.9375rem;
+  font-weight: 800;
   cursor: pointer;
   transition:
     background var(--dur-fast) var(--ease),
@@ -1469,41 +1513,46 @@ body {
 }
 
 .btn:hover:not(:disabled) {
-  background: var(--t-green-dark);
+  background: #2a9456;
 }
 
 .btn:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: translateY(2px);
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.2);
 }
 
 .btn:disabled {
-  background: #ece8e0;
-  color: #8a8578;
+  background: #eadfcb;
+  color: #6b5642;
+  border-color: #c9b597;
+  box-shadow: none;
   cursor: not-allowed;
 }
 
+/* can't afford it yet: warm, not grey, so it reads as "save up" rather than "locked" */
 .btn.is-poor:disabled {
-  background: #fbefdf;
-  color: #8f5f2c;
+  background: #fbe3c7;
+  color: #8a4718;
+  border-color: #dfa56f;
 }
 
 .btn--gold {
   background: var(--t-gold);
-  color: #3d2a00;
+  color: var(--hud-ink);
 }
 
 .btn--gold:hover:not(:disabled) {
-  background: #e9a91c;
+  background: #ffc94a;
 }
 
 .btn--ghost {
-  background: var(--t-paper);
-  color: var(--t-ink);
-  box-shadow: inset 0 0 0 1px var(--t-line);
+  background: var(--hud-paper);
+  color: var(--hud-ink);
+  box-shadow: inset 0 -3px 0 var(--hud-line);
 }
 
 .btn--ghost:hover:not(:disabled) {
-  background: var(--t-cream);
+  background: #ffffff;
 }
 
 .btn[hidden] {
@@ -1513,10 +1562,11 @@ body {
 /* ------------------------------------------------------------ flow chart */
 
 .hud-flow {
-  margin-bottom: 0.5rem;
+  margin-bottom: 0.625rem;
   padding: 0.25rem 0.75rem 0.75rem;
-  background: var(--t-paper);
-  border: 1px solid var(--t-line);
+  background: var(--hud-paper);
+  border: 2px solid var(--hud-line);
+  border-bottom-width: 4px;
   border-radius: var(--t-radius);
 }
 
@@ -1538,7 +1588,7 @@ body {
 .hud-flow__bar {
   height: 0.5rem;
   border-radius: 99px;
-  background: var(--t-line);
+  background: var(--hud-line);
   overflow: hidden;
 }
 
@@ -1612,6 +1662,9 @@ body {
 
 .hud-modal__card {
   width: min(22rem, 100%);
+  /* short screens (phones on their side): every dialog scrolls inside itself */
+  max-height: calc(100dvh - var(--sa-t) - var(--sa-b));
+  overflow-y: auto;
   padding: 1.5rem 1.25rem 1.25rem;
   text-align: center;
   background: var(--t-paper);
@@ -1619,16 +1672,17 @@ body {
   box-shadow: var(--t-shadow);
 }
 
-/* dialog emblem: a line icon in a soft gold disc */
+/* dialog emblem: a line icon on an outlined gold coin */
 .hud-modal__icon {
   display: grid;
   place-items: center;
   width: 3.5rem;
   height: 3.5rem;
-  margin: 0 auto 0.5rem;
+  margin: 0 auto 0.75rem;
   border-radius: 50%;
-  background: var(--t-gold-soft);
-  color: var(--t-gold-dark);
+  background: var(--t-gold);
+  box-shadow: var(--hud-lift);
+  color: var(--hud-ink);
   font-size: 1.625rem;
 }
 
@@ -1661,8 +1715,17 @@ body {
   height: 1em;
 }
 
+/* item icons in every panel sit on a round badge tinted with their colour,
+   the same as the dock's tab badges (see badge() in hud.ts) */
+.hud .hud-badge {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tab-hue, var(--t-gold)) 24%, #ffffff);
+}
+
 .hud-card__icon {
-  font-size: 1.875rem;
+  font-size: 1.625rem;
 }
 
 /* duotone fills. Coloured icons (ICON_HUES in icons.ts) show their own colour at
@@ -1686,15 +1749,15 @@ body {
   fill-opacity: 1;
 }
 
-/* dialog emblems stay gold on their gold disc */
+/* dialog emblems: ink line, pale gold fill, on their gold coin */
 .hud-modal__icon .i,
 .hud-modal__icon .i.hued {
-  color: var(--t-gold-dark);
+  color: var(--hud-ink);
 }
 
 .hud-modal__icon .i .duo,
 .hud-modal__icon .i.hued .duo {
-  fill: var(--t-gold);
+  fill: #ffe7a3;
   fill-opacity: 1;
 }
 
@@ -1780,7 +1843,7 @@ body {
 }
 
 .hud-lang button.is-on {
-  background: var(--t-red);
+  background: #c83a2a;
   color: #fff;
 }
 
@@ -2003,11 +2066,9 @@ body {
 /* a city that isn't released yet: a friendly note over faded pins, not a padlock */
 .hud-map__lock.is-soon {
   z-index: 2;
-  background: rgba(255, 255, 255, 0.96);
-  color: var(--t-ink);
-  box-shadow:
-    0 0 0 1px var(--t-hair),
-    var(--t-shadow-sm);
+  background: var(--hud-paper);
+  color: var(--hud-ink);
+  box-shadow: var(--hud-lift);
 }
 
 .hud-map__canvas.is-soon .hud-pin {
@@ -2102,10 +2163,9 @@ body {
   width: 2.625rem;
   height: 2.625rem;
   border-radius: 50%;
-  background: var(--t-paper);
   border: 0.1875rem solid #b9b2a4;
   box-shadow: 0 2px 8px rgba(38, 35, 47, 0.14);
-  font-size: 1.5rem;
+  font-size: 1.375rem;
   transition: transform var(--dur-fast) var(--ease);
 }
 
@@ -2261,7 +2321,7 @@ body {
     width: 2.125rem;
     height: 2.125rem;
     border-width: 0.15625rem;
-    font-size: 1.25rem;
+    font-size: 1.125rem;
   }
 
   .hud-pin__name {
@@ -2366,7 +2426,9 @@ body {
 }
 
 .hud-daily__icon {
-  font-size: 1.625rem;
+  width: 2.75rem;
+  height: 2.75rem;
+  font-size: 1.5rem;
 }
 
 .hud-daily__day.is-big {
@@ -2479,9 +2541,10 @@ body {
   align-items: center;
   gap: 0.75rem;
   padding: 0.75rem;
-  border-radius: 1rem;
-  background: var(--t-paper);
-  box-shadow: 0 0 0 1px var(--t-line);
+  border: 2px solid var(--hud-line);
+  border-bottom-width: 4px;
+  border-radius: var(--t-radius);
+  background: var(--hud-paper);
 }
 
 .hud-shop__item.is-owned {
@@ -2493,9 +2556,7 @@ body {
   place-items: center;
   width: 2.75rem;
   height: 2.75rem;
-  border-radius: 0.75rem;
-  background: var(--t-cream);
-  font-size: 1.875rem;
+  font-size: 1.5rem;
 }
 
 .hud-shop__item b {
@@ -2536,6 +2597,382 @@ body {
 
   .hud-shop__item .btn {
     grid-column: 1 / -1;
+  }
+}
+
+/* ------------------------------------------------------- leaderboard, stats */
+
+.hud-board,
+.hud-stats {
+  position: relative;
+  display: grid;
+  gap: 0.75rem;
+  width: min(34rem, 100%);
+}
+
+.hud-board .hud-panel__close,
+.hud-stats .hud-panel__close {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+}
+
+.hud-board > h2,
+.hud-stats > h2,
+.hud-board > .hud-modal__icon,
+.hud-stats > .hud-modal__icon {
+  margin-block: 0;
+}
+
+/* the board picker: the settings toggle, stretched to share the width */
+.hud-board__tabs {
+  justify-self: stretch;
+}
+
+.hud-board__tabs button {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 2.5rem;
+  font-size: 0.8125rem;
+}
+
+.hud-board__soon {
+  display: inline-block;
+  margin-left: 0.3125rem;
+  padding: 0 0.375rem;
+  border-radius: 999px;
+  background: var(--t-blue);
+  color: #ffffff;
+  font-size: 0.625rem;
+  font-style: normal;
+  line-height: 1.5;
+  vertical-align: 0.1em;
+}
+
+.hud-board__about {
+  font-size: 0.875rem;
+}
+
+.hud-board__body {
+  text-align: left;
+}
+
+.hud-board__list {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hud-board__row {
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.5rem 0.75rem 0.5rem 0.5rem;
+  border: 2px solid var(--hud-line);
+  border-radius: 999px;
+  background: var(--hud-paper);
+}
+
+/* you: a gold row with an ink outline, so it's found at a glance (and by its "You" tag) */
+.hud-board__row.is-me {
+  border-color: var(--hud-ink);
+  background: #ffefc2;
+}
+
+.hud-board__rank {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background: #f8ecd4;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* the top three: gold, silver and bronze coins */
+.hud-board__rank.is-1,
+.hud-board__rank.is-2,
+.hud-board__rank.is-3 {
+  box-shadow: var(--hud-edge);
+  color: var(--hud-ink);
+}
+
+.hud-board__rank.is-1 {
+  background: var(--t-gold);
+}
+
+.hud-board__rank.is-2 {
+  background: #d9dde3;
+}
+
+.hud-board__rank.is-3 {
+  background: #e2a46c;
+}
+
+.hud-board__name {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.hud-board__name b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 800;
+}
+
+.hud-board__name small {
+  flex: none;
+  padding: 0 0.4375rem;
+  border-radius: 999px;
+  background: var(--hud-ink);
+  color: #ffffff;
+  font-size: 0.6875rem;
+  font-weight: 800;
+  line-height: 1.6;
+}
+
+.hud-board__lv {
+  padding: 0.0625rem 0.5rem;
+  border-radius: 999px;
+  background: #f8ecd4;
+  font-size: 0.75rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.hud-board__score {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #1d7a45;
+  white-space: nowrap;
+}
+
+.hud-board__pin {
+  margin: 0.875rem 0.25rem 0.375rem;
+  font-size: 0.875rem;
+  font-weight: 800;
+}
+
+/* loading, offline, empty and "coming soon" all read the same way */
+.hud-board__note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 1.5rem 1rem;
+  border: 2px dashed var(--hud-line);
+  border-radius: 1rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.hud-board__note .i {
+  flex: none;
+  font-size: 1.25rem;
+}
+
+.hud-board__guest {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-radius: 1rem;
+  background: #f8ecd4;
+}
+
+.hud-board__guest p {
+  font-size: 0.8125rem;
+}
+
+/* stats: eight headline tiles, two or four to a row */
+.hud-stats__tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.hud-stats__tile {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-width: 0;
+  padding: 0.625rem;
+  border: 2px solid var(--hud-line);
+  border-bottom-width: 4px;
+  border-radius: var(--t-radius);
+  background: var(--hud-paper);
+}
+
+.hud-stats__icon {
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  font-size: 1.375rem;
+}
+
+.hud-stats__text {
+  display: grid;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.hud-stats__text small {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--t-ink-soft);
+}
+
+.hud-stats__text b {
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-stats__text .hud-stats__sub {
+  font-weight: 600;
+}
+
+.hud-stats__section {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 2px solid var(--hud-line);
+  border-bottom-width: 4px;
+  border-radius: var(--t-radius);
+  background: var(--hud-paper);
+  text-align: left;
+}
+
+.hud-stats__section h3 {
+  font-size: 0.875rem;
+  font-weight: 800;
+}
+
+.hud-stats__chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 6.5rem;
+  padding: 0.375rem 0.375rem 0;
+  border-bottom: 2px solid var(--hud-ink);
+}
+
+.hud-stats__bar {
+  flex: 1 1 0;
+  min-height: 2px;
+  height: var(--h);
+  border-radius: 0.25rem 0.25rem 0 0;
+  background: var(--hud-line);
+}
+
+.hud-stats__bar.is-top {
+  background: var(--t-gold);
+  box-shadow: inset 0 0 0 1.5px var(--hud-ink);
+}
+
+.hud-stats__axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--t-ink-soft);
+}
+
+.hud-stats__sales {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hud-stats__sales li {
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 7.5rem) minmax(2rem, 1fr) auto;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.hud-stats__dish {
+  width: 2.25rem;
+  height: 2.25rem;
+  font-size: 1.25rem;
+}
+
+.hud-stats__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.hud-stats__meter {
+  height: 0.625rem;
+  border-radius: 999px;
+  background: #f8ecd4;
+  overflow: hidden;
+}
+
+.hud-stats__meter i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #2f9a57;
+}
+
+.hud-stats__sales b {
+  font-size: 0.8125rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hud-stats__empty {
+  padding: 0.75rem;
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+@media (min-width: 40rem) {
+  .hud-stats__tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .hud-stats__tile {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 26rem) {
+  .hud-board__row {
+    grid-template-columns: 2rem minmax(0, 1fr) auto;
+    gap: 0.5rem;
+  }
+
+  .hud-board__lv {
+    display: none;
+  }
+
+  .hud-stats__sales li {
+    grid-template-columns: 2.25rem minmax(0, 1fr) auto;
+  }
+
+  .hud-stats__meter {
+    display: none;
   }
 }
 
@@ -2703,17 +3140,16 @@ body {
   display: grid;
   gap: 0.5rem;
   padding: 0.75rem 0.875rem;
-  border-radius: 1rem;
-  background: var(--t-paper);
-  box-shadow: 0 0 0 1px var(--t-line);
+  border: 2px solid var(--hud-line);
+  border-bottom-width: 4px;
+  border-radius: var(--t-radius);
+  background: var(--hud-paper);
 }
 
 .hud-settings h3 {
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--t-ink-soft);
+  color: var(--hud-ink);
 }
 
 .hud-settings p {
@@ -3174,10 +3610,8 @@ body {
     width: var(--rail-w);
     padding: 0.25rem;
     border-radius: 1.25rem;
-    background: var(--t-glass);
-    box-shadow:
-      0 0 0 1px var(--t-hair),
-      var(--t-shadow-sm);
+    background: var(--hud-paper);
+    box-shadow: var(--hud-lift);
     pointer-events: auto;
   }
 
@@ -3199,7 +3633,7 @@ body {
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
-    font-size: 0.625rem;
+    font-size: 0.6875rem;
   }
 
   .hud-dock__sep {
@@ -3245,5 +3679,86 @@ body {
 
   .hud.is-visiting .hud-toasts {
     bottom: calc(var(--sa-b) + 9rem);
+  }
+}
+
+/* Disaster Warning Banner */
+.hud-disaster-banner {
+  position: fixed;
+  top: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 200;
+  animation: slideDown 0.3s ease;
+}
+
+@keyframes slideDown {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -1rem);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.hud-disaster-banner__content {
+  background: linear-gradient(135deg, #FF6B6B, #EE5A52);
+  color: white;
+  padding: 0.75rem 1.5rem;
+  border-radius: 2rem;
+  box-shadow: 0 4px 12px rgba(255, 107, 107, 0.4);
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.hud-disaster-banner__icon {
+  font-size: 1.25rem;
+  animation: pulse 2s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.7; transform: scale(1.1); }
+}
+
+.hud-disaster-banner__text {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.hud-disaster-banner__dismiss {
+  background: rgba(255, 255, 255, 0.2);
+  border: none;
+  color: white;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: all 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hud-disaster-banner__dismiss:hover {
+  background: rgba(255, 255, 255, 0.3);
+  transform: scale(1.1);
+}
+
+.hud-disaster-banner__dismiss:active {
+  transform: scale(0.9);
+}
+
+/* Responsive adjustments */
+@media (max-width: 768px) {
+  .hud-disaster-banner {
+    width: calc(100% - 2rem);
+    left: 1rem;
+    transform: none;
   }
 }

@@ -189,6 +189,50 @@ export function parseState(raw: unknown, now: number = Date.now()): GameState {
           );
         })
       : [],
+    stats: parseStatistics(raw.stats),
+    sessionStartedAt: num(raw.sessionStartedAt, now, 0, now),
+  };
+}
+
+function parseStatistics(raw: unknown): GameState["stats"] {
+  if (!isRecord(raw)) {
+    return {
+      tipsCollected: 0,
+      playTimeSeconds: 0,
+      bestSeller: null,
+      dishSales: {},
+      ordersByHour: Array(24).fill(0),
+      fastestOrderSec: null,
+      dishesMastered: 0,
+    };
+  }
+
+  const dishSales: Partial<Record<DishId, number>> = {};
+  if (isRecord(raw.dishSales)) {
+    for (const d of DISHES) {
+      const count = Math.floor(num(raw.dishSales[d.id], 0, 0));
+      if (count > 0) dishSales[d.id] = count;
+    }
+  }
+
+  let bestSeller: GameState["stats"]["bestSeller"] = null;
+  if (isRecord(raw.bestSeller) && typeof raw.bestSeller.dish === "string" && typeof raw.bestSeller.count === "number") {
+    bestSeller = { dish: raw.bestSeller.dish as DishId, count: raw.bestSeller.count };
+  }
+
+  const ordersByHour = Array.isArray(raw.ordersByHour)
+    ? raw.ordersByHour.map((v: unknown) => Math.floor(num(v, 0, 0))).slice(0, 24)
+    : Array(24).fill(0);
+  while (ordersByHour.length < 24) ordersByHour.push(0);
+
+  return {
+    tipsCollected: num(raw.tipsCollected, 0, 0),
+    playTimeSeconds: num(raw.playTimeSeconds, 0, 0),
+    bestSeller,
+    dishSales,
+    ordersByHour,
+    fastestOrderSec: raw.fastestOrderSec === null ? null : num(raw.fastestOrderSec, null as never, 0),
+    dishesMastered: Math.floor(num(raw.dishesMastered, 0, 0)),
   };
 }
 

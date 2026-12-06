@@ -42,28 +42,6 @@ export function puffyDome(g: G, x: number, y: number, rx: number, ry: number, h:
   }
 }
 
-/** A soft rounded tier for chubby conifers: a fat triangle with a round tip. */
-export function roundTier(g: G, x: number, by: number, w: number, h: number, color: number): void {
-  g.fillStyle(color, 1);
-  g.fillPoints(
-    [
-      { x: x - w, y: by },
-      { x: x - w * 0.55, y: by - h * 0.55 },
-      { x: x - w * 0.18, y: by - h * 0.92 },
-      { x: x + w * 0.18, y: by - h * 0.92 },
-      { x: x + w * 0.55, y: by - h * 0.55 },
-      { x: x + w, y: by },
-    ],
-    true,
-  );
-  g.fillCircle(x, by - h * 0.86, w * 0.26);
-  g.fillEllipse(x, by, w * 2, h * 0.28);
-  g.fillStyle(shade(color, 0.84), 1);
-  g.fillPoints([{ x: x + 2, y: by + 2 }, { x: x + w, y: by }, { x: x + w * 0.55, y: by - h * 0.55 }, { x: x + w * 0.18, y: by - h * 0.9 }], true);
-  g.fillStyle(0xffffff, 0.2);
-  g.fillEllipse(x - w * 0.4, by - h * 0.35, w * 0.45, h * 0.25);
-}
-
 /** A glossy vertical sheen band on a rounded metal/stone form: soft wide stripe plus a bright core. */
 export function sheen(g: G, x: number, y: number, w: number, h: number, alpha = 0.4): void {
   g.fillStyle(0xffffff, alpha * 0.55);

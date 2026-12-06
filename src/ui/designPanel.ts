@@ -36,7 +36,7 @@ import { useTycoon } from "@state/tycoon-store";
 import { playSfx } from "../audio/soundscape";
 import { emit, on, type DesignPick, type DesignTool } from "./bus";
 import { icon } from "./icons";
-import { previewSrc } from "./previews";
+import { importSignature } from "@game/tycoon/signatureSharing";
 
 type PanelRoom = DesignRoom | "garden";
 type Section = "floor" | "wall" | "furniture" | "finish" | "layout" | "decor" | "signature";
@@ -225,6 +225,21 @@ export class DesignPanel {
         }
         break;
       }
+      case "design-import-signature": {
+        const input = this.body?.querySelector("#dz-sig-import") as HTMLInputElement;
+        const code = input?.value.trim();
+        if (code) {
+          const result = importSignature(code);
+          if (result.ok) {
+            store.applySignature(code);
+            playSfx("tip");
+            input.value = "";
+          } else {
+            playSfx("deny");
+          }
+        }
+        break;
+      }
       default:
         return false;
     }
@@ -355,8 +370,7 @@ export class DesignPanel {
       node.className = "dz-tile dz-tile--decor";
       node.dataset.action = "design-decor";
       node.dataset.id = d.id;
-      const src = previewSrc(d.asset);
-      node.innerHTML = `<span class="dz-thumb">${src ? `<img src="${src}" alt="" />` : ""}</span><b>${escapeHtml(s.decor[d.id])}</b><small class="dz-charm">+${d.charm} ${icon("star")}</small><small data-dz-price></small>`;
+      node.innerHTML = `<span class="dz-thumb"></span><b>${escapeHtml(s.decor[d.id])}</b><small class="dz-charm">+${d.charm} ${icon("star")}</small><small data-dz-price></small>`;
       const priceEl = node.querySelector("[data-dz-price]") as HTMLElement;
       grid.append(node);
       this.tiles.push({
@@ -408,6 +422,18 @@ export class DesignPanel {
       </div>
     `;
     catalog.append(saveForm);
+
+    // Import signature form
+    const importForm = document.createElement("div");
+    importForm.className = "dz-save-form";
+    importForm.innerHTML = `
+      <h4>${escapeHtml(s.importSignature ?? "Import Look")}</h4>
+      <div class="dz-name-input">
+        <input type="text" id="dz-sig-import" maxlength="128" placeholder="${escapeHtml(s.signatureCodePlaceholder ?? "Paste code here")}" />
+        <button type="button" class="btn" data-action="design-import-signature">${escapeHtml(s.import ?? "Import")}</button>
+      </div>
+    `;
+    catalog.append(importForm);
 
     // List of saved signatures
     const list = document.createElement("div");

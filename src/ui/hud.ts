@@ -46,7 +46,7 @@ import {
   type BranchState,
 } from "@game/tycoon/economy";
 import { formatHours, formatMoney } from "@game/tycoon/format";
-import { GOALS, goalAvailable, nextGoal } from "@game/tycoon/goals";
+import { GOALS, goalAvailable, nextGoal, type GoalId } from "@game/tycoon/goals";
 import { branchCount, cityUnlocked, incomeBonus, isVisiting, totalIncomePerMin, type Failure, type GameState } from "@game/tycoon/state";
 import { SHOP_BY_ID, SHOP_ITEMS, canBuy, itemCash, type ShopItem, type ShopItemId } from "@game/tycoon/shop";
 import { paymentProvider, priceLabel } from "@game/tycoon/payments";
@@ -57,9 +57,12 @@ import { on, type UiTab } from "./bus";
 import { cityMapSvg } from "./cityMaps";
 import { loginWithGoogle, signOut } from "@sb/auth";
 import { account } from "@sb/tycoonCloud";
-import { ICON_HUES, icon, type IconName } from "./icons";
+import { ICON_HUES, icon, iconBadge as badge, type IconName } from "./icons";
 import { art } from "./art";
 import { DesignPanel } from "./designPanel";
+import { boardAbout, boardBody, boardTabs, loadBoard, type BoardData } from "./leaderboard";
+import { statisticsBody } from "./statistics";
+import type { BoardType } from "@sb/leaderboards";
 import { TEXT_SCALES, applyTextScale, getTextScale, parseTextScale, setTextScale } from "./textScale";
 import {
   VOLUME_CHANNELS,
@@ -83,6 +86,33 @@ const TABS: readonly { id: UiTab; icon: IconName; label: () => string }[] = [
   { id: "branches", icon: "map", label: () => S().ui.map },
   { id: "goals", icon: "goals", label: () => S().ui.goals },
 ];
+
+/** Each goal's card shows the icon of what it asks for. */
+const GOAL_ICON: Readonly<Record<GoalId, IconName>> = {
+  build_kitchen: "kitchen",
+  build_dining: "dining",
+  hire_chef: "chef",
+  hire_waiter: "waiter",
+  serve_25: "guests",
+  decor_1: "design",
+  menu_3: "kopi_susu",
+  tables_4: "seat",
+  tools_3: "tools",
+  lot_2: "lot2",
+  vip_1: "vip",
+  serve_500: "bell",
+  lot_3: "lot3",
+  branch_2: "monas",
+  parking_1: "parking",
+  lot_4: "lot4",
+  office_1: "office",
+  city_bandung: "dago",
+  branches_6: "pin",
+  city_yogyakarta: "malioboro",
+  city_surabaya: "tunjungan",
+  city_bali: "seminyak",
+  branch_all: "trophy",
+};
 
 /** Tabs that sit with the rewards on the phone's right rail (the rest go left). */
 const WORLD_TABS: ReadonlySet<string> = new Set(["branches", "goals"]);
@@ -205,6 +235,10 @@ export class Hud {
   private lastErrorAt = 0;
   /** The Design tab's content; collapses the panel to a slim bar while placing things. */
   private readonly design = new DesignPanel({ setPeek: (on) => this.panel.classList.toggle("is-peek", on) });
+  /** The open leaderboard board, what it last loaded, and a counter so a slow load can't overwrite a newer one. */
+  private board: BoardType = "lifetime";
+  private boardData: BoardData = { kind: "loading" };
+  private boardRequest = 0;
 
   constructor(mount: HTMLElement) {
     applyTextScale(getTextScale());
@@ -254,6 +288,7 @@ export class Hud {
 
     this.root.append(this.top, this.visit, this.dock, this.panel, this.map, this.toasts, this.modal);
     mount.append(this.root);
+
     this.renderChrome();
     this.watchLayout();
     this.watchLayers();
@@ -278,7 +313,10 @@ export class Hud {
       if (this.tab && this.tab !== "branches") this.open(this.tab);
       if (this.map.getAttribute("aria-hidden") === "false") this.renderMap();
       const off = useTycoon.getState().offline;
-      if (this.modal.querySelector(".hud-settings") && this.modal.getAttribute("aria-hidden") === "false") this.showSettings();
+      const dialogOpen = this.modal.getAttribute("aria-hidden") === "false";
+      if (this.modal.querySelector(".hud-settings") && dialogOpen) this.showSettings();
+      if (this.modal.querySelector(".hud-board") && dialogOpen) this.renderLeaderboard();
+      if (this.modal.querySelector(".hud-stats") && dialogOpen) this.showStatistics();
       const profileOpen = this.modal.querySelector(".hud-profile");
       if (profileOpen && this.modal.getAttribute("aria-hidden") === "false") this.showProfile(!useTycoon.getState().game.profile);
       else if (off && this.modal.getAttribute("aria-hidden") === "false") this.showOffline(off.amount, off.hours);
@@ -367,14 +405,21 @@ export class Hud {
     this.brand.innerHTML = `
       <img class="hud-brand__mark" src="/assets/brand/juragan-logo.png" alt="" width="40" height="40" />
       <span class="hud-brand__text"><b data-warung-name>Juragan</b><small>${icon("pin")}<span data-branch></span></small></span>`;
+    const tool = (action: string, name: IconName, label: string): string =>
+      `<button type="button" class="hud-tool" data-action="${action}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${icon(name)}</button>`;
     this.stats.innerHTML = `
       <div class="hud-res" role="group" aria-label="${escapeHtml(s.statsLabel)}">
-        <div class="hud-stat hud-stat--money"><span class="hud-coin" aria-hidden="true">${art("coin")}</span><b data-money></b></div>
-        <div class="hud-stat" title="${escapeHtml(s.perMin)}">${icon("rate", "i hud-stat__icon")}<b data-rate></b><small>${escapeHtml(s.perMin)}</small></div>
-        <div class="hud-stat" title="${escapeHtml(s.served)}">${icon("guests", "i hud-stat__icon")}<b data-guests></b><small>${escapeHtml(s.served)}</small></div>
+        <span class="hud-res__coin">${icon("coin")}</span>
+        <span class="hud-res__nums">
+          <b data-money></b>
+          <small class="hud-res__rate">+<span data-rate></span>${escapeHtml(s.perMin)}</small>
+        </span>
       </div>
-      <button class="hud-status" data-status type="button"><span data-status-text></span></button>
-      <button type="button" class="hud-settings-btn" data-action="settings" aria-label="${escapeHtml(s.settingsTitle)}" title="${escapeHtml(s.settingsTitle)}">${icon("settings")}</button>`;
+      <div class="hud-tools">
+        ${tool("leaderboard", "trophy", s.leaderboardTitle)}
+        ${tool("statistics", "chart", s.statisticsTitle)}
+        ${tool("settings", "settings", s.settingsTitle)}
+      </div>`;
     this.visit.innerHTML = `
       <div class="hud-visit__text"><b>${icon("pin")}<span data-visit-title></span></b><small data-visit-note></small></div>
       <div class="hud-visit__actions">
@@ -385,7 +430,7 @@ export class Hud {
       <span class="hud-rep__lv" data-rep-lv></span>
       <span class="hud-rep__body"><b data-rep-title></b><span class="hud-rep__bar"><i data-rep-bar></i></span><small data-rep-bonus></small></span>`;
     this.rep.title = s.repHint;
-    this.goalBar.innerHTML = `<span class="hud-goal__tag">${escapeHtml(s.nextGoal)}</span><span data-goal-title></span><button type="button" data-action="claim-goal" class="btn btn--gold"></button>`;
+    this.goalBar.innerHTML = `<span class="hud-goal__tag">${icon("goals")}${escapeHtml(s.nextGoal)}</span><span data-goal-title></span><button type="button" data-action="claim-goal" class="btn btn--gold"></button>`;
     this.dock.setAttribute("aria-label", s.dockLabel);
     const tabButton = (t: (typeof TABS)[number], i: number): HTMLElement => {
       const b = el("button", "hud-dock__btn", `<span>${icon(t.icon)}</span><small>${escapeHtml(t.label())}</small>`);
@@ -515,15 +560,14 @@ export class Hud {
   private refresh(): void {
     const st = useTycoon.getState();
     const g = st.game;
-    const b = branchOf(g);
     const s = S();
     const def = BRANCH_BY_ID[g.activeBranch];
 
     setText(this.top.querySelector("[data-branch]"), `${def.name}, ${CITY_BY_ID[def.city].name}`);
     setText(this.top.querySelector("[data-money]"), formatMoney(g.money));
     setText(this.top.querySelector("[data-warung-name]"), g.profile?.name ?? "Juragan");
-    setText(this.top.querySelector("[data-rate]"), formatMoney(totalRate(g)));
-    setText(this.top.querySelector("[data-guests]"), g.customersServed.toLocaleString(lang() === "id" ? "id-ID" : "en-US"));
+    setText(this.top.querySelector("[data-rate]"), formatMoney(totalRate(g)))
+
     // reputation and today's gift
     const lv = repLevel(g.lifetimeEarned);
     setText(this.rep.querySelector("[data-rep-lv]"), fmt(s.ui.repLevel, { n: lv }));
@@ -534,19 +578,7 @@ export class Hud {
     const dot = this.dock.querySelector<HTMLElement>("[data-gift-dot]");
     if (dot) dot.hidden = !dailyStatus(g.daily, Date.now()).available;
 
-    const status = this.top.querySelector<HTMLButtonElement>("[data-status]");
-    const missing = missingToOpen(b);
     const visiting = isVisiting(g);
-    if (status) {
-      status.classList.toggle("is-open", !visiting && missing.length === 0);
-      status.classList.toggle("is-visiting", visiting);
-      const first = missing[0];
-      // the chip draws its own coloured dot, so drop the "● " the strings carry
-      const label = (visiting ? s.ui.visiting : first ? `${s.ui.closed} — ${s.missing[first]}` : s.ui.open).replace(/^●\s*/, "");
-      setText(status.querySelector("[data-status-text]"), label);
-      if (status.title !== label) status.title = label;
-      status.dataset.action = visiting ? "map" : first ? "fix-open" : "";
-    }
     this.refreshVisit(g, visiting);
 
     const goal = nextGoal(g);
@@ -562,6 +594,8 @@ export class Hud {
       }
       this.goalBar.classList.toggle("is-done", done);
     }
+
+    this.updateDisasterWarnings(g);
 
     const mapOpen = this.map.getAttribute("aria-hidden") === "false";
     this.root.classList.toggle("has-panel", this.panel.getAttribute("aria-hidden") === "false");
@@ -583,6 +617,67 @@ export class Hud {
       this.lastErrorAt = st.lastError.at;
       this.toast(reasonText(st.lastError.failure), "error");
       playSfx("deny");
+    }
+  }
+
+  /** Display active disaster warning banners. */
+  private updateDisasterWarnings(g: GameState): void {
+    const branch = g.branches[g.activeBranch];
+    if (!branch) return;
+
+    // Check for active disasters from game state
+    const activeDisasters = (g.activeDisasters || []).filter(d =>
+      d.branchId === g.activeBranch && Date.now() < d.endsAt
+    );
+
+    let disasterBanner = this.root.querySelector<HTMLElement>(".hud-disaster-banner");
+
+    if (activeDisasters.length > 0) {
+      const disaster = activeDisasters[0]; // Show first active disaster
+      if (!disaster) return; // Type guard
+
+      if (!disasterBanner) {
+        disasterBanner = el("div", "hud-disaster-banner");
+        // Insert at top of root, below header
+        const header = this.root.querySelector(".hud-top");
+        if (header?.nextSibling) {
+          this.root.insertBefore(disasterBanner, header.nextSibling);
+        } else {
+          this.root.appendChild(disasterBanner);
+        }
+      }
+
+      const s = S().ui;
+      const disasterLabel = disaster.type === "health_inspection"
+        ? (s.disasterHealthInspection || "Health Inspection")
+        : disaster.type === "staff_burnout"
+        ? (s.disasterStaffBurnout || "Staff Burnout")
+        : (s.disasterMarketCompetition || "Market Competition");
+
+      const timeLeft = Math.ceil((disaster.endsAt - Date.now()) / 60000); // minutes
+
+      disasterBanner.innerHTML = `
+        <div class="hud-disaster-banner__content">
+          <span class="hud-disaster-banner__icon">⚠️</span>
+          <div class="hud-disaster-banner__text">
+            <strong>${escapeHtml(s.disasterWarning || "Warning")}</strong>
+            ${escapeHtml(disasterLabel)} (${timeLeft}m left)
+          </div>
+          <button class="hud-disaster-banner__dismiss" data-disaster-id="${disaster.type}">
+            ${escapeHtml(s.dismiss || "Dismiss")}
+          </button>
+        </div>
+      `;
+
+      // Wire dismiss button
+      const dismissBtn = disasterBanner.querySelector<HTMLButtonElement>(".hud-disaster-banner__dismiss");
+      if (dismissBtn) {
+        dismissBtn.onclick = () => {
+          if (disasterBanner) disasterBanner.style.display = "none";
+        };
+      }
+    } else if (disasterBanner) {
+      disasterBanner.remove();
     }
   }
 
@@ -617,7 +712,7 @@ export class Hud {
     const s = S().ui;
     const g = useTycoon.getState().game;
     const def = BRANCH_BY_ID[g.activeBranch];
-    const c = this.cardShell(art(def.id), def.name, fmt(s.needBranchHere, { name: def.name }), `visit-${def.id}`);
+    const c = this.cardShell(def.id, def.name, fmt(s.needBranchHere, { name: def.name }), `visit-${def.id}`);
     c.node.querySelector(".hud-card__bar")?.remove();
     c.btn.dataset.action = "branch-open";
     c.btn.dataset.id = def.id;
@@ -717,6 +812,18 @@ export class Hud {
       case "settings":
         playSfx("open");
         this.showSettings();
+        break;
+      case "leaderboard":
+        playSfx("click");
+        this.showLeaderboard();
+        break;
+      case "statistics":
+        playSfx("click");
+        this.showStatistics();
+        break;
+      case "lb-board":
+        playSfx("click");
+        this.showLeaderboard(id as BoardType);
         break;
       case "edit-profile":
         this.showProfile(false);
@@ -854,7 +961,9 @@ export class Hud {
     }
     this.toggleMap(false);
     const meta = TABS.find((t) => t.id === tab);
-    this.panelTitle.innerHTML = meta ? `${icon(meta.icon, "i hud-panel__icon")}<span>${escapeHtml(meta.label())}</span>` : "";
+    const isSoon = tab === "design" && !featureReleased("design");
+    const soonBadge = isSoon ? `<span class="hud-panel__soon">${escapeHtml(S().ui.soonShort)}</span>` : "";
+    this.panelTitle.innerHTML = meta ? `${icon(meta.icon, "i hud-panel__icon")}<span>${escapeHtml(meta.label())}</span>${soonBadge}` : "";
     this.panel.setAttribute("aria-hidden", "false");
 
     const visitingHere = isVisiting(useTycoon.getState().game);
@@ -907,11 +1016,12 @@ export class Hud {
     return sec;
   }
 
-  private cardShell(icon: string, title: string, desc: string, cardId: string) {
+  /** A panel card, headed by the item's own icon. */
+  private cardShell(iconName: IconName, title: string, desc: string, cardId: string) {
     const node = el("article", "hud-card");
     node.dataset.card = cardId;
     node.innerHTML = `
-      <div class="hud-card__icon">${icon}</div>
+      ${badge(iconName, "hud-card__icon")}
       <div class="hud-card__main">
         <div class="hud-card__title">${escapeHtml(title)}<span class="hud-card__meta"></span></div>
         <p>${escapeHtml(desc)}</p>
@@ -932,7 +1042,7 @@ export class Hud {
     for (const lot of LOTS) {
       const sec = this.section(s.lot[lot.number], lot.number === 1 ? s.ui.yourFirstBuilding : fmt(s.ui.lotN, { n: lot.number }));
       for (const f of FACILITIES.filter((x) => x.lot === lot.number)) {
-        const c = this.cardShell(art(f.id), s.facility[f.id].name, s.facility[f.id].blurb, f.id);
+        const c = this.cardShell(f.id, s.facility[f.id].name, s.facility[f.id].blurb, f.id);
         c.btn.dataset.action = "facility";
         c.btn.dataset.id = f.id;
         this.addCard(
@@ -998,7 +1108,7 @@ export class Hud {
 
     for (const role of ["chef", "waiter"] as const) {
       const def = STAFF[role];
-      const c = this.cardShell(art(role), s.staff[role].name, s.staff[role].desc, role);
+      const c = this.cardShell(role, s.staff[role].name, s.staff[role].desc, role);
       c.btn.dataset.action = "hire";
       c.btn.dataset.id = role;
       this.addCard({
@@ -1033,7 +1143,7 @@ export class Hud {
       },
     });
     for (const d of DISHES) {
-      const c = this.cardShell(art(d.id), d.name, "", d.id);
+      const c = this.cardShell(d.id, d.name, "", d.id);
       c.btn.dataset.action = "dish";
       c.btn.dataset.id = d.id;
       this.addCard({
@@ -1069,7 +1179,7 @@ export class Hud {
     this.panelBody.append(el("p", "hud-note", escapeHtml(s.ui.landNote)));
     for (const lot of LOTS) {
       const unlocks = FACILITIES.filter((f) => f.lot === lot.number).map((f) => s.facility[f.id].name).join(" · ");
-      const c = this.cardShell(art("plot"), `${lot.number}. ${s.lot[lot.number]}`, unlocks, `lot${lot.number}`);
+      const c = this.cardShell(`lot${lot.number}`, `${lot.number}. ${s.lot[lot.number]}`, unlocks, `lot${lot.number}`);
       c.btn.dataset.action = "lot";
       this.addCard({
         node: c.node,
@@ -1104,7 +1214,7 @@ export class Hud {
   private goalsTab(): void {
     const s = S();
     for (const goal of GOALS) {
-      const c = this.cardShell(art("flag"), s.goal[goal.id], fmt(s.ui.reward, { amount: formatMoney(goal.reward) }), goal.id);
+      const c = this.cardShell(GOAL_ICON[goal.id], s.goal[goal.id], fmt(s.ui.reward, { amount: formatMoney(goal.reward) }), goal.id);
       c.btn.dataset.action = "claim-goal";
       c.btn.dataset.id = goal.id;
       c.node.querySelector(".hud-card__bar")?.remove();
@@ -1192,7 +1302,7 @@ export class Hud {
                 const here = g.activeBranch === l.id;
                 return `<button type="button" class="hud-pin ${mine ? "is-mine" : ""} ${here ? "is-here" : ""} ${this.mapSelected === l.id ? "is-sel" : ""}"
                   style="left:${l.map.x}%;top:${l.map.y}%" data-action="map-pin" data-id="${l.id}" aria-label="${escapeHtml(l.name)}">
-                  <span class="hud-pin__icon">${art(l.id)}<span class="hud-pin__step">${mine ? "✓" : i + 1}</span></span><span class="hud-pin__name">${escapeHtml(l.name)}</span></button>`;
+                  <span class="hud-pin__icon hud-badge" style="--tab-hue:${ICON_HUES[l.id]?.[0] ?? ""}">${icon(l.id)}<span class="hud-pin__step">${mine ? "✓" : i + 1}</span></span><span class="hud-pin__name">${escapeHtml(l.name)}</span></button>`;
               })
               .join("")}
             ${
@@ -1215,7 +1325,7 @@ export class Hud {
 
     const list = this.map.querySelector(".hud-map__list") as HTMLElement;
     for (const l of locs) {
-      const c = this.cardShell(art(l.id), l.name, s.loc[l.id], l.id);
+      const c = this.cardShell(l.id, l.name, s.loc[l.id], l.id);
       if (this.mapSelected === l.id) c.node.classList.add("is-sel");
       // Every location can be visited: owned or not, locked city or not.
       const look = el("button", "btn btn--ghost hud-card__look");
@@ -1501,7 +1611,7 @@ export class Hud {
         ? `<button type="button" class="btn btn--ghost" disabled>${escapeHtml(s.shopOwned)}</button>`
         : `<button type="button" class="btn btn--gold" data-action="buy" data-id="${item.id}" ${pay.available ? "" : "disabled"}>${escapeHtml(priceLabel(item.priceIdr))}</button>`;
       return `<li class="hud-shop__item ${owned ? "is-owned" : ""}">
-        <span class="hud-shop__icon">${art(item.id)}</span>
+        ${badge(item.id, "hud-shop__icon")}
         <div><b>${escapeHtml(t.name)}</b><p>${escapeHtml(t.desc)}</p>${gives}</div>
         ${action}
       </li>`;
@@ -1569,7 +1679,7 @@ export class Hud {
       const big = i === DAILY_MINUTES.length - 1;
       return `<li class="hud-daily__day ${state} ${big ? "is-big" : ""}">
         <small>${escapeHtml(fmt(s.dailyDay, { n: i + 1 }))}</small>
-        <span class="hud-daily__icon">${art(big ? "gift" : "coins")}</span>
+        ${badge(big ? "gift" : "coins", "hud-daily__icon")}
         <b>${escapeHtml(formatMoney(dailyGift(i, rate)))}</b>
         ${state === "is-done" ? "<em aria-hidden=\"true\">✓</em>" : ""}
       </li>`;
@@ -1600,6 +1710,56 @@ export class Hud {
         <p>${fmt(escapeHtml(s.awayFor), { time: `<b>${escapeHtml(formatHours(hours))}</b>` })}</p>
         <div class="hud-modal__amount">+${escapeHtml(formatMoney(amount))}</div>
         <button type="button" class="btn btn--gold" data-action="claim-offline">${escapeHtml(s.collect)}</button>
+      </div>`;
+    this.modal.setAttribute("aria-hidden", "false");
+  }
+
+  /** Open the leaderboard on `board` and load it fresh; the list fills in when it arrives. */
+  private showLeaderboard(board: BoardType = this.board): void {
+    this.board = board;
+    this.boardData = { kind: "loading" };
+    this.renderLeaderboard();
+    const request = ++this.boardRequest;
+    void loadBoard(board, account().cloud).then((data) => {
+      // closed, or another board was picked while this one loaded
+      if (request !== this.boardRequest || !this.modal.querySelector(".hud-board") || this.modal.getAttribute("aria-hidden") !== "false") return;
+      this.boardData = data;
+      this.renderLeaderboard();
+    });
+  }
+
+  private renderLeaderboard(): void {
+    const s = S();
+    const acc = account();
+    const loading = this.boardData.kind === "loading";
+    // guests are on the board too, but only a Google account keeps their place across devices
+    const guest =
+      acc.cloud && !acc.signedIn
+        ? `<div class="hud-board__guest"><p>${escapeHtml(s.board.guest)}</p>
+             <button type="button" class="btn hud-google" data-action="google-login"><span class="hud-google__g" aria-hidden="true">G</span>${escapeHtml(s.ui.loginGoogle)}</button></div>`
+        : "";
+    this.modal.innerHTML = `
+      <div class="hud-modal__card hud-board" role="dialog" aria-modal="true" aria-labelledby="board-title">
+        ${closeButton("modal-close", s.ui.closePanel)}
+        <div class="hud-modal__icon">${icon("trophy")}</div>
+        <h2 id="board-title">${escapeHtml(s.ui.leaderboardTitle)}</h2>
+        <div class="hud-lang hud-board__tabs" role="group" aria-label="${escapeHtml(s.ui.leaderboardTitle)}">${boardTabs(this.board)}</div>
+        <p class="hud-board__about">${boardAbout(this.board)}</p>
+        <div class="hud-board__body" aria-live="polite" aria-busy="${loading}">${boardBody(this.board, this.boardData)}</div>
+        ${guest}
+      </div>`;
+    this.modal.setAttribute("aria-hidden", "false");
+  }
+
+  private showStatistics(): void {
+    const s = S();
+    this.modal.innerHTML = `
+      <div class="hud-modal__card hud-stats" role="dialog" aria-modal="true" aria-labelledby="stats-title">
+        ${closeButton("modal-close", s.ui.closePanel)}
+        <div class="hud-modal__icon">${icon("chart")}</div>
+        <h2 id="stats-title">${escapeHtml(s.ui.statisticsTitle)}</h2>
+        <p>${escapeHtml(s.stats.hint)}</p>
+        ${statisticsBody(useTycoon.getState().game)}
       </div>`;
     this.modal.setAttribute("aria-hidden", "false");
   }

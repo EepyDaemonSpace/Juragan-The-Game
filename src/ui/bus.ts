@@ -2,6 +2,7 @@
 
 import type { DishId, FacilityId, RushId } from "@game/tycoon/data";
 import type { DecorId, TableRoom } from "@game/tycoon/designCatalog";
+import type { DisasterType } from "@game/tycoon/disasters";
 
 export type UiTab = "build" | "staff" | "menu" | "land" | "design" | "branches" | "goals";
 
@@ -37,6 +38,10 @@ export interface BusEvents {
   "star-up": { dish: DishId; stars: number };
   /** A tip bubble was collected. */
   tip: { amount: number };
+  /** A disaster event was triggered. */
+  disaster: { type: DisasterType };
+  /** A session goal was completed. */
+  "goal-complete": { goal: string; reward: number };
 }
 
 type Handler<K extends keyof BusEvents> = (payload: BusEvents[K]) => void;

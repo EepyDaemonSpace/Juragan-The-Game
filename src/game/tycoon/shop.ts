@@ -10,7 +10,17 @@
 
 import { totalIncomePerMin, type GameState } from "./state";
 
-export type ShopItemId = "starter" | "night_shift" | "tip_magnet" | "money_bag";
+export type ShopItemId =
+  | "starter"
+  | "night_shift"
+  | "tip_magnet"
+  | "money_bag"
+  // Cosmetic packs (new)
+  | "decor_neon"
+  | "decor_retro"
+  | "decor_minimalist"
+  | "outfit_batik"
+  | "sign_animated";
 
 export interface ShopItem {
   readonly id: ShopItemId;
@@ -19,13 +29,23 @@ export interface ShopItem {
   readonly priceIdr: number;
   /** "once": a permanent unlock, bought one time; "consumable": can be bought again. */
   readonly kind: "once" | "consumable";
+  /** "boost": gameplay advantage; "cosmetic": visual only (no pay-to-win). */
+  readonly category: "boost" | "cosmetic";
 }
 
 export const SHOP_ITEMS: readonly ShopItem[] = [
-  { id: "starter", icon: "🎒", priceIdr: 15_000, kind: "once" },
-  { id: "night_shift", icon: "🌙", priceIdr: 29_000, kind: "once" },
-  { id: "tip_magnet", icon: "🧲", priceIdr: 19_000, kind: "once" },
-  { id: "money_bag", icon: "💰", priceIdr: 9_000, kind: "consumable" },
+  // Gameplay boosts
+  { id: "starter", icon: "🎒", priceIdr: 15_000, kind: "once", category: "boost" },
+  { id: "night_shift", icon: "🌙", priceIdr: 29_000, kind: "once", category: "boost" },
+  { id: "tip_magnet", icon: "🧲", priceIdr: 19_000, kind: "once", category: "boost" },
+  { id: "money_bag", icon: "💰", priceIdr: 9_000, kind: "consumable", category: "boost" },
+
+  // Cosmetic-only items (Phase 1)
+  { id: "decor_neon", icon: "🌃", priceIdr: 15_000, kind: "once", category: "cosmetic" },
+  { id: "decor_retro", icon: "📻", priceIdr: 15_000, kind: "once", category: "cosmetic" },
+  { id: "decor_minimalist", icon: "⬜", priceIdr: 15_000, kind: "once", category: "cosmetic" },
+  { id: "outfit_batik", icon: "👔", priceIdr: 10_000, kind: "once", category: "cosmetic" },
+  { id: "sign_animated", icon: "✨", priceIdr: 12_000, kind: "once", category: "cosmetic" },
 ];
 
 export const SHOP_BY_ID: Readonly<Record<ShopItemId, ShopItem>> = Object.fromEntries(SHOP_ITEMS.map((i) => [i.id, i])) as Record<ShopItemId, ShopItem>;
@@ -61,8 +81,51 @@ export function itemCash(s: GameState, id: ShopItemId): number {
 export function grantItem(s: GameState, id: ShopItemId): GameState {
   if (!canBuy(s, id)) return s;
   const cash = itemCash(s, id);
-  const owned = SHOP_BY_ID[id].kind === "once" ? [...s.iapOwned, id] : s.iapOwned;
-  return { ...s, money: s.money + cash, iapOwned: owned };
+  const item = SHOP_BY_ID[id];
+
+  // For one-time items, add to owned list
+  const owned = item.kind === "once" ? [...s.iapOwned, id] : s.iapOwned;
+
+  // For cosmetic items, also unlock related styles
+  let styles = s.styles;
+  if (item.category === "cosmetic") {
+    styles = unlockCosmeticStyles(s, id);
+  }
+
+  return { ...s, money: s.money + cash, iapOwned: owned, styles };
+}
+
+/**
+ * Unlock styles associated with a cosmetic shop item.
+ */
+function unlockCosmeticStyles(s: GameState, id: ShopItemId): readonly string[] {
+  const newStyles = [...s.styles];
+
+  switch (id) {
+    case "decor_neon":
+      // Unlock neon furniture and bright colors
+      if (!newStyles.includes("furniture:neon")) newStyles.push("furniture:neon");
+      break;
+    case "decor_retro":
+      // Unlock retro finish and warm tones
+      if (!newStyles.includes("finish:retro")) newStyles.push("finish:retro");
+      break;
+    case "decor_minimalist":
+      // Unlock minimalist furniture and neutral colors
+      if (!newStyles.includes("wall:krem")) newStyles.push("wall:krem");
+      if (!newStyles.includes("wall:arang")) newStyles.push("wall:arang");
+      break;
+    case "outfit_batik":
+      // Unlock batik-themed decor
+      if (!newStyles.includes("floor:batik")) newStyles.push("floor:batik");
+      break;
+    case "sign_animated":
+      // Unlock animated restaurant sign (cosmetic flag)
+      if (!newStyles.includes("special:animated_sign")) newStyles.push("special:animated_sign");
+      break;
+  }
+
+  return newStyles;
 }
 
 /** Offline multiplier from owned items. */

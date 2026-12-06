@@ -33,6 +33,10 @@ export interface BranchState {
   readonly waiters: number;
   /** The player's own look and layout for this branch (designCatalog.ts). */
   readonly look?: BranchLook;
+  /** Customer satisfaction 0–100% (affects price multiplier). */
+  readonly satisfaction?: number;
+  /** Timestamp of last satisfaction update (for decay/refresh logic). */
+  readonly satisfactionLastUpdated?: number;
 }
 
 export type MenuState = Readonly<Partial<Record<DishId, number>>>;
@@ -157,18 +161,25 @@ export function branchParams(b: BranchState, menu: MenuState, branch: BranchId, 
   const has3 = b.lots >= 3;
   const has4 = b.lots >= 4;
 
-  const arrivalsPerMin =
-    BASE_ARRIVALS_PER_MIN *
-    (1 + 0.25 * (has3 ? level(b, "parking") : 0)) *
-    (1 + 0.2 * (has4 ? level(b, "billboard") : 0)) *
-    (1 + 0.05 * level(b, "interior"));
+  // Use rebalanced logarithmic curves for better progression feel
+  // (front-loaded benefits, visible diminishing returns)
+  const parkingMult = has3 ? 1 + 0.6 * Math.log2(level(b, "parking") + 1) : 1;
+  const billboardMult = has4 ? 1 + 0.5 * Math.log2(level(b, "billboard") + 1) : 1;
+  const interiorArrivalsMult = 1 + 0.12 * Math.log2(level(b, "interior") + 1);
 
-  const staffSpeed = 1 + 0.15 * (has4 ? level(b, "staffroom") : 0);
-  const cookSpeed = (1 + 0.15 * level(b, "tools")) * staffSpeed;
+  const arrivalsPerMin = BASE_ARRIVALS_PER_MIN * parkingMult * billboardMult * interiorArrivalsMult;
+
+  const staffSpeed = has4 ? 1 + 0.35 * Math.log2(level(b, "staffroom") + 1) : 1;
+  const cookSpeed = (1 + 0.4 * Math.log2(level(b, "tools") + 1)) * staffSpeed;
+
+  const interiorPriceMult = 1 + 0.25 * Math.log2(level(b, "interior") + 1);
+  const storageMult = has2 ? 1 + 0.08 * level(b, "storage") : 1; // Keep linear (max 3 levels)
+  const restroomMult = has2 ? 1 + 0.1 * level(b, "restroom") : 1; // Keep linear (max 3 levels)
+
   const priceMult =
-    (1 + 0.1 * level(b, "interior")) *
-    (1 + 0.08 * (has2 ? level(b, "storage") : 0)) *
-    (1 + 0.1 * (has2 ? level(b, "restroom") : 0)) *
+    interiorPriceMult *
+    storageMult *
+    restroomMult *
     BRANCH_BY_ID[branch].mult *
     // decor ambience: diminishing returns, capped at +15% (designCatalog.ts)
     ambienceMult(b.look) *
@@ -234,7 +245,13 @@ export function ratePerMin(b: BranchState, menu: MenuState, branch: BranchId, bo
   if (t.served <= 0) return 0;
   const vipShare = p.seats.total > 0 ? p.seats.vip / p.seats.total : 0;
   const avgBill = p.avgPrice * p.priceMult * (1 + vipShare * (VIP_PRICE_MULT - 1));
-  return t.served * avgBill;
+
+  // Apply satisfaction multiplier (from satisfaction.ts)
+  // Default to 100% satisfaction if not set (no penalty for new players)
+  const satisfaction = b.satisfaction ?? 100;
+  const satisfactionMult = satisfaction >= 65 ? 1.0 : 0.95 - ((65 - satisfaction) / 65) * 0.15;
+
+  return t.served * avgBill * satisfactionMult;
 }
 
 export function offlineCapHours(b: BranchState): number {
