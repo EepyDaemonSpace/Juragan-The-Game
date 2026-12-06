@@ -235,16 +235,22 @@ describe("goals with coming-soon cities", () => {
   });
 });
 
-describe("goals with coming-soon features", () => {
-  it("skips the decor goal while the Design menu is coming soon", () => {
+describe("goals while Design is coming soon (JUR-024)", () => {
+  it("the decor goal stays reachable: a first interior level stands in for decor", () => {
     const decor = GOALS.find((g) => g.id === "decor_1");
-    expect(decor?.feature).toBe("design");
     expect(featureReleased("design")).toBe(false);
     const s = initialState(0);
-    expect(decor && goalAvailable(decor, s)).toBe(false);
-    // with everything before it claimed, the next step moves past it instead of getting stuck
-    const before = GOALS.slice(0, GOALS.findIndex((g) => g.id === "decor_1")).map((g) => g.id);
-    expect(nextGoal({ ...s, claimedGoals: before })?.id).toBe("menu_3");
+    expect(decor && goalAvailable(decor, s)).toBe(true);
+    expect(decor?.done(s)).toBe(false);
+    const built = { ...s, branches: { kemang: { ...emptyBranch(), facilities: { interior: 1 } } } };
+    expect(decor?.done(built)).toBe(true);
+  });
+
+  it("the old third-dish goal is gone; the menu goal asks for a dish star instead", () => {
+    expect(GOALS.some((g) => (g.id as string) === "menu_3")).toBe(false);
+    const star = GOALS.find((g) => g.id === "dish_star");
+    expect(star?.done({ ...initialState(0), menu: { es_teh: 4 } })).toBe(false);
+    expect(star?.done({ ...initialState(0), menu: { es_teh: 5 } })).toBe(true);
   });
 });
 
