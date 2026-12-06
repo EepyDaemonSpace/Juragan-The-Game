@@ -16,7 +16,6 @@ import {
 } from "./heatmap";
 import { fromScreen } from "./iso";
 import { tableIssue, stoveIssue, decorIssue, tablesFor, stovesFor, TABLE_ROWS } from "@game/tycoon/layout";
-import { type TableRoom, type DecorId } from "@game/tycoon/designCatalog";
 import { DECOR_BY_ID } from "@game/tycoon/designCatalog";
 import { snap } from "@game/tycoon/layout";
 
@@ -148,10 +147,10 @@ export class DesignOverlay {
         if (wx !== undefined && wy !== undefined) {
           const gp = fromScreen(wx, wy);
           x = snap(gp.x);
-          const roomRows = TABLE_ROWS[this.activePick.room as TableRoom];
+          const roomRows = TABLE_ROWS[this.activePick.room];
           const foundRow = roomRows.find(row => Math.abs(row - gp.y) < 0.25);
           y = foundRow ?? gp.y;
-          valid = tableIssue(this.activePick.room as TableRoom, tables, this.activePick.index, { x, y }) === null;
+          valid = tableIssue(this.activePick.room, tables, this.activePick.index, { x, y }) === null;
         }
       } else if (this.activePick.kind === "stove") {
         kind = "stove";
@@ -184,7 +183,7 @@ export class DesignOverlay {
         const gp = fromScreen(wx, wy);
         x = snap(gp.x);
         y = snap(gp.y);
-        const def = DECOR_BY_ID[this.activeTool.decor as DecorId];
+        const def = DECOR_BY_ID[this.activeTool.decor];
         radius = def?.radius ?? 0.3;
         if (def) valid = decorIssue(branch, def, { x, y }) === null;
       }

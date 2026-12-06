@@ -242,5 +242,5 @@ export function applySignature(s: GameState, branchId: BranchId, code: string): 
 export function deleteSignature(s: GameState, code: string): ActionResult {
   const idx = s.signatures?.findIndex((sig) => sig.code === code) ?? -1;
   if (idx < 0) return fail("noItem");
-  return { ok: true, state: { ...s, signatures: s.signatures!.filter((_, i) => i !== idx) } };
+  return { ok: true, state: { ...s, signatures: s.signatures.filter((_, i) => i !== idx) } };
 }

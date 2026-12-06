@@ -8,13 +8,12 @@ import Phaser from "phaser";
 import { BRANCHES, DISH_BY_ID, LOTS, RUSH_TIMING, type DishId } from "@game/tycoon/data";
 import { branchParams, dishPrice, emptyBranch, unlockedDishes, type BranchState } from "@game/tycoon/economy";
 import { formatMoney } from "@game/tycoon/format";
-import { LOT_RECTS, ROOMS, pointInRect, seatsFor, stovesFor, tablesFor, ROOM_BY_ID } from "@game/tycoon/layout";
+import { LOT_RECTS, ROOMS, pointInRect, seatsFor, stovesFor } from "@game/tycoon/layout";
 import { RestaurantSim, type Agent, type SimConfig, type SimEvent } from "@game/tycoon/sim";
 import { setResumeSimSource, takeResumeSim } from "@state/resume";
 import { incomeBonus, totalIncomePerMin, type GameState } from "@game/tycoon/state";
 import { eventMods } from "@game/tycoon/disasters";
 import { SYSTEM_TICK_SEC } from "@game/tycoon/systems";
-import { DECOR_BY_ID } from "@game/tycoon/designCatalog";
 import { useTycoon } from "@state/tycoon-store";
 import { emit, on } from "../ui/bus";
 import { recordDishSale, recordOrderByHour } from "@game/tycoon/statistics";
@@ -363,77 +362,6 @@ export class RestaurantScene extends Phaser.Scene {
   private handleTap(wx: number, wy: number): void {
     const gpt = fromScreen(wx, wy);
     const g = useTycoon.getState().game;
-
-    // In design mode, forward tap to design system for place/move
-    const store = useTycoon.getState();
-    // Check if we're in design mode by checking if the design panel is active
-    // The design tool handles what a tap does
-    if (g.branches[g.activeBranch] && (store as any).design?.active) {
-      // Tap is handled by the design panel's context - emit for design system
-      // The design panel listens for design-pick and design-tool
-      // Here we just need to determine what was tapped
-      const b = this.activeBranch(g);
-
-      // Check tables
-      for (const room of ["dining", "vip", "terrace"] as const) {
-        const roomDef = ROOM_BY_ID[room];
-        if (b.lots >= roomDef.lot && pointInRect(gpt, roomDef.rect)) {
-          const tables = tablesFor(b, room);
-          for (let i = 0; i < tables.length; i++) {
-            const t = tables[i];
-            if (!t) continue;
-            const rect = { x0: t.x - 1.1, y0: t.y - 0.45, x1: t.x + 1.1, y1: t.y + 0.45 };
-            if (pointInRect(gpt, rect)) {
-              emit("design-pick", { pick: { kind: "table", room, index: i } });
-              return;
-            }
-          }
-        }
-      }
-
-      // Check stoves
-      const kitchenDef = ROOM_BY_ID.kitchen;
-      if (b.lots >= kitchenDef.lot && pointInRect(gpt, kitchenDef.rect)) {
-        const stoves = stovesFor(b);
-        for (let i = 0; i < stoves.length; i++) {
-          const s = stoves[i];
-          if (!s) continue;
-          const rect = { x0: s.x - 0.6, y0: s.y - 0.6, x1: s.x + 0.6, y1: s.y + 0.6 };
-          if (pointInRect(gpt, rect)) {
-            emit("design-pick", { pick: { kind: "stove", index: i } });
-            return;
-          }
-        }
-      }
-
-      // Check decor
-      for (const room of ["dining", "vip", "terrace", "garden"] as const) {
-        const roomDef = ROOM_BY_ID[room];
-        if (b.lots >= roomDef.lot && pointInRect(gpt, roomDef.rect)) {
-          const decor = b.look?.decor ?? [];
-          for (let i = 0; i < decor.length; i++) {
-            const d = decor[i];
-            if (!d) continue;
-            const def = DECOR_BY_ID[d.id];
-            if (!def) continue;
-            const rect = { x0: d.x - def.radius, y0: d.y - def.radius, x1: d.x + def.radius, y1: d.y + def.radius };
-            if (pointInRect(gpt, rect)) {
-              emit("design-pick", { pick: { kind: "decor", index: i } });
-              return;
-            }
-          }
-        }
-      }
-
-      // If in place mode, place decor at tap location
-      const tool = (store as any).design?.tool;
-      if (tool?.kind === "place") {
-        // placing decor at the tapped (snapped) spot is handled by the design panel's action
-        return;
-      }
-
-      return;
-    }
 
     if (!g.branches[g.activeBranch]) {
       // Visiting: tapping the vacant site opens the map on this location.

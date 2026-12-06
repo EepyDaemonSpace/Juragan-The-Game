@@ -93,14 +93,14 @@ export async function fetchLeaderboard(
   // Fetch user's own entry if authenticated
   let userEntry: LeaderboardEntry | null = null;
   if (user) {
-    const { data: userData } = await supabase
+    const mine = await supabase
       .from("leaderboards")
       .select("*")
       .eq("board_type", boardType)
       .eq("user_id", user.id)
       .maybeSingle();
 
-    userEntry = userData as LeaderboardEntry | null;
+    userEntry = mine.data as LeaderboardEntry | null;
   }
 
   return { entries, userEntry };

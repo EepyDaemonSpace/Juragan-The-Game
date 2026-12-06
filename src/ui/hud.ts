@@ -1427,7 +1427,7 @@ export class Hud {
     c.btn.dataset.id = m.metric;
     let reroll: HTMLButtonElement | null = null;
     if (!rerolled) {
-      reroll = el("button", "hud-card__reroll", escapeHtml(s.ui.reroll)) as HTMLButtonElement;
+      reroll = el("button", "hud-card__reroll", escapeHtml(s.ui.reroll));
       reroll.type = "button";
       reroll.dataset.action = "reroll-mission";
       reroll.dataset.id = m.metric;

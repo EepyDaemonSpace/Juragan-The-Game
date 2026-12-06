@@ -229,7 +229,9 @@ export class RestaurantSim {
    */
   restore(s: SimSnapshot): boolean {
     const seats = new Set(this.cfg.seats.map((x) => x.id));
-    if (!Array.isArray(s.agents) || !Number.isFinite(s.nextId)) return false;
+    // checked through `unknown`: Array.isArray on a readonly array narrows it to any[]
+    const raw: { readonly agents: unknown } = s;
+    if (!Array.isArray(raw.agents) || !Number.isFinite(s.nextId)) return false;
     const seated = (a: Agent): boolean => a.kind === "guest" && a.guestState !== "leaving" && a.guestState !== "queued";
     if (s.agents.some((a) => seated(a) && (!a.seatId || !seats.has(a.seatId)))) return false;
     this.agents.clear();
