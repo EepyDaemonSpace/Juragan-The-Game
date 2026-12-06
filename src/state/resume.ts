@@ -7,6 +7,7 @@
  */
 
 import type { BranchId } from "@game/tycoon/data";
+import type { RushChallenge } from "@game/tycoon/rushChallenge";
 import type { SimSnapshot } from "@game/tycoon/sim";
 
 const KEY = "warung-mimpi:resume";
@@ -18,6 +19,8 @@ export const RESUME_FAST_FORWARD_SEC = 15;
 export interface ResumeSim {
   readonly branch: BranchId;
   readonly snapshot: SimSnapshot;
+  /** The rush challenge running at the time (its stake is already in the game state). */
+  readonly challenge?: RushChallenge;
 }
 
 interface ResumeFile {

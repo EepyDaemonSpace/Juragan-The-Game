@@ -11,12 +11,12 @@ import { formatMoney } from "@game/tycoon/format";
 import { LOT_RECTS, ROOMS, pointInRect, seatsFor, stovesFor, tablesFor, ROOM_BY_ID } from "@game/tycoon/layout";
 import { RestaurantSim, type Agent, type SimConfig, type SimEvent } from "@game/tycoon/sim";
 import { setResumeSimSource, takeResumeSim } from "@state/resume";
-import { incomeBonus, type GameState } from "@game/tycoon/state";
+import { incomeBonus, totalIncomePerMin, type GameState } from "@game/tycoon/state";
 import { eventMods } from "@game/tycoon/disasters";
 import { SYSTEM_TICK_SEC } from "@game/tycoon/systems";
 import { DECOR_BY_ID } from "@game/tycoon/designCatalog";
 import { useTycoon } from "@state/tycoon-store";
-import { emit } from "../ui/bus";
+import { emit, on } from "../ui/bus";
 import { recordDishSale, recordOrderByHour } from "@game/tycoon/statistics";
 import { personFrame, personKey, walkFrame, type PersonFrame } from "../render/people";
 import { preloadCharacterSheets, sliceCharacterSheets } from "../render/peopleSheets";
@@ -29,6 +29,17 @@ import { RestaurantView } from "../render/restaurant";
 import { AmbientLife, type LifeSound } from "./ambient";
 import { TIP_LIFE_SEC, TIP_MULT, dishStars, rollTip } from "@game/tycoon/progression";
 import { branchRating } from "@game/tycoon/rating";
+import {
+  challengeResult,
+  challengeTraffic,
+  countChallenge,
+  endChallenge,
+  offerFor,
+  offerRushChallenge,
+  startChallenge,
+  tickChallenge,
+  type RushChallenge,
+} from "@game/tycoon/rushChallenge";
 import { tipMult } from "@game/tycoon/shop";
 import { playSfx, setLocation, setRushMode, setStreetLevels, vehiclePass, type SfxName } from "../audio/soundscape";
 import { isMotorized, panFor, vehicleFamily } from "../audio/traffic";
@@ -113,6 +124,8 @@ export class RestaurantScene extends Phaser.Scene {
   private systemsTimer = SYSTEM_TICK_SEC;
   /** A rush is running in this sim (guests served now count for rush missions). */
   private rushOn = false;
+  /** The rush on screen as a challenge (gameplay-loop.md §10.2.1); null outside rushes. */
+  private challenge: RushChallenge | null = null;
   private streetTimer = 0;
   private dragStart: { x: number; y: number; sx: number; sy: number } | null = null;
   private dragging = false;
@@ -149,8 +162,11 @@ export class RestaurantScene extends Phaser.Scene {
     // a reload picks the restaurant up where it was (state/resume.ts)
     setResumeSimSource(() => {
       const g = useTycoon.getState().game;
-      return g.branches[g.activeBranch] ? { branch: g.activeBranch, snapshot: this.sim.snapshot() } : null;
+      if (!g.branches[g.activeBranch]) return null;
+      return { branch: g.activeBranch, snapshot: this.sim.snapshot(), ...(this.challenge ? { challenge: this.challenge } : {}) };
     });
+    const offPick = on("challenge-pick", ({ tier }) => this.pickTier(tier));
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, offPick);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       setResumeSimSource(null);
       this.unsub?.();
@@ -223,6 +239,7 @@ export class RestaurantScene extends Phaser.Scene {
       pruneTextures(this);
       for (const v of this.agentViews.values()) this.destroyAgentView(v);
       this.agentViews.clear();
+      this.dropChallenge();
       this.sim = new RestaurantSim(this.simConfig(g));
       // The old sim's rush (if any) died with it; clear the HUD banner.
       emit("rush", { rush: null });
@@ -422,6 +439,7 @@ export class RestaurantScene extends Phaser.Scene {
       useTycoon.getState().tickSystems();
     }
 
+    if (this.challenge) this.setChallenge(tickChallenge(this.challenge, dt));
     this.applySimEvents(events);
 
     this.bgTimer += dt;
@@ -498,8 +516,78 @@ export class RestaurantScene extends Phaser.Scene {
       setRushMode(true);
       this.rushOn = true;
       emit("rush", { rush: { id: rush.id, endsIn: rush.endsIn } });
+      if (kept.sim.challenge && kept.sim.challenge.branch === g.activeBranch) this.setChallenge(kept.sim.challenge);
     }
     this.applySimEvents(this.sim.fastForward(kept.elapsedSec));
+  }
+
+  // ------------------------------------------------------- rush challenge
+
+  /** A rush began in an owned, open branch: offer it as a challenge. */
+  private offerChallenge(): void {
+    const g = useTycoon.getState().game;
+    const b = g.branches[g.activeBranch];
+    const rush = this.sim.rush;
+    if (!b || !rush || !this.sim.config.params.open) return;
+    this.setChallenge(
+      offerRushChallenge({
+        rushId: rush.id,
+        branch: g.activeBranch,
+        state: b,
+        menu: g.menu,
+        bonus: incomeBonus(g),
+        mods: eventMods(g.activeDisasters, g.activeBranch, Date.now()),
+        rushMult: rush.arrivalMult,
+        rushSec: rush.endsIn,
+        incomePerMin: totalIncomePerMin(g),
+      }),
+    );
+  }
+
+  /** The HUD's tier button: pay the stake, then play at that tier. */
+  private pickTier(tier: Parameters<typeof startChallenge>[1]): void {
+    const c = this.challenge;
+    if (!c || c.status !== "offered") return;
+    const stake = offerFor(c, tier)?.stake ?? 0;
+    if (!useTycoon.getState().payStake(stake)) return;
+    this.setChallenge(startChallenge(c, tier));
+  }
+
+  /** Every change goes through here: the sim's crowd follows the tier, a resolved challenge pays out. */
+  private setChallenge(next: RushChallenge | null): void {
+    const prev = this.challenge;
+    if (next === prev) return;
+    this.challenge = next;
+    this.sim.setRushTraffic(challengeTraffic(next));
+    if (next && (next.status === "won" || next.status === "lost")) {
+      const result = challengeResult(next);
+      useTycoon.getState().settleChallenge(next.branch, result);
+      playSfx(next.status === "won" ? "goal" : "deny");
+      emit("challenge", { challenge: next, result });
+      this.challenge = null;
+      this.sim.setRushTraffic(1);
+      return;
+    }
+    // the card's countdown ticks every frame; the HUD only needs whole seconds and real changes
+    const changed =
+      !prev ||
+      !next ||
+      prev.status !== next.status ||
+      prev.tier !== next.tier ||
+      prev.served !== next.served ||
+      prev.walkouts !== next.walkouts ||
+      Math.ceil(prev.decideLeft) !== Math.ceil(next.decideLeft);
+    if (changed) emit("challenge", { challenge: next });
+  }
+
+  /** Leaving the branch mid-challenge: no result, and a paid stake comes back. */
+  private dropChallenge(): void {
+    const c = this.challenge;
+    if (!c) return;
+    const stake = c.status === "active" && !c.observe ? (offerFor(c)?.stake ?? 0) : 0;
+    if (stake > 0) useTycoon.getState().settleChallenge(c.branch, { money: 0, stakeBack: stake, failReviews: 0 });
+    this.challenge = null;
+    emit("challenge", { challenge: null });
   }
 
   /** Sim events into money, missions, reviews, sounds and pops (each frame, and restored time). */
@@ -514,6 +602,7 @@ export class RestaurantScene extends Phaser.Scene {
         guests += 1;
         if (e.vip) vipGuests += 1;
         if (e.review) reviews.push(e.review);
+        if (this.challenge) this.setChallenge(countChallenge(this.challenge, 1, 0));
         this.coinPop(e.x, e.y, e.amount);
         playSfx(e.vip ? "cashier" : "coin", this.sfxAt(e.x, e.y));
         this.maybeTip(e.x, e.y, e.amount, e.vip ?? false);
@@ -529,14 +618,19 @@ export class RestaurantScene extends Phaser.Scene {
         useTycoon.getState().recordPlay({ sell: 1, dish: e.dish });
       } else if (e.type === "walkout") {
         reviews.push(1);
+        if (this.challenge) this.setChallenge(countChallenge(this.challenge, 0, 1));
         this.walkoutPop(e.x, e.y);
         playSfx("deny", this.sfxAt(e.x, e.y));
+      } else if (e.type === "turned-away") {
+        this.walkoutPop(e.x, e.y, S().ui.turnedAwayPop);
       } else if (e.type === "rush-start") {
         playSfx("rush");
         setRushMode(true);
         this.rushOn = true;
         emit("rush", { rush: { id: e.id, endsIn: e.endsIn } });
+        this.offerChallenge();
       } else if (e.type === "rush-end") {
+        if (this.challenge) this.setChallenge(endChallenge(this.challenge));
         playSfx("rushEnd");
         setRushMode(false);
         this.rushOn = false;
@@ -643,6 +737,7 @@ export class RestaurantScene extends Phaser.Scene {
   private iconFor(a: Agent): string | null {
     if (a.kind === "guest" && a.dish) {
       if (a.guestState === "waiting") return `${patienceFace(a)}${DISH_BY_ID[a.dish].icon}`;
+      if (a.guestState === "queued" && !a.moving) return patienceFace(a) === "💭" ? "⏳" : patienceFace(a);
       if (a.guestState === "leaving" && a.walkedOut) return "💢";
       if (a.guestState === "eating") return DISH_BY_ID[a.dish].icon;
     }
@@ -715,10 +810,10 @@ export class RestaurantScene extends Phaser.Scene {
   }
 
   /** A guest gave up waiting: a short red cue over where they sat. */
-  private walkoutPop(gx: number, gy: number): void {
+  private walkoutPop(gx: number, gy: number, text: string = S().ui.walkoutPop): void {
     const s = toScreen(gx, gy);
     const txt = this.add
-      .text(s.x, s.y - 70, S().ui.walkoutPop, {
+      .text(s.x, s.y - 70, text, {
         fontFamily: '"Plus Jakarta Sans", system-ui, sans-serif',
         fontSize: "15px",
         fontStyle: "bold",

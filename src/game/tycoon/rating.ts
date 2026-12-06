@@ -21,6 +21,10 @@ export const GUESTS = {
   /** Satisfaction per dish star above `starPivot` (and lost per star below). */
   starWeight: 8,
   starPivot: 2,
+  /** During a rush, a guest with no free seat waits at the door this long, then is turned away (§10.2.1). */
+  doorPatienceSec: 12,
+  /** Most guests waiting at the door at once. */
+  queueMax: 6,
 } as const;
 
 export const RATING = {

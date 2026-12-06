@@ -41,6 +41,7 @@ import type { DecorId, DesignRoom, GridPt, StyleKind, TableRoom } from "@game/ty
 import { eventMods, type DisasterEvent } from "@game/tycoon/disasters";
 import { advanceSystems } from "@game/tycoon/systems";
 import { readResume, writeResume } from "./resume";
+import { applyChallengeResult, payStake, type ChallengeResult } from "@game/tycoon/rushChallenge";
 import { claimMission, recordPlay, rerollMission, type MissionMetric, type PlayProgress } from "@game/tycoon/missions";
 
 export interface OfflineReport {
@@ -76,6 +77,10 @@ interface StoreShape {
   earn: (amount: number, guests: number, extra?: PlayProgress) => void;
   /** Play progress that isn't money: dishes sold. */
   recordPlay: (p: PlayProgress) => void;
+  /** Pay a rush challenge's stake on accepting it; false when the player can't cover it. */
+  payStake: (amount: number) => boolean;
+  /** Apply a resolved rush challenge in `branch`: reward, stake back, fail reviews. */
+  settleChallenge: (branch: BranchId, result: ChallengeResult) => void;
   /** Guest reviews from the branch on screen (1★ for each walk-out). */
   recordReviews: (stars: readonly number[]) => void;
   earnTip: (amount: number) => void;
@@ -162,6 +167,12 @@ export const useTycoon = create<StoreShape>((set, get) => {
 
     earn(amount, guests, extra = {}) {
       set({ game: settle(recordPlay(earn(get().game, amount, guests), { ...extra, serve: guests, earn: amount })) });
+    },
+
+    payStake: (amount) => apply(payStake(get().game, amount)),
+    settleChallenge(branch, result) {
+      set({ game: settle(applyChallengeResult(get().game, branch, result)) });
+      void persistTycoon();
     },
 
     recordReviews(stars) {

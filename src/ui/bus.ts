@@ -3,6 +3,7 @@
 import type { BranchId, DishId, FacilityId, RushId } from "@game/tycoon/data";
 import type { DecorId, TableRoom } from "@game/tycoon/designCatalog";
 import type { DisasterType } from "@game/tycoon/disasters";
+import type { ChallengeResult, ChallengeTier, RushChallenge } from "@game/tycoon/rushChallenge";
 
 export type UiTab = "build" | "staff" | "menu" | "land" | "design" | "branches" | "goals";
 
@@ -38,6 +39,10 @@ export interface BusEvents {
   "star-up": { dish: DishId; stars: number };
   /** A tip bubble was collected. */
   tip: { amount: number };
+  /** The rush challenge changed (null: none); `result` is set once when it resolves. */
+  challenge: { challenge: RushChallenge | null; result?: ChallengeResult };
+  /** The player picked a tier on the rush challenge card. */
+  "challenge-pick": { tier: ChallengeTier };
   /** An event began in a branch (disasters.ts). */
   disaster: { type: DisasterType; branchId: BranchId; endsAt: number };
 }

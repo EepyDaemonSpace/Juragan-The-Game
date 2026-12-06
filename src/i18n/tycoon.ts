@@ -9,6 +9,7 @@ import type { BranchId, CityId, FacilityId, LotNumber, RushId, StaffRole } from 
 import type { MissingCode } from "@game/tycoon/economy";
 import type { GoalId } from "@game/tycoon/goals";
 import type { MissionMetric, MissionTier } from "@game/tycoon/missions";
+import type { Bottleneck, ChallengeTier } from "@game/tycoon/rushChallenge";
 import type { ReasonCode } from "@game/tycoon/state";
 import type { DecorId, DesignRoom, FinishId, FloorId, FurnitureId, WallId } from "@game/tycoon/designCatalog";
 import type { SpotIssue } from "@game/tycoon/layout";
@@ -207,6 +208,23 @@ interface Strings {
     readonly walkoutPop: string;
     readonly ratingChip: string;
     readonly ratingAbout: string;
+    readonly turnedAwayPop: string;
+    readonly challengeGoal: string;
+    readonly challengeHint: Readonly<Record<Bottleneck, string>>;
+    readonly challengePick: string;
+    readonly challengeTierLine: string;
+    readonly challengeNeed: string;
+    readonly challengeAuto: string;
+    readonly challengeRiskShort: Readonly<Record<ChallengeTier, string>>;
+    readonly challengeRisk: Readonly<Record<ChallengeTier, string>>;
+    readonly challengeProgress: string;
+    readonly challengeObserve: string;
+    readonly challengeWon: string;
+    readonly challengeWonStake: string;
+    readonly challengeLost: string;
+    readonly challengeLostCost: string;
+    readonly challengeLostReviews: string;
+    readonly challengeCleared: string;
   };
   readonly facility: Readonly<Record<FacilityId, { readonly name: string; readonly blurb: string }>>;
   readonly lot: Readonly<Record<LotNumber, string>>;
@@ -497,6 +515,28 @@ const id: Strings = {
     pathDone: "Semua langkah Jalan Juragan selesai!",
     walkoutPop: "😠 Kelamaan!",
     ratingChip: "★ {r}",
+    turnedAwayPop: "🚪 Penuh!",
+    challengeGoal: "Layani {n} tamu sebelum ramai selesai, maksimal {w} tamu pergi",
+    challengeHint: {
+      kitchen: "Dapur akan kewalahan: tambah koki atau alat masak",
+      seating: "Kursi akan penuh: tamu antre di pintu",
+      service: "Pelayan akan kurang: tambah pelayan",
+      arrivals: "Warung siap menampung ramainya",
+    },
+    challengePick: "Pilih dalam {s} dtk, atau jalan santai (Mudah, hadiah 50%)",
+    challengeTierLine: "{n} tamu · maks {w} pergi",
+    challengeNeed: "{n} tamu · ≤{w} pergi",
+    challengeAuto: "{s} dtk → santai",
+    challengeRiskShort: { mudah: "Tanpa risiko", sedang: "Gagal: ★1", sulit: "Taruhan {stake}" },
+    challengeRisk: { mudah: "Tanpa risiko", sedang: "Gagal: 1 ulasan ★1", sulit: "Taruhan {stake}; gagal: hilang + 2 ulasan ★1" },
+    challengeProgress: "Dilayani {n}/{target} · Pergi {w}/{max}",
+    challengeObserve: "Santai",
+    challengeWon: "Tantangan berhasil! +{amount}",
+    challengeWonStake: "Tantangan berhasil! +{amount}, taruhan kembali",
+    challengeLost: "Tantangan gagal, tanpa kerugian.",
+    challengeLostCost: "Tantangan gagal: taruhan {stake} hilang, {n} ulasan ★1",
+    challengeLostReviews: "Tantangan gagal: {n} ulasan ★1",
+    challengeCleared: "Berhasil!",
     ratingAbout: "Rating {r} dari {n} ulasan terakhir. Tamu yang menunggu terlalu lama pergi tanpa bayar dan memberi ★1; rating tinggi mendatangkan lebih banyak tamu.",
   },
   facility: {
@@ -934,6 +974,28 @@ const en: Strings = {
     pathDone: "Every step of Juragan's Path is done!",
     walkoutPop: "😠 Too slow!",
     ratingChip: "★ {r}",
+    turnedAwayPop: "🚪 Full!",
+    challengeGoal: "Serve {n} guests before the rush ends, with at most {w} walk-outs",
+    challengeHint: {
+      kitchen: "The kitchen will overflow: add chefs or tools",
+      seating: "Seats will run out: guests will queue at the door",
+      service: "Waiters will fall behind: hire more",
+      arrivals: "Your warung can take this crowd",
+    },
+    challengePick: "Pick within {s}s, or play it relaxed (Easy, 50% reward)",
+    challengeTierLine: "{n} guests · max {w} walk-outs",
+    challengeNeed: "{n} guests · ≤{w} out",
+    challengeAuto: "{s}s → relaxed",
+    challengeRiskShort: { mudah: "No risk", sedang: "Fail: ★1", sulit: "Stake {stake}" },
+    challengeRisk: { mudah: "No risk", sedang: "Fail: one ★1 review", sulit: "Stake {stake}; fail: lost + two ★1 reviews" },
+    challengeProgress: "Served {n}/{target} · Walk-outs {w}/{max}",
+    challengeObserve: "Relaxed",
+    challengeWon: "Challenge cleared! +{amount}",
+    challengeWonStake: "Challenge cleared! +{amount}, stake returned",
+    challengeLost: "Challenge failed, no loss.",
+    challengeLostCost: "Challenge failed: stake {stake} lost, {n} ★1 reviews",
+    challengeLostReviews: "Challenge failed: {n} ★1 reviews",
+    challengeCleared: "Cleared!",
     ratingAbout: "Rated {r} from the last {n} reviews. Guests who wait too long leave without paying and give ★1; a high rating brings more guests.",
   },
   facility: {

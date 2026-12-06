@@ -51,12 +51,13 @@ import { MISSION_METRICS, allDoneBonus, missionDone, type Mission, type MissionM
 import { branchCount, cityUnlocked, incomeBonus, isVisiting, totalIncomePerMin, type Failure, type GameState } from "@game/tycoon/state";
 import { BURNOUT, eventMods, isEventActive } from "@game/tycoon/disasters";
 import { branchRating } from "@game/tycoon/rating";
+import { RUSH_CHALLENGE, type ChallengeResult, type RushChallenge } from "@game/tycoon/rushChallenge";
 import { SHOP_BY_ID, SHOP_ITEMS, canBuy, itemCash, type ShopItem, type ShopItemId } from "@game/tycoon/shop";
 import { paymentProvider, priceLabel } from "@game/tycoon/payments";
 import { DAILY_MINUTES, REP_MAX, STAR_LEVELS, dailyGift, dailyStatus, dishStars, nextStarLevel, repBonus, repLevel, repProgress, repTitleIndex } from "@game/tycoon/progression";
 import { S, fmt, lang, onLangChange, setLang } from "@i18n/tycoon";
 import { persistTycoon, useTycoon } from "@state/tycoon-store";
-import { on, type UiTab } from "./bus";
+import { emit, on, type UiTab } from "./bus";
 import { cityMapSvg } from "./cityMaps";
 import { loginWithGoogle, signOut } from "@sb/auth";
 import { account } from "@sb/tycoonCloud";
@@ -261,6 +262,10 @@ export class Hud {
   /** The active event in the branch on screen (gameplay-loop.md §10.3). */
   private readonly eventBanner: HTMLElement;
   private rush: { id: RushId; endAt: number; total: number } | null = null;
+  /** The rush as a challenge (scene → bus); `cleared` keeps a win on the banner until the rush ends. */
+  private challenge: RushChallenge | null = null;
+  private challengeCleared = false;
+  private challengeKey = "";
   private tab: UiTab | null = null;
   private cards: Card[] = [];
   private mapCards: Card[] = [];
@@ -341,6 +346,7 @@ export class Hud {
     window.addEventListener("keydown", (e) => this.onKey(e));
     on("open", ({ tab, focus }) => this.open(tab, focus));
     on("rush", ({ rush }) => this.setRush(rush));
+    on("challenge", ({ challenge, result }) => this.setChallenge(challenge, result));
     on("rep-up", ({ level, gift }) => this.celebrate(level, gift));
     on("disaster", ({ branchId }) => {
       const s = S().ui;
@@ -697,6 +703,8 @@ export class Hud {
     const s = S().ui;
     if (this.eventBanner.dataset.type !== e.type) {
       this.eventBanner.dataset.type = e.type;
+      // the fix line is dropped on phones to keep the restaurant in view; it stays as the tooltip
+      this.eventBanner.title = s.eventBurnoutFix;
       this.eventBanner.innerHTML = `${badge("staff", "hud-event__icon")}
         <span class="hud-event__text"><b>${escapeHtml(s.eventBurnoutTitle)}</b>
         <small>${escapeHtml(fmt(s.eventBurnoutEffect, { pct: Math.round((1 - BURNOUT.cookSpeedMult) * 100) }))} · <span data-event-left></span></small>
@@ -873,6 +881,11 @@ export class Hud {
           this.toast(s.goalDone, "good");
         }
         break;
+      case "challenge-tier": {
+        const tier = (["mudah", "sedang", "sulit"] as const).find((x) => x === id);
+        if (tier) emit("challenge-pick", { tier });
+        break;
+      }
       case "claim-mission": {
         const metric = MISSION_METRICS.find((m) => m === id);
         const reward = store.game.missions?.missions.find((m) => m.metric === metric)?.reward ?? 0;
@@ -1312,7 +1325,6 @@ export class Hud {
     const s = S();
     const c = this.cardShell(m.dish ?? MISSION_ICON[m.metric], missionTitle(m), fmt(s.ui.reward, { amount: formatMoney(m.reward) }), `mission-${m.metric}`);
     c.node.classList.add("hud-card--mission");
-    c.desc.prepend(el("span", `hud-tier hud-tier--${m.tier}`, escapeHtml(s.tier[m.tier])), " ");
     c.btn.dataset.action = "claim-mission";
     c.btn.dataset.id = m.metric;
     let reroll: HTMLButtonElement | null = null;
@@ -1502,18 +1514,85 @@ export class Hud {
   private setRush(rush: { id: RushId; endsIn: number } | null): void {
     const was = this.rush;
     this.rush = rush ? { id: rush.id, endAt: performance.now() + rush.endsIn * 1000, total: rush.endsIn } : null;
+    if (!rush) {
+      this.challenge = null;
+      this.challengeCleared = false;
+    }
+    this.challengeKey = "";
     this.renderRush();
     if (rush && (!was || was.id !== rush.id)) this.toast(`${S().rush[rush.id].title}!`, "info");
+  }
+
+  /** Rush challenge updates (gameplay-loop.md §10.2.1); a result shows as a toast. */
+  private setChallenge(c: RushChallenge | null, result?: ChallengeResult): void {
+    const ui = S().ui;
+    if (c && result) {
+      const offer = c.offers.find((o) => o.tier === c.tier);
+      if (c.status === "won") {
+        this.challengeCleared = true;
+        this.toast(fmt(result.stakeBack > 0 ? ui.challengeWonStake : ui.challengeWon, { amount: formatMoney(result.money) }), "good");
+      } else if (result.failReviews > 0 && offer && offer.stake > 0 && !c.observe) {
+        this.toast(fmt(ui.challengeLostCost, { stake: formatMoney(offer.stake), n: result.failReviews }), "error");
+      } else if (result.failReviews > 0) {
+        this.toast(fmt(ui.challengeLostReviews, { n: result.failReviews }), "error");
+      } else {
+        this.toast(ui.challengeLost, "info");
+      }
+      this.challenge = null;
+    } else {
+      this.challenge = c;
+    }
+    this.renderRush();
   }
 
   private renderRush(): void {
     const r = this.rush;
     this.rushBanner.hidden = !r;
     if (!r) return;
+    const c = this.challenge;
+    const ui = S().ui;
+    const key = c ? `${c.status}|${c.tier}|${c.served}|${c.walkouts}|${this.challengeCleared}` : `none|${this.challengeCleared}`;
+    if (key === this.challengeKey && c?.status === "offered") {
+      // only the countdown changed: don't rebuild the buttons under the player's finger or focus
+      setText(this.rushBanner.querySelector("[data-decide]"), fmt(ui.challengeAuto, { s: Math.ceil(c.decideLeft) }));
+      return;
+    }
+    if (key === this.challengeKey) return;
+    this.challengeKey = key;
     const t = S().rush[r.id];
+    this.rushBanner.classList.toggle("is-offer", c?.status === "offered");
+    // compact on purpose: the card sits over the restaurant, most of all on a phone
+    let side = "";
+    let body = `<p>${escapeHtml(t.blurb)}</p>`;
+    if (c?.status === "offered") {
+      const money = useTycoon.getState().game.money;
+      const pick = fmt(ui.challengePick, { s: RUSH_CHALLENGE.decideSec });
+      side = `<span class="hud-rush__clock" data-decide title="${escapeHtml(pick)}">${escapeHtml(fmt(ui.challengeAuto, { s: Math.ceil(c.decideLeft) }))}</span>`;
+      const tiers = c.offers
+        .map((o) => {
+          const stake = formatMoney(o.stake);
+          const full = `${S().tier[o.tier]}: ${fmt(ui.challengeTierLine, { n: o.target, w: o.walkoutsAllowed })}, +${formatMoney(o.reward)}. ${fmt(ui.challengeRisk[o.tier], { stake })}`;
+          const poor = o.stake > money;
+          return `<button type="button" class="hud-rush__tier" data-action="challenge-tier" data-id="${o.tier}" title="${escapeHtml(full)}" aria-label="${escapeHtml(full)}"${poor ? " disabled" : ""}>
+            <span class="hud-tier hud-tier--${o.tier}">${escapeHtml(S().tier[o.tier])}</span>
+            <span>${escapeHtml(fmt(ui.challengeNeed, { n: o.target, w: o.walkoutsAllowed }))}</span>
+            <b>+${escapeHtml(formatMoney(o.reward))}</b>
+            <small>${escapeHtml(fmt(ui.challengeRiskShort[o.tier], { stake }))}</small>
+          </button>`;
+        })
+        .join("");
+      body = `<p class="hud-rush__hint">${escapeHtml(ui.challengeHint[c.bottleneck])}</p><div class="hud-rush__tiers">${tiers}</div>`;
+    } else if (c?.status === "active") {
+      const o = c.offers.find((x) => x.tier === c.tier);
+      const badge = c.observe ? ui.challengeObserve : S().tier[c.tier ?? "mudah"];
+      side = `<span class="hud-tier hud-tier--${c.tier ?? "mudah"}">${escapeHtml(badge)}</span>`;
+      body = `<p>${escapeHtml(fmt(ui.challengeProgress, { n: c.served, target: o?.target ?? 0, w: c.walkouts, max: o?.walkoutsAllowed ?? 0 }))}</p>`;
+    } else if (this.challengeCleared) {
+      body = `<p>${icon("check")} ${escapeHtml(ui.challengeCleared)}</p>`;
+    }
     this.rushBanner.innerHTML = `
-      <div class="hud-rush__title">${icon("flame")}${escapeHtml(t.title)}</div>
-      <p>${escapeHtml(t.blurb)}</p>
+      <div class="hud-rush__head"><div class="hud-rush__title">${icon("flame")}${escapeHtml(t.title)}</div>${side}</div>
+      ${body}
       <div class="hud-rush__bar"><i></i></div>`;
     this.tickRush();
   }
