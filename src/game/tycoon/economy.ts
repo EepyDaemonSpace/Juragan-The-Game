@@ -41,6 +41,14 @@ export interface BranchState {
 
 export type MenuState = Readonly<Partial<Record<DishId, number>>>;
 
+/** Multipliers from a branch's active events (disasters.ts `eventMods`); GDD §0.1 C. */
+export interface EventMods {
+  readonly arrivals: number;
+  readonly cookSpeed: number;
+}
+
+export const NO_MODS: EventMods = { arrivals: 1, cookSpeed: 1 };
+
 /** Seconds a guest spends eating once food arrives. */
 export const EAT_SEC = 7;
 /** Seconds of walking in/out and ordering per guest (sim average). */
@@ -144,8 +152,11 @@ export interface BranchParams {
   readonly avgCookSec: number;
 }
 
-/** `bonus` multiplies every price: the player's reputation bonus (progression.ts). */
-export function branchParams(b: BranchState, menu: MenuState, branch: BranchId, bonus = 1): BranchParams {
+/**
+ * `bonus` multiplies every price: the player's reputation bonus (progression.ts).
+ * `mods` carries active events; the live sim, background income and the HUD all pass them.
+ */
+export function branchParams(b: BranchState, menu: MenuState, branch: BranchId, bonus = 1, mods: EventMods = NO_MODS): BranchParams {
   const dishes = unlockedDishes(menu).map((id) => DISH_BY_ID[id]);
   // Guests favour the local specialty and it sells for more, so weight the average the same way the sim does.
   const weightSum = dishes.reduce((s, d) => s + dishWeight(branch, d.id), 0);
@@ -167,10 +178,10 @@ export function branchParams(b: BranchState, menu: MenuState, branch: BranchId, 
   const billboardMult = has4 ? 1 + 0.5 * Math.log2(level(b, "billboard") + 1) : 1;
   const interiorArrivalsMult = 1 + 0.12 * Math.log2(level(b, "interior") + 1);
 
-  const arrivalsPerMin = BASE_ARRIVALS_PER_MIN * parkingMult * billboardMult * interiorArrivalsMult;
+  const arrivalsPerMin = BASE_ARRIVALS_PER_MIN * parkingMult * billboardMult * interiorArrivalsMult * mods.arrivals;
 
   const staffSpeed = has4 ? 1 + 0.35 * Math.log2(level(b, "staffroom") + 1) : 1;
-  const cookSpeed = (1 + 0.4 * Math.log2(level(b, "tools") + 1)) * staffSpeed;
+  const cookSpeed = (1 + 0.4 * Math.log2(level(b, "tools") + 1)) * staffSpeed * mods.cookSpeed;
 
   const interiorPriceMult = 1 + 0.25 * Math.log2(level(b, "interior") + 1);
   const storageMult = has2 ? 1 + 0.08 * level(b, "storage") : 1; // Keep linear (max 3 levels)
@@ -239,8 +250,8 @@ export function throughput(p: BranchParams): Throughput {
 }
 
 /** Estimated rupiah per minute for a branch. */
-export function ratePerMin(b: BranchState, menu: MenuState, branch: BranchId, bonus = 1): number {
-  const p = branchParams(b, menu, branch, bonus);
+export function ratePerMin(b: BranchState, menu: MenuState, branch: BranchId, bonus = 1, mods: EventMods = NO_MODS): number {
+  const p = branchParams(b, menu, branch, bonus, mods);
   const t = throughput(p);
   if (t.served <= 0) return 0;
   const vipShare = p.seats.total > 0 ? p.seats.vip / p.seats.total : 0;

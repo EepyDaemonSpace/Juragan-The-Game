@@ -11,6 +11,8 @@ import { formatMoney } from "@game/tycoon/format";
 import { LOT_RECTS, ROOMS, pointInRect, seatsFor, stovesFor, tablesFor, ROOM_BY_ID } from "@game/tycoon/layout";
 import { RestaurantSim, type Agent, type SimConfig } from "@game/tycoon/sim";
 import { incomeBonus, type GameState } from "@game/tycoon/state";
+import { eventMods } from "@game/tycoon/disasters";
+import { SYSTEM_TICK_SEC } from "@game/tycoon/systems";
 import { DECOR_BY_ID } from "@game/tycoon/designCatalog";
 import { useTycoon } from "@state/tycoon-store";
 import { emit } from "../ui/bus";
@@ -99,6 +101,7 @@ export class RestaurantScene extends Phaser.Scene {
   private layoutKey = "";
   private buildKey = "";
   private bgTimer = 0;
+  private systemsTimer = 0;
   private streetTimer = 0;
   private dragStart: { x: number; y: number; sx: number; sy: number } | null = null;
   private dragging = false;
@@ -161,7 +164,7 @@ export class RestaurantScene extends Phaser.Scene {
     return {
       seats: seatsFor(b),
       stoves: stovesFor(b),
-      params: branchParams(b, g.menu, g.activeBranch, incomeBonus(g)),
+      params: branchParams(b, g.menu, g.activeBranch, incomeBonus(g), eventMods(g.activeDisasters, g.activeBranch, Date.now())),
       dishes,
       dishPrices,
       branch: g.activeBranch,
@@ -171,7 +174,8 @@ export class RestaurantScene extends Phaser.Scene {
   private syncWithStore(g: GameState, force: boolean): void {
     const b = this.activeBranch(g);
     const branchKey = g.activeBranch;
-    const layoutKey = JSON.stringify([b.lots, b.facilities, b.chefs, b.waiters, g.menu, g.profile?.name]);
+    const events = g.activeDisasters.filter((e) => e.branchId === branchKey).map((e) => `${e.type}@${e.endsAt}`);
+    const layoutKey = JSON.stringify([b.lots, b.facilities, b.chefs, b.waiters, g.menu, g.profile?.name, events]);
     if (!force && branchKey === this.branchKey && layoutKey === this.layoutKey) return;
 
     const branchChanged = force || branchKey !== this.branchKey;
@@ -382,15 +386,16 @@ export class RestaurantScene extends Phaser.Scene {
   // ----------------------------------------------------------------- loop
 
   override update(_time: number, deltaMs: number): void {
-    const dt = deltaMs / 1000;
+    const events = this.sim.update(deltaMs / 1000);
+    // one time policy: clocks and income use the time the sim actually advanced (gameplay-loop.md §0.1 A)
+    const dt = this.sim.advancedSec;
 
-    // Update play time statistics
-    useTycoon.getState().tickPlayTime(dt);
+    this.systemsTimer += dt;
+    if (this.systemsTimer >= SYSTEM_TICK_SEC) {
+      this.systemsTimer = 0;
+      useTycoon.getState().tickSystems();
+    }
 
-    // Update difficulty systems (satisfaction, disasters, dynamic scaling)
-    useTycoon.getState().tickDifficulty(dt);
-
-    const events = this.sim.update(dt);
     let paid = 0;
     let guests = 0;
     for (const e of events) {
@@ -427,6 +432,7 @@ export class RestaurantScene extends Phaser.Scene {
     this.bgTimer += dt;
     if (this.bgTimer >= 1) {
       useTycoon.getState().tickBackground(this.bgTimer);
+      useTycoon.getState().tickPlayTime(this.bgTimer);
       this.bgTimer = 0;
     }
 

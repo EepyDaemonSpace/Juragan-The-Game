@@ -14,7 +14,6 @@ import {
   FACILITY_BY_ID,
   LOTS,
   STARTING_MONEY,
-  branchesInCity,
   type BranchId,
   type CityId,
   type DishId,
@@ -40,6 +39,7 @@ import { offlineMult } from "./shop";
 import { checkName, isGender, type Profile } from "./profile";
 import { dailyGift, dailyStatus, dayKey, levelUpGift, repBonus, repLevel, type DailyState } from "./progression";
 import { recordTip } from "./statistics";
+import { eventMods, type DisasterEvent } from "./disasters";
 import type { SpotIssue } from "./layout";
 import type { Signature } from "./designCatalog";
 
@@ -58,23 +58,6 @@ export interface GameStatistics {
   readonly fastestOrderSec: number | null;
   /** Number of dishes at 5 stars. */
   readonly dishesMastered: number;
-  /** Average service time per order (seconds) for satisfaction tracking. */
-  readonly avgServiceTime?: number;
-  /** Historical satisfaction readings for analytics (last 10 samples). */
-  readonly satisfactionHistory?: readonly number[];
-}
-
-export interface GlobalProgression {
-  /** Detected player skill level for dynamic difficulty scaling. */
-  readonly skillLevel?: "low" | "medium" | "high";
-  /** Dynamic difficulty multiplier (0.85 for hard, 1.0 normal, 1.15 for easy). */
-  readonly scalingMultiplier?: number;
-  /** Rival encounter intensity multiplier. */
-  readonly rivalIntensity?: number;
-  /** Count of disaster events triggered (for skill detection). */
-  readonly disastersTriggered?: number;
-  /** Count of completed game sessions (for skill detection). */
-  readonly sessionsCompleted?: number;
 }
 
 export interface GameState {
@@ -102,12 +85,12 @@ export interface GameState {
   readonly stats: GameStatistics;
   /** Session start timestamp for speed leaderboard calculation. */
   readonly sessionStartedAt: number;
-  /** Global progression metrics for difficulty scaling and analytics. */
-  readonly globalProgression?: GlobalProgression;
-  /** Active disaster events affecting branches (disasters.ts). */
-  readonly activeDisasters?: readonly import("./disasters").DisasterEvent[];
-  /** Last disaster check timestamp (internal, for rate limiting). */
-  readonly lastDisasterCheck?: number;
+  /** Events running in branches now (disasters.ts); ended ones are removed. */
+  readonly activeDisasters: readonly DisasterEvent[];
+  /** When each "branch:type" event may return (cooldownKey, ms). */
+  readonly eventCooldownUntil: Readonly<Record<string, number>>;
+  /** When branches next roll for events (ms). */
+  readonly nextEventCheckAt: number;
 }
 
 export type ReasonCode =
@@ -173,18 +156,11 @@ export function initialState(now: number = Date.now()): GameState {
       ordersByHour: Array(24).fill(0),
       fastestOrderSec: null,
       dishesMastered: 0,
-      avgServiceTime: 0,
-      satisfactionHistory: [],
     },
     sessionStartedAt: now,
-    globalProgression: {
-      skillLevel: "medium",
-      scalingMultiplier: 1.0,
-      rivalIntensity: 1.0,
-      disastersTriggered: 0,
-      sessionsCompleted: 0,
-    },
     activeDisasters: [],
+    eventCooldownUntil: {},
+    nextEventCheckAt: now,
   };
 }
 
@@ -350,13 +326,17 @@ export function incomeBonus(s: GameState): number {
   return repBonus(repLevel(s.lifetimeEarned));
 }
 
-/** Estimated rupiah per minute across every open branch. */
-export function totalIncomePerMin(s: GameState): number {
+/**
+ * Estimated rupiah per minute across every open branch. With `now`, active events
+ * count (what is earned right now); without, it is the branch's normal rate, used
+ * to size rewards so a passing event never shrinks them.
+ */
+export function totalIncomePerMin(s: GameState, now?: number): number {
   const bonus = incomeBonus(s);
   let r = 0;
   for (const def of BRANCHES) {
     const b = s.branches[def.id];
-    if (b) r += ratePerMin(b, s.menu, def.id, bonus);
+    if (b) r += ratePerMin(b, s.menu, def.id, bonus, now === undefined ? undefined : eventMods(s.activeDisasters, def.id, now));
   }
   return r;
 }
@@ -391,19 +371,3 @@ export function setProfile(s: GameState, rawName: string, gender: unknown): Acti
   if (!isGender(gender)) return fail("noGender");
   return { ok: true, state: { ...s, profile: { name: checked.name, gender } } };
 }
-
-/**
- * Record that a session has been completed (for skill tracking).
- * Call this when the player closes the app or starts a new session.
- */
-export function recordSessionCompletion(s: GameState): GameState {
-  return {
-    ...s,
-    globalProgression: {
-      ...s.globalProgression,
-      sessionsCompleted: (s.globalProgression?.sessionsCompleted ?? 0) + 1,
-    },
-  };
-}
-
-export { branchesInCity, type BranchState };

@@ -100,6 +100,11 @@ export interface Order {
   readonly dish: DishId;
 }
 
+/** Fixed simulation rate (`SIM_HZ`, §12.6): 60 so walking stays smooth without render interpolation. */
+const SIM_STEP = 1 / 60;
+const MAX_STEPS_PER_FRAME = 12;
+const MAX_BACKLOG_SEC = 2;
+
 const GUEST_SPEED = 2.2;
 const WAITER_SPEED = 3.2;
 const WALKER_SPEED = 1.8;
@@ -164,9 +169,29 @@ export class RestaurantSim {
     return this.orders.length;
   }
 
+  /** Simulated seconds the last `update` actually advanced (gameplay-loop.md §0.1 A). */
+  advancedSec = 0;
+  private backlog = 0;
+
+  /**
+   * Advance by `dtSec` in fixed steps of 1/SIM_HZ. A slow frame catches up over the next
+   * frames instead of losing time; only a backlog beyond MAX_BACKLOG_SEC (a long-hidden
+   * tab) is dropped. Callers read `advancedSec` so income and clocks use the same time.
+   */
   update(dtSec: number): SimEvent[] {
     const events: SimEvent[] = [];
-    const dt = Math.min(dtSec, 0.25);
+    this.backlog = Math.min(this.backlog + Math.max(0, dtSec), MAX_BACKLOG_SEC);
+    let steps = 0;
+    while (this.backlog >= SIM_STEP && steps < MAX_STEPS_PER_FRAME) {
+      this.tick(SIM_STEP, events);
+      this.backlog -= SIM_STEP;
+      steps++;
+    }
+    this.advancedSec = steps * SIM_STEP;
+    return events;
+  }
+
+  private tick(dt: number, events: SimEvent[]): void {
     this.updateRush(dt, events);
     this.spawnGuests(dt);
     this.spawnBurst(dt);
@@ -190,7 +215,6 @@ export class RestaurantSim {
           break;
       }
     }
-    return events;
   }
 
   // ---------------------------------------------------------------- spawning

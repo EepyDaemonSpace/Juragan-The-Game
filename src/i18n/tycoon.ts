@@ -184,11 +184,12 @@ interface Strings {
     readonly needBranchHere: string;
     readonly vacantSign: string;
     readonly tapToOpen: string;
-    readonly disasterWarning: string;
-    readonly disasterHealthInspection: string;
-    readonly disasterStaffBurnout: string;
-    readonly disasterMarketCompetition: string;
-    readonly dismiss: string;
+    readonly eventBurnoutTitle: string;
+    readonly eventBurnoutEffect: string;
+    readonly eventBurnoutFix: string;
+    readonly eventLeft: string;
+    readonly eventStarted: string;
+    readonly localSaveFailed: string;
   };
   readonly facility: Readonly<Record<FacilityId, { readonly name: string; readonly blurb: string }>>;
   readonly lot: Readonly<Record<LotNumber, string>>;
@@ -456,11 +457,12 @@ const id: Strings = {
     needBranchHere: "Buka cabang di {name} dulu untuk membangun di sini.",
     vacantSign: "LOKASI CABANG",
     tapToOpen: "ketuk untuk membuka cabang",
-    disasterWarning: "⚠️ Masalah Aktif",
-    disasterHealthInspection: "Inspeksi Kesehatan: Fasilitas kurang memadai",
-    disasterStaffBurnout: "Staf Kelelahan: Kecepatan masak -20%",
-    disasterMarketCompetition: "Pesaing Baru: Pengunjung -15%",
-    dismiss: "Tutup",
+    eventBurnoutTitle: "Staf kelelahan",
+    eventBurnoutEffect: "Masak {pct}% lebih lambat",
+    eventBurnoutFix: "Tambah koki agar beban terbagi, atau tunggu sampai pulih.",
+    eventLeft: "sisa {time}",
+    eventStarted: "{title} di {branch}!",
+    localSaveFailed: "Gagal menyimpan di perangkat ini. Kami coba lagi otomatis.",
   },
   facility: {
     kitchen: { name: "Dapur", blurb: "Tiap level menambah kompor. Satu koki per kompor." },
@@ -863,11 +865,12 @@ const en: Strings = {
     needBranchHere: "Open a branch in {name} first to build here.",
     vacantSign: "BRANCH SITE",
     tapToOpen: "tap to open a branch",
-    disasterWarning: "⚠️ Issue Active",
-    disasterHealthInspection: "Health Inspection: Facilities inadequate",
-    disasterStaffBurnout: "Staff Exhausted: Cooking speed -20%",
-    disasterMarketCompetition: "New Competitor: Customers -15%",
-    dismiss: "Dismiss",
+    eventBurnoutTitle: "Staff burnout",
+    eventBurnoutEffect: "Cooking {pct}% slower",
+    eventBurnoutFix: "Hire another chef to share the load, or wait it out.",
+    eventLeft: "{time} left",
+    eventStarted: "{title} at {branch}!",
+    localSaveFailed: "Couldn't save on this device. Retrying automatically.",
   },
   facility: {
     kitchen: { name: "Kitchen", blurb: "Each level adds a stove. One chef cooks per stove." },

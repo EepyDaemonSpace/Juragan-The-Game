@@ -29,9 +29,16 @@ import {
   type WallId,
 } from "./designCatalog";
 import { validDecor } from "./layout";
+import { DisasterType, type DisasterEvent } from "./disasters";
 
 const SAVE_KEY = "warung-mimpi:tycoon:v1";
-export const TYCOON_SAVE_VERSION = 1;
+/**
+ * Save format version (design/gdd/gameplay-loop.md §0.1 E).
+ * v2: dropped dynamic difficulty (`globalProgression`) and `lastDisasterCheck`; added
+ * `eventCooldownUntil` and `nextEventCheckAt`; keeps branch satisfaction and events.
+ * Older saves parse through the same validators: missing fields take their defaults.
+ */
+export const TYCOON_SAVE_VERSION = 2;
 
 interface SaveFile {
   readonly version: number;
@@ -59,6 +66,10 @@ function parseBranch(raw: unknown): BranchState | undefined {
     facilities,
     chefs: Math.floor(num(raw.chefs, 0, 0, 100)),
     waiters: Math.floor(num(raw.waiters, 0, 0, 100)),
+    ...(typeof raw.satisfaction === "number" && Number.isFinite(raw.satisfaction) ? { satisfaction: num(raw.satisfaction, 100, 0, 100) } : {}),
+    ...(typeof raw.satisfactionLastUpdated === "number" && Number.isFinite(raw.satisfactionLastUpdated)
+      ? { satisfactionLastUpdated: raw.satisfactionLastUpdated }
+      : {}),
   };
   const look = parseLook(raw.look);
   if (!look) return base;
@@ -191,7 +202,36 @@ export function parseState(raw: unknown, now: number = Date.now()): GameState {
       : [],
     stats: parseStatistics(raw.stats),
     sessionStartedAt: num(raw.sessionStartedAt, now, 0, now),
+    activeDisasters: parseEvents(raw.activeDisasters, branches, now),
+    eventCooldownUntil: parseCooldowns(raw.eventCooldownUntil, now),
+    nextEventCheckAt: num(raw.nextEventCheckAt, now, 0, Number.MAX_SAFE_INTEGER),
   };
+}
+
+const EVENT_TYPES: ReadonlySet<string> = new Set(Object.values(DisasterType));
+
+/** Events still running, of a known type, in a branch the player owns. Old event kinds are dropped. */
+function parseEvents(raw: unknown, branches: Partial<Record<BranchId, BranchState>>, now: number): DisasterEvent[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (e): e is DisasterEvent =>
+        isRecord(e) &&
+        typeof e.type === "string" &&
+        EVENT_TYPES.has(e.type) &&
+        typeof e.branchId === "string" &&
+        Boolean(branches[e.branchId as BranchId]) &&
+        typeof e.triggeredAt === "number" &&
+        typeof e.endsAt === "number" &&
+        Number.isFinite(e.endsAt) &&
+        e.endsAt > now,
+    )
+    .map((e) => ({ type: e.type, branchId: e.branchId, triggeredAt: e.triggeredAt, endsAt: e.endsAt }));
+}
+
+function parseCooldowns(raw: unknown, now: number): Record<string, number> {
+  if (!isRecord(raw)) return {};
+  return Object.fromEntries(Object.entries(raw).filter((kv): kv is [string, number] => typeof kv[1] === "number" && Number.isFinite(kv[1]) && kv[1] > now));
 }
 
 function parseStatistics(raw: unknown): GameState["stats"] {
@@ -240,6 +280,8 @@ export async function loadTycoon(): Promise<GameState | null> {
   try {
     const raw = await idbGet<unknown>(SAVE_KEY);
     if (!isRecord(raw)) return null;
+    const version = typeof raw.version === "number" ? raw.version : 1;
+    if (version > TYCOON_SAVE_VERSION) console.warn(`[tycoon-save] save v${version} is newer than this build (v${TYCOON_SAVE_VERSION}); reading what it can`);
     return parseState(raw.state);
   } catch (err) {
     console.warn("[tycoon-save] load failed, starting fresh", err);
@@ -247,11 +289,14 @@ export async function loadTycoon(): Promise<GameState | null> {
   }
 }
 
-export async function writeTycoon(state: GameState): Promise<void> {
+/** Save on this device; false when the browser refused (storage full, private mode). */
+export async function writeTycoon(state: GameState): Promise<boolean> {
   const file: SaveFile = { version: TYCOON_SAVE_VERSION, state };
   try {
     await idbSet(SAVE_KEY, file);
+    return true;
   } catch (err) {
     console.warn("[tycoon-save] write failed", err);
+    return false;
   }
 }

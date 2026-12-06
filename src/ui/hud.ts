@@ -48,6 +48,7 @@ import {
 import { formatHours, formatMoney } from "@game/tycoon/format";
 import { GOALS, goalAvailable, nextGoal, type GoalId } from "@game/tycoon/goals";
 import { branchCount, cityUnlocked, incomeBonus, isVisiting, totalIncomePerMin, type Failure, type GameState } from "@game/tycoon/state";
+import { BURNOUT, eventMods, isEventActive } from "@game/tycoon/disasters";
 import { SHOP_BY_ID, SHOP_ITEMS, canBuy, itemCash, type ShopItem, type ShopItemId } from "@game/tycoon/shop";
 import { paymentProvider, priceLabel } from "@game/tycoon/payments";
 import { DAILY_MINUTES, REP_MAX, STAR_LEVELS, dailyGift, dailyStatus, dishStars, nextStarLevel, repBonus, repLevel, repProgress, repTitleIndex } from "@game/tycoon/progression";
@@ -177,7 +178,7 @@ function branchOf(g: GameState): BranchState {
 }
 
 function totalRate(g: GameState): number {
-  return totalIncomePerMin(g);
+  return totalIncomePerMin(g, Date.now());
 }
 
 function prevCity(city: CityId): CityId | undefined {
@@ -226,6 +227,8 @@ export class Hud {
   private readonly map: HTMLElement;
   private readonly visit: HTMLElement;
   private readonly rushBanner: HTMLElement;
+  /** The active event in the branch on screen (gameplay-loop.md §10.3). */
+  private readonly eventBanner: HTMLElement;
   private rush: { id: RushId; endAt: number; total: number } | null = null;
   private tab: UiTab | null = null;
   private cards: Card[] = [];
@@ -284,7 +287,12 @@ export class Hud {
     // The rush banner sits between them so every layout can give it its own slot.
     const left = el("div", "hud-top__left");
     left.append(this.brand, this.goalBar, this.rep);
-    this.top.append(left, this.rushBanner, this.stats);
+    this.eventBanner = el("div", "hud-event");
+    this.eventBanner.hidden = true;
+    this.eventBanner.setAttribute("role", "status");
+    const center = el("div", "hud-top__center");
+    center.append(this.rushBanner, this.eventBanner);
+    this.top.append(left, center, this.stats);
 
     this.root.append(this.top, this.visit, this.dock, this.panel, this.map, this.toasts, this.modal);
     mount.append(this.root);
@@ -303,6 +311,12 @@ export class Hud {
     on("open", ({ tab, focus }) => this.open(tab, focus));
     on("rush", ({ rush }) => this.setRush(rush));
     on("rep-up", ({ level, gift }) => this.celebrate(level, gift));
+    on("disaster", ({ branchId }) => {
+      const s = S().ui;
+      this.toast(fmt(s.eventStarted, { title: s.eventBurnoutTitle, branch: BRANCH_BY_ID[branchId].name }), "error");
+      playSfx("deny");
+      this.refresh();
+    });
     on("star-up", ({ dish, stars }) => {
       this.toast(fmt(S().ui.starUp, { name: DISHES.find((d) => d.id === dish)?.name ?? "", n: stars }), "good");
       playSfx("levelup");
@@ -324,6 +338,11 @@ export class Hud {
 
     if (!useTycoon.getState().game.profile) this.showProfile(true);
     else this.showPendingOffline();
+
+    // warn once when saving on this device starts failing (gameplay-loop.md §0.1 E)
+    useTycoon.subscribe((st, prev) => {
+      if (prev.localSaveOk && !st.localSaveOk) this.toast(S().ui.localSaveFailed, "error");
+    });
 
     // Event-driven: redraw when the game state changes, coalesced to at most once a frame.
     // A slow clock covers the purely time-based bits (rush countdown, today's gift).
@@ -595,7 +614,7 @@ export class Hud {
       this.goalBar.classList.toggle("is-done", done);
     }
 
-    this.updateDisasterWarnings(g);
+    this.renderEvent(g);
 
     const mapOpen = this.map.getAttribute("aria-hidden") === "false";
     this.root.classList.toggle("has-panel", this.panel.getAttribute("aria-hidden") === "false");
@@ -620,65 +639,22 @@ export class Hud {
     }
   }
 
-  /** Display active disaster warning banners. */
-  private updateDisasterWarnings(g: GameState): void {
-    const branch = g.branches[g.activeBranch];
-    if (!branch) return;
-
-    // Check for active disasters from game state
-    const activeDisasters = (g.activeDisasters || []).filter(d =>
-      d.branchId === g.activeBranch && Date.now() < d.endsAt
-    );
-
-    let disasterBanner = this.root.querySelector<HTMLElement>(".hud-disaster-banner");
-
-    if (activeDisasters.length > 0) {
-      const disaster = activeDisasters[0]; // Show first active disaster
-      if (!disaster) return; // Type guard
-
-      if (!disasterBanner) {
-        disasterBanner = el("div", "hud-disaster-banner");
-        // Insert at top of root, below header
-        const header = this.root.querySelector(".hud-top");
-        if (header?.nextSibling) {
-          this.root.insertBefore(disasterBanner, header.nextSibling);
-        } else {
-          this.root.appendChild(disasterBanner);
-        }
-      }
-
-      const s = S().ui;
-      const disasterLabel = disaster.type === "health_inspection"
-        ? (s.disasterHealthInspection || "Health Inspection")
-        : disaster.type === "staff_burnout"
-        ? (s.disasterStaffBurnout || "Staff Burnout")
-        : (s.disasterMarketCompetition || "Market Competition");
-
-      const timeLeft = Math.ceil((disaster.endsAt - Date.now()) / 60000); // minutes
-
-      disasterBanner.innerHTML = `
-        <div class="hud-disaster-banner__content">
-          <span class="hud-disaster-banner__icon">⚠️</span>
-          <div class="hud-disaster-banner__text">
-            <strong>${escapeHtml(s.disasterWarning || "Warning")}</strong>
-            ${escapeHtml(disasterLabel)} (${timeLeft}m left)
-          </div>
-          <button class="hud-disaster-banner__dismiss" data-disaster-id="${disaster.type}">
-            ${escapeHtml(s.dismiss || "Dismiss")}
-          </button>
-        </div>
-      `;
-
-      // Wire dismiss button
-      const dismissBtn = disasterBanner.querySelector<HTMLButtonElement>(".hud-disaster-banner__dismiss");
-      if (dismissBtn) {
-        dismissBtn.onclick = () => {
-          if (disasterBanner) disasterBanner.style.display = "none";
-        };
-      }
-    } else if (disasterBanner) {
-      disasterBanner.remove();
+  /** The event running in the branch on screen: what it does, how long, and how to answer it. */
+  private renderEvent(g: GameState): void {
+    const now = Date.now();
+    const e = g.activeDisasters.find((x) => x.branchId === g.activeBranch && isEventActive(x, now));
+    this.eventBanner.hidden = !e;
+    if (!e) return;
+    const s = S().ui;
+    if (this.eventBanner.dataset.type !== e.type) {
+      this.eventBanner.dataset.type = e.type;
+      this.eventBanner.innerHTML = `${badge("staff", "hud-event__icon")}
+        <span class="hud-event__text"><b>${escapeHtml(s.eventBurnoutTitle)}</b>
+        <small>${escapeHtml(fmt(s.eventBurnoutEffect, { pct: Math.round((1 - BURNOUT.cookSpeedMult) * 100) }))} · <span data-event-left></span></small>
+        <small class="hud-event__fix">${escapeHtml(s.eventBurnoutFix)}</small></span>`;
     }
+    const left = Math.max(0, Math.ceil((e.endsAt - now) / 1000));
+    setText(this.eventBanner.querySelector("[data-event-left]"), fmt(s.eventLeft, { time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` }));
   }
 
   /** Banner shown while looking around a location you don't own. */
@@ -1074,7 +1050,7 @@ export class Hud {
       node: flow,
       refresh: (g) => {
         const b = branchOf(g);
-        const t = throughput(branchParams(b, g.menu, g.activeBranch, incomeBonus(g)));
+        const t = throughput(branchParams(b, g.menu, g.activeBranch, incomeBonus(g), eventMods(g.activeDisasters, g.activeBranch, Date.now())));
         const rows: [IconName, string, number, Exclude<typeof t.bottleneck, "closed">][] = [
           ["arrive", s.ui.flowArrivals, t.arrivals, "arrivals"],
           ["seat", s.ui.flowSeating, t.seating, "seating"],

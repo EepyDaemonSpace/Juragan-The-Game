@@ -1,6 +1,6 @@
 /** Tiny typed event bus between the Phaser scene and the DOM HUD. */
 
-import type { DishId, FacilityId, RushId } from "@game/tycoon/data";
+import type { BranchId, DishId, FacilityId, RushId } from "@game/tycoon/data";
 import type { DecorId, TableRoom } from "@game/tycoon/designCatalog";
 import type { DisasterType } from "@game/tycoon/disasters";
 
@@ -38,10 +38,8 @@ export interface BusEvents {
   "star-up": { dish: DishId; stars: number };
   /** A tip bubble was collected. */
   tip: { amount: number };
-  /** A disaster event was triggered. */
-  disaster: { type: DisasterType };
-  /** A session goal was completed. */
-  "goal-complete": { goal: string; reward: number };
+  /** An event began in a branch (disasters.ts). */
+  disaster: { type: DisasterType; branchId: BranchId; endsAt: number };
 }
 
 type Handler<K extends keyof BusEvents> = (payload: BusEvents[K]) => void;
