@@ -11,7 +11,7 @@ import type Phaser from "phaser";
 import type { LifeSpec, LifeSpot, Mover } from "../render/city";
 import { WORLD_M as WORLD } from "../render/city";
 import { depthAt, toScreen } from "../render/iso";
-import { personKey, walkFrame, type PersonFrame } from "../render/people";
+import { personFrame, personKey, walkFrame, type PersonFrame } from "../render/people";
 import { ensureTexture, placeAsset } from "../render/registry";
 
 interface Pt {
@@ -151,7 +151,7 @@ export class AmbientLife {
   // -------------------------------------------------------------- spawning
 
   private make(kind: "person" | "animal", base: string, look: number, who: "guest" | "farmer", p: Pt, o: Partial<Npc> = {}): Npc {
-    const img = placeAsset(this.scene, kind === "person" ? personKey(who, look, 0) : `${base}_0`, 0, 0);
+    const img = placeAsset(this.scene, kind === "person" ? personKey(who, look, personFrame("idle", false)) : `${base}_0`, 0, 0);
     return {
       img,
       kind,
@@ -232,7 +232,7 @@ export class AmbientLife {
     for (let i = 0; i < m.count; i++) {
       const key = m.keys[(i + Math.floor(this.rand() * m.keys.length)) % m.keys.length] ?? "";
       const look = Math.floor(this.rand() * 1000);
-      const first = m.kind === "vehicle" ? `${key}_x` : m.kind === "person" ? personKey("guest", look, 0) : key;
+      const first = m.kind === "vehicle" ? `${key}_x` : m.kind === "person" ? personKey("guest", look, personFrame("idle", false)) : key;
       const img = placeAsset(this.scene, first, 0, 0);
       this.riders.push({
         img,
@@ -499,7 +499,7 @@ export class AmbientLife {
     } else n.wait -= dt;
 
     // standing still keeps the way they were walking (back turned if heading away)
-    const frame: PersonFrame = n.sitting ? 2 : walkFrame(moving ? Math.floor((now + n.phase) / 170) : 0, n.away === true);
+    const frame: PersonFrame = n.sitting ? personFrame("sit", false) : moving ? walkFrame(Math.floor((now + n.phase) / 170), n.away === true) : personFrame("idle", n.away === true);
     // animals: 0/1 side view, 2/3 rear view walking away; both mirrored for the other two directions
     const key = n.kind === "person" ? personKey(n.who, n.look, frame) : `${n.base}_${(n.away ? 2 : 0) + (moving ? Math.floor((now + n.phase) / 140) % 2 : 0)}`;
     if (n.img.texture.key !== key) n.img.setTexture(key);

@@ -142,11 +142,11 @@ export function at<T>(arr: readonly T[], i: number): T {
 
 // ------------------------------------------------------------- body parts
 
-/** Head: wide soft cranium, cheek and chin leaning toward the facing side. */
-const HEAD = "M1 -63.5C12.5 -63.5 20 -56 20 -46.5C20 -38 15.5 -31.5 8 -29.6C3.5 -28.6 -2 -28.8 -6.5 -30.6C-13.5 -33.4 -18 -39.5 -18 -46.5C-18 -56.5 -10 -63.5 1 -63.5Z";
+/** Head: round anime head with soft cheeks, slightly asymmetric for 3/4 view. */
+const HEAD = "M0 -64C13 -64 21.5 -56.5 21.5 -46C21.5 -37 16.5 -31 8.5 -29C3.5 -28 -2.5 -28.2 -7.5 -30C-15 -32.5 -19.5 -38.5 -19.5 -46C-19.5 -56.5 -11 -64 0 -64Z";
 
-/** Pear torso: narrow shoulders, round belly pushed a little forward. */
-const TORSO = "M-8.6 -31.4C-4 -32.8 6 -32.8 10.4 -31.4C12.4 -30.4 12.8 -27 12.8 -23L13 -13.8C13 -11.6 11.6 -10.4 9.4 -10.4H-7.6C-9.8 -10.4 -11.2 -11.6 -11.2 -13.8L-11 -23C-11 -27 -10.6 -30.4 -8.6 -31.4Z";
+/** Pear torso: softer rounded shoulders, gentle curves, more anime proportions. */
+const TORSO = "M-9 -31.8C-5 -33 5.5 -33 9.5 -31.8C11.8 -30.6 12.5 -27.5 12.5 -23.5L12.8 -14C12.8 -11.5 11.2 -10 8.8 -10H-8C-10.4 -10 -12 -11.5 -12 -14L-11.7 -23.5C-11.7 -27.5 -11 -30.6 -9 -31.8Z";
 
 /** Hair cap with an anime fringe: pointed clumps whose tips stop above the eyes. */
 const FRINGE =
