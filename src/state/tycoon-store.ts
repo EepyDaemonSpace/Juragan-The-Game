@@ -39,6 +39,7 @@ import { applySignature, applyStyle, buyStyle, deleteSignature, moveDecor, moveS
 import type { DecorId, DesignRoom, GridPt, StyleKind, TableRoom } from "@game/tycoon/designCatalog";
 import { eventMods, type DisasterEvent } from "@game/tycoon/disasters";
 import { advanceSystems } from "@game/tycoon/systems";
+import { claimMission, recordPlay, rerollMission, type MissionMetric, type PlayProgress } from "@game/tycoon/missions";
 
 export interface OfflineReport {
   readonly amount: number;
@@ -65,7 +66,14 @@ interface StoreShape {
   /** Last owned branch the player was at (not persisted). */
   lastOwned: BranchId | null;
   claimGoal: (id: string) => boolean;
-  earn: (amount: number, guests: number) => void;
+  /** Claim a finished daily mission; the day's last claim also pays the all-done bonus. */
+  claimMission: (metric: MissionMetric) => boolean;
+  /** Use the day's free reroll on an unclaimed mission. */
+  rerollMission: (metric: MissionMetric) => boolean;
+  /** Sales from the scene: counts toward daily missions (`extra`: VIP and rush guests). */
+  earn: (amount: number, guests: number, extra?: PlayProgress) => void;
+  /** Play progress that isn't money: dishes sold. */
+  recordPlay: (p: PlayProgress) => void;
   earnTip: (amount: number) => void;
   /** Background branches earn their estimated rate while you watch another. */
   tickBackground: (dtSec: number) => void;
@@ -105,6 +113,11 @@ export const useTycoon = create<StoreShape>((set, get) => {
     return true;
   }
 
+  /** A successful purchase also counts toward daily missions. */
+  function counted(result: ActionResult, p: PlayProgress): ActionResult {
+    return result.ok ? { ok: true, state: recordPlay(result.state, p) } : result;
+  }
+
   /** Pay out any reputation levels just reached, one celebration each. */
   function settle(g: GameState): GameState {
     let s = g;
@@ -121,12 +134,12 @@ export const useTycoon = create<StoreShape>((set, get) => {
     lastError: null,
     localSaveOk: true,
 
-    buyFacility: (id) => apply(buyFacility(get().game, get().game.activeBranch, id)),
-    buyLot: () => apply(buyNextLot(get().game, get().game.activeBranch)),
-    hire: (role) => apply(hire(get().game, get().game.activeBranch, role)),
+    buyFacility: (id) => apply(counted(buyFacility(get().game, get().game.activeBranch, id), { upgrade: 1 })),
+    buyLot: () => apply(counted(buyNextLot(get().game, get().game.activeBranch), { upgrade: 1 })),
+    hire: (role) => apply(counted(hire(get().game, get().game.activeBranch, role), { upgrade: 1 })),
     upgradeDish: (id) => {
       const before = dishStars(get().game.menu[id] ?? 0);
-      const ok = apply(upgradeDish(get().game, id));
+      const ok = apply(counted(upgradeDish(get().game, id), { cook: 1 }));
       const after = dishStars(get().game.menu[id] ?? 0);
       if (ok && after > before) emit("star-up", { dish: id, stars: after });
       return ok;
@@ -140,13 +153,21 @@ export const useTycoon = create<StoreShape>((set, get) => {
     goHome: () => apply(switchBranch(get().game, homeBranch(get().game, get().lastOwned ?? undefined))),
     lastOwned: null,
     claimGoal: (id) => apply(claimGoal(get().game, id)),
+    claimMission: (metric) => apply(claimMission(get().game, metric)),
+    rerollMission: (metric) => apply(rerollMission(get().game, metric)),
 
-    earn(amount, guests) {
-      set({ game: settle(earn(get().game, amount, guests)) });
+    earn(amount, guests, extra = {}) {
+      set({ game: settle(recordPlay(earn(get().game, amount, guests), { ...extra, serve: guests, earn: amount })) });
+    },
+
+    recordPlay(p) {
+      const g = get().game;
+      const next = recordPlay(g, p);
+      if (next !== g) set({ game: next });
     },
 
     earnTip(amount) {
-      set({ game: settle(earnTip(get().game, amount)) });
+      set({ game: settle(recordPlay(earnTip(get().game, amount), { tips: 1, tipMoney: amount })) });
     },
 
     tickBackground(dtSec) {
@@ -158,7 +179,7 @@ export const useTycoon = create<StoreShape>((set, get) => {
         if (!b || def.id === g.activeBranch) continue;
         amount += (ratePerMin(b, g.menu, def.id, incomeBonus(g), eventMods(g.activeDisasters, def.id, now)) / 60) * dtSec;
       }
-      if (amount > 0) set({ game: settle(earn(g, amount, 0)) });
+      if (amount > 0) set({ game: settle(recordPlay(earn(g, amount, 0), { earn: amount })) });
     },
 
     tickPlayTime(dtSec) {

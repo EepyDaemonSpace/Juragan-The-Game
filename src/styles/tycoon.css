@@ -1550,6 +1550,81 @@ body {
   grid-area: btn;
 }
 
+/* daily missions (gameplay-loop.md §8.3): difficulty tag, swap link, all-done card */
+.hud-tier {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.5rem;
+  border-radius: 0.75rem;
+  font-size: 0.6875rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--hud-ink);
+  background: #dff2e5;
+}
+
+/* pips repeat the tier as a shape, so it never relies on colour alone */
+.hud-tier::before {
+  content: "●○○";
+  letter-spacing: 0.05em;
+}
+
+.hud-tier--sedang {
+  background: #fdebc4;
+}
+
+.hud-tier--sedang::before {
+  content: "●●○";
+}
+
+.hud-tier--sulit {
+  background: #ffd9d0;
+}
+
+.hud-tier--sulit::before {
+  content: "●●●";
+}
+
+.hud-card__reroll {
+  margin-left: 0.25rem;
+  padding: 0.125rem 0.25rem;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 800;
+  color: var(--hud-ink);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.hud-card__reroll[hidden] {
+  display: none;
+}
+
+.hud-card--mission.is-done {
+  border-color: var(--t-gold);
+}
+
+.hud-daily-done {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border: 2px solid #9fd3b2;
+  border-bottom-width: 4px;
+  border-radius: var(--t-radius);
+  background: var(--hud-paper);
+  line-height: 1.4;
+}
+
+.hud-daily-done p {
+  margin-top: 0.125rem;
+  font-size: 0.8125rem;
+  color: var(--t-ink-soft);
+}
+
 /* --------------------------------------------------------------- buttons */
 
 /* chunky game buttons: outlined, a darker lip along the bottom, pressing sinks them */

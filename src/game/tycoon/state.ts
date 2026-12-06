@@ -42,6 +42,7 @@ import { recordTip } from "./statistics";
 import { eventMods, type DisasterEvent } from "./disasters";
 import type { SpotIssue } from "./layout";
 import type { Signature } from "./designCatalog";
+import type { MissionDay } from "./missions";
 
 export interface GameStatistics {
   /** Total tips collected (money from tip bubbles). */
@@ -91,6 +92,8 @@ export interface GameState {
   readonly eventCooldownUntil: Readonly<Record<string, number>>;
   /** When branches next roll for events (ms). */
   readonly nextEventCheckAt: number;
+  /** Today's Misi Harian (missions.ts); null until the first systems tick makes a set. */
+  readonly missions: MissionDay | null;
 }
 
 export type ReasonCode =
@@ -115,7 +118,8 @@ export type ReasonCode =
   | "repLow"
   | "styleLocked"
   | "badSpot"
-  | "noItem";
+  | "noItem"
+  | "rerollUsed";
 
 export interface Failure {
   readonly ok: false;
@@ -161,6 +165,7 @@ export function initialState(now: number = Date.now()): GameState {
     activeDisasters: [],
     eventCooldownUntil: {},
     nextEventCheckAt: now,
+    missions: null,
   };
 }
 

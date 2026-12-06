@@ -30,15 +30,17 @@ import {
 } from "./designCatalog";
 import { validDecor } from "./layout";
 import { DisasterType, type DisasterEvent } from "./disasters";
+import { parseMissionDay } from "./missions";
 
 const SAVE_KEY = "warung-mimpi:tycoon:v1";
 /**
  * Save format version (design/gdd/gameplay-loop.md §0.1 E).
  * v2: dropped dynamic difficulty (`globalProgression`) and `lastDisasterCheck`; added
  * `eventCooldownUntil` and `nextEventCheckAt`; keeps branch satisfaction and events.
+ * v3: added `missions` (today's Misi Harian with targets, progress and claimed flags).
  * Older saves parse through the same validators: missing fields take their defaults.
  */
-export const TYCOON_SAVE_VERSION = 2;
+export const TYCOON_SAVE_VERSION = 3;
 
 interface SaveFile {
   readonly version: number;
@@ -205,6 +207,7 @@ export function parseState(raw: unknown, now: number = Date.now()): GameState {
     activeDisasters: parseEvents(raw.activeDisasters, branches, now),
     eventCooldownUntil: parseCooldowns(raw.eventCooldownUntil, now),
     nextEventCheckAt: num(raw.nextEventCheckAt, now, 0, Number.MAX_SAFE_INTEGER),
+    missions: parseMissionDay(raw.missions),
   };
 }
 

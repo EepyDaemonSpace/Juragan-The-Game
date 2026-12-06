@@ -6,6 +6,7 @@
 
 import { BRANCHES } from "./data";
 import { EVENT_CHECK_MS, EVENT_COOLDOWN_MS, checkStaffBurnout, cooldownKey, isEventActive, type DisasterEvent } from "./disasters";
+import { rollMissionDay } from "./missions";
 import { updateBranchSatisfaction } from "./satisfaction";
 import type { GameState } from "./state";
 
@@ -22,7 +23,8 @@ export interface SystemsResult {
 }
 
 export function advanceSystems(s: GameState, now: number, rand: () => number): SystemsResult {
-  let g = s;
+  // a new Misi Harian set at local midnight (only when the date changed)
+  let g = rollMissionDay(s, now);
 
   // satisfaction of the branch on screen (all branches with real metrics: Phase 0b)
   const here = g.branches[g.activeBranch];

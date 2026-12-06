@@ -46,7 +46,8 @@ import {
   type BranchState,
 } from "@game/tycoon/economy";
 import { formatHours, formatMoney } from "@game/tycoon/format";
-import { GOALS, goalAvailable, nextGoal, type GoalId } from "@game/tycoon/goals";
+import { GOALS, nextGoal, type GoalId } from "@game/tycoon/goals";
+import { MISSION_METRICS, allDoneBonus, missionDone, type Mission, type MissionMetric } from "@game/tycoon/missions";
 import { branchCount, cityUnlocked, incomeBonus, isVisiting, totalIncomePerMin, type Failure, type GameState } from "@game/tycoon/state";
 import { BURNOUT, eventMods, isEventActive } from "@game/tycoon/disasters";
 import { SHOP_BY_ID, SHOP_ITEMS, canBuy, itemCash, type ShopItem, type ShopItemId } from "@game/tycoon/shop";
@@ -114,6 +115,31 @@ const GOAL_ICON: Readonly<Record<GoalId, IconName>> = {
   city_bali: "seminyak",
   branch_all: "trophy",
 };
+
+/** Each daily mission kind's icon ("sell" shows its dish). */
+const MISSION_ICON: Readonly<Record<MissionMetric, IconName>> = {
+  serve: "guests",
+  rush: "flame",
+  vip: "vip",
+  earn: "coin",
+  sell: "menu",
+  tips: "coins",
+  tipMoney: "chart",
+  upgrade: "build",
+  cook: "flask",
+};
+
+function missionTitle(m: Mission): string {
+  const money = m.metric === "earn" || m.metric === "tipMoney";
+  return fmt(S().mission[m.metric], { n: money ? formatMoney(m.target) : m.target, dish: m.dish ? DISH_BY_ID[m.dish].name : "" });
+}
+
+/** Changes when a mission is claimed, rerolled or replaced, or the path step moves: the Misi tab is rebuilt. */
+function goalsKey(g: GameState): string {
+  const day = g.missions;
+  const missions = day ? `${day.date}:${day.missions.map((m) => `${m.metric}${m.claimed ? "+" : ""}`).join(",")}` : "";
+  return `${missions}|${nextGoal(g)?.id ?? ""}`;
+}
 
 /** Tabs that sit with the rewards on the phone's right rail (the rest go left). */
 const WORLD_TABS: ReadonlySet<string> = new Set(["branches", "goals"]);
@@ -217,6 +243,10 @@ export class Hud {
   private readonly brand: HTMLButtonElement;
   private readonly stats: HTMLElement;
   private readonly goalBar: HTMLElement;
+  /** goalsKey of the Misi tab as built. */
+  private goalsKey = "";
+  /** True while `open` builds a panel (its own refreshes mustn't rebuild it again). */
+  private opening = false;
   private readonly rep: HTMLButtonElement;
   private readonly panel: HTMLElement;
   private readonly panelTitle: HTMLElement;
@@ -624,11 +654,19 @@ export class Hud {
       btn.classList.toggle("is-active", active);
       btn.setAttribute("aria-pressed", String(active));
     }
-    const claimable = GOALS.some((x) => !g.claimedGoals.includes(x.id) && x.done(g));
+    const step = nextGoal(g);
+    const claimable = Boolean(step?.done(g)) || Boolean(g.missions?.missions.some((m) => !m.claimed && missionDone(m)));
     this.dock.querySelector("[data-tab=goals]")?.classList.toggle("has-badge", claimable);
 
     this.tickRush();
     for (const c of this.cards) c.refresh(g);
+    if (this.tab === "goals" && !this.opening && goalsKey(g) !== this.goalsKey) {
+      // a claimed mission leaves the list; keep focus inside the panel
+      const hadFocus = this.panel.contains(document.activeElement);
+      this.open("goals");
+      if (hadFocus && !this.panel.contains(document.activeElement)) this.panelTitle.focus({ preventScroll: true });
+      return;
+    }
     this.design.refresh(g);
     if (mapOpen) for (const c of this.mapCards) c.refresh(g);
 
@@ -824,6 +862,22 @@ export class Hud {
           this.toast(s.goalDone, "good");
         }
         break;
+      case "claim-mission": {
+        const metric = MISSION_METRICS.find((m) => m === id);
+        const reward = store.game.missions?.missions.find((m) => m.metric === metric)?.reward ?? 0;
+        if (metric && store.claimMission(metric)) {
+          playSfx("goal");
+          this.toast(fmt(s.missionClaimed, { amount: formatMoney(reward) }), "good");
+          const day = useTycoon.getState().game.missions;
+          if (day?.missions.every((m) => m.claimed)) this.toast(fmt(s.missionBonus, { amount: formatMoney(allDoneBonus(day)) }), "good");
+        }
+        break;
+      }
+      case "reroll-mission": {
+        const metric = MISSION_METRICS.find((m) => m === id);
+        if (metric && store.rerollMission(metric)) playSfx("click");
+        break;
+      }
       case "facility":
         // the scene plays the build sound when the room changes
         if (store.buyFacility(id as FacilityId)) this.toast(fmt(s.upgraded, { name: S().facility[id as FacilityId].name }), "good");
@@ -910,6 +964,16 @@ export class Hud {
   // ----------------------------------------------------------------- panel
 
   open(tab: UiTab | null, focus?: FacilityId): void {
+    this.opening = true;
+    try {
+      this.openPanel(tab, focus);
+    } finally {
+      this.opening = false;
+    }
+    if (tab) this.refresh();
+  }
+
+  private openPanel(tab: UiTab | null, focus?: FacilityId): void {
     if (tab === "branches") {
       this.toggleMap(true);
       return;
@@ -1187,29 +1251,88 @@ export class Hud {
     );
   }
 
+  /**
+   * Misi tab (gameplay-loop.md §8.3): today's unclaimed daily missions, then only the
+   * current Jalan Juragan step. Claimed missions leave the list (see `refresh`).
+   */
   private goalsTab(): void {
     const s = S();
-    for (const goal of GOALS) {
-      const c = this.cardShell(GOAL_ICON[goal.id], s.goal[goal.id], fmt(s.ui.reward, { amount: formatMoney(goal.reward) }), goal.id);
-      c.btn.dataset.action = "claim-goal";
-      c.btn.dataset.id = goal.id;
-      c.node.querySelector(".hud-card__bar")?.remove();
-      this.addCard({
+    const g = useTycoon.getState().game;
+    this.goalsKey = goalsKey(g);
+    const day = g.missions;
+    if (day) {
+      const open = day.missions.filter((m) => !m.claimed);
+      const sec = this.section(s.ui.missionsTitle, fmt(s.ui.dailyCount, { n: day.missions.length - open.length, total: day.missions.length }));
+      const bonus = formatMoney(allDoneBonus(day));
+      if (open.length === 0) {
+        sec.append(el("div", "hud-daily-done", `${badge("trophy", "hud-card__icon")}<div><b>${escapeHtml(fmt(s.ui.dailyAllDone, { amount: bonus }))}</b><p>${escapeHtml(s.ui.dailyTomorrow)}</p></div>`));
+      } else {
+        sec.append(el("p", "hud-note", escapeHtml(fmt(s.ui.dailyBonusHint, { amount: bonus }))));
+        for (const m of open) this.missionCard(sec, m, day.rerolled);
+      }
+    }
+
+    const goal = nextGoal(g);
+    const path = this.section(s.ui.pathTitle, goal ? fmt(s.ui.pathStep, { n: GOALS.indexOf(goal) + 1, total: GOALS.length }) : undefined);
+    if (!goal) {
+      path.append(el("p", "hud-note", escapeHtml(s.ui.pathDone)));
+      return;
+    }
+    const c = this.cardShell(GOAL_ICON[goal.id], s.goal[goal.id], fmt(s.ui.reward, { amount: formatMoney(goal.reward) }), goal.id);
+    c.btn.dataset.action = "claim-goal";
+    c.btn.dataset.id = goal.id;
+    c.node.querySelector(".hud-card__bar")?.remove();
+    this.addCard(
+      {
         node: c.node,
         refresh: (g) => {
-          const claimed = g.claimedGoals.includes(goal.id);
           const done = goal.done(g);
-          const waiting = !goalAvailable(goal, g);
-          c.node.classList.toggle("is-owned", claimed);
-          c.node.classList.toggle("is-locked", waiting);
-          setText(c.meta, claimed ? "✓" : done ? s.ui.ready : waiting ? s.ui.comingSoon : "");
-          if (claimed) priceButton(c.btn, { label: s.ui.done, money: g.money, disabled: true });
-          else if (waiting) priceButton(c.btn, { label: s.ui.comingSoon, money: g.money, disabled: true });
-          else priceButton(c.btn, { label: s.ui.claim, money: g.money, disabled: !done });
-          c.btn.classList.toggle("btn--gold", done && !claimed);
+          setText(c.meta, s.ui.ready);
+          c.meta.hidden = !done;
+          priceButton(c.btn, { label: s.ui.claim, money: g.money, disabled: !done });
+          c.btn.classList.toggle("btn--gold", done);
         },
-      });
+      },
+      path,
+    );
+  }
+
+  private missionCard(parent: HTMLElement, m: Mission, rerolled: boolean): void {
+    const s = S();
+    const c = this.cardShell(m.dish ?? MISSION_ICON[m.metric], missionTitle(m), fmt(s.ui.reward, { amount: formatMoney(m.reward) }), `mission-${m.metric}`);
+    c.node.classList.add("hud-card--mission");
+    c.desc.prepend(el("span", `hud-tier hud-tier--${m.tier}`, escapeHtml(s.tier[m.tier])), " ");
+    c.btn.dataset.action = "claim-mission";
+    c.btn.dataset.id = m.metric;
+    let reroll: HTMLButtonElement | null = null;
+    if (!rerolled) {
+      reroll = el("button", "hud-card__reroll", escapeHtml(s.ui.reroll)) as HTMLButtonElement;
+      reroll.type = "button";
+      reroll.dataset.action = "reroll-mission";
+      reroll.dataset.id = m.metric;
+      reroll.title = s.ui.rerollLabel;
+      reroll.setAttribute("aria-label", `${s.ui.rerollLabel}: ${missionTitle(m)}`);
+      c.desc.append(" ", reroll);
     }
+    const money = m.metric === "earn" || m.metric === "tipMoney";
+    const show = (n: number): string => (money ? formatMoney(n) : String(Math.floor(n)));
+    this.addCard(
+      {
+        node: c.node,
+        refresh: (g) => {
+          const cur = g.missions?.missions.find((x) => x.metric === m.metric);
+          if (!cur) return;
+          const done = missionDone(cur);
+          c.bar.style.width = `${Math.min(100, (cur.progress / cur.target) * 100)}%`;
+          setText(c.meta, done ? s.ui.ready : fmt(s.ui.missionProgress, { n: show(cur.progress), target: show(cur.target) }));
+          priceButton(c.btn, { label: s.ui.claim, money: g.money, disabled: !done });
+          c.btn.classList.toggle("btn--gold", done);
+          c.node.classList.toggle("is-done", done);
+          if (reroll) reroll.hidden = done;
+        },
+      },
+      parent,
+    );
   }
 
   // ------------------------------------------------------------------- map

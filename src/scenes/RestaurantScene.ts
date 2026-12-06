@@ -101,7 +101,10 @@ export class RestaurantScene extends Phaser.Scene {
   private layoutKey = "";
   private buildKey = "";
   private bgTimer = 0;
-  private systemsTimer = 0;
+  // starts full so the first frame ticks systems (today's missions appear at once)
+  private systemsTimer = SYSTEM_TICK_SEC;
+  /** A rush is running in this sim (guests served now count for rush missions). */
+  private rushOn = false;
   private streetTimer = 0;
   private dragStart: { x: number; y: number; sx: number; sy: number } | null = null;
   private dragging = false;
@@ -203,6 +206,7 @@ export class RestaurantScene extends Phaser.Scene {
       // The old sim's rush (if any) died with it; clear the HUD banner.
       emit("rush", { rush: null });
       setRushMode(false);
+      this.rushOn = false;
       this.clearTips();
       setLocation(branchKey);
     } else {
@@ -398,10 +402,12 @@ export class RestaurantScene extends Phaser.Scene {
 
     let paid = 0;
     let guests = 0;
+    let vipGuests = 0;
     for (const e of events) {
       if (e.type === "paid") {
         paid += e.amount;
         guests += 1;
+        if (e.vip) vipGuests += 1;
         this.coinPop(e.x, e.y, e.amount);
         playSfx(e.vip ? "cashier" : "coin", this.sfxAt(e.x, e.y));
         this.maybeTip(e.x, e.y, e.amount, e.vip ?? false);
@@ -414,18 +420,21 @@ export class RestaurantScene extends Phaser.Scene {
         const hour = new Date().getHours();
         const updated = recordOrderByHour(recordDishSale(state, e.dish), hour);
         useTycoon.setState({ game: updated });
+        useTycoon.getState().recordPlay({ sell: 1, dish: e.dish });
       } else if (e.type === "rush-start") {
         playSfx("rush");
         setRushMode(true);
+        this.rushOn = true;
         emit("rush", { rush: { id: e.id, endsIn: e.endsIn } });
       } else if (e.type === "rush-end") {
         playSfx("rushEnd");
         setRushMode(false);
+        this.rushOn = false;
         emit("rush", { rush: null });
       }
     }
     if (paid > 0 || guests > 0) {
-      useTycoon.getState().earn(paid, guests);
+      useTycoon.getState().earn(paid, guests, { vip: vipGuests, rush: this.rushOn ? guests : 0 });
       emit("earned", { amount: paid });
     }
 

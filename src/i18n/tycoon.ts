@@ -8,6 +8,7 @@ import type { ShopItemId } from "@game/tycoon/shop";
 import type { BranchId, CityId, FacilityId, LotNumber, RushId, StaffRole } from "@game/tycoon/data";
 import type { MissingCode } from "@game/tycoon/economy";
 import type { GoalId } from "@game/tycoon/goals";
+import type { MissionMetric, MissionTier } from "@game/tycoon/missions";
 import type { ReasonCode } from "@game/tycoon/state";
 import type { DecorId, DesignRoom, FinishId, FloorId, FurnitureId, WallId } from "@game/tycoon/designCatalog";
 import type { SpotIssue } from "@game/tycoon/layout";
@@ -190,10 +191,25 @@ interface Strings {
     readonly eventLeft: string;
     readonly eventStarted: string;
     readonly localSaveFailed: string;
+    readonly missionsTitle: string;
+    readonly dailyCount: string;
+    readonly dailyBonusHint: string;
+    readonly dailyAllDone: string;
+    readonly dailyTomorrow: string;
+    readonly reroll: string;
+    readonly rerollLabel: string;
+    readonly missionProgress: string;
+    readonly missionClaimed: string;
+    readonly missionBonus: string;
+    readonly pathTitle: string;
+    readonly pathStep: string;
+    readonly pathDone: string;
   };
   readonly facility: Readonly<Record<FacilityId, { readonly name: string; readonly blurb: string }>>;
   readonly lot: Readonly<Record<LotNumber, string>>;
   readonly staff: Readonly<Record<StaffRole, { readonly name: string; readonly desc: string }>>;
+  readonly mission: Readonly<Record<MissionMetric, string>>;
+  readonly tier: Readonly<Record<MissionTier, string>>;
   readonly goal: Readonly<Record<GoalId, string>>;
   readonly reason: Readonly<Record<ReasonCode, string>>;
   readonly missing: Readonly<Record<MissingCode, string>>;
@@ -463,6 +479,19 @@ const id: Strings = {
     eventLeft: "sisa {time}",
     eventStarted: "{title} di {branch}!",
     localSaveFailed: "Gagal menyimpan di perangkat ini. Kami coba lagi otomatis.",
+    missionsTitle: "Misi Harian",
+    dailyCount: "Selesai hari ini: {n} / {total}",
+    dailyBonusHint: "Selesaikan semua: bonus {amount}",
+    dailyAllDone: "Semua misi hari ini selesai! Bonus {amount} sudah diterima.",
+    dailyTomorrow: "Misi baru besok",
+    reroll: "Ganti",
+    rerollLabel: "Ganti misi ini (sekali sehari)",
+    missionProgress: "{n} / {target}",
+    missionClaimed: "Misi harian selesai! +{amount}",
+    missionBonus: "Semua misi hari ini selesai! Bonus +{amount}",
+    pathTitle: "Jalan Juragan",
+    pathStep: "Langkah {n} / {total}",
+    pathDone: "Semua langkah Jalan Juragan selesai!",
   },
   facility: {
     kitchen: { name: "Dapur", blurb: "Tiap level menambah kompor. Satu koki per kompor." },
@@ -483,6 +512,18 @@ const id: Strings = {
     chef: { name: "Koki", desc: "Memasak pesanan. Satu koki per kompor." },
     waiter: { name: "Pelayan", desc: "Mengantar makanan dari dapur ke meja." },
   },
+  mission: {
+    serve: "Layani {n} tamu",
+    rush: "Layani {n} tamu saat jam ramai",
+    vip: "Layani {n} tamu VIP",
+    earn: "Dapatkan {n} dari penjualan",
+    sell: "Jual {n} {dish}",
+    tips: "Ambil {n} tip dari tamu",
+    tipMoney: "Kumpulkan tip senilai {n}",
+    upgrade: "Beli {n} bangunan, tanah atau staf",
+    cook: "Naikkan level resep {n} kali",
+  },
+  tier: { mudah: "Mudah", sedang: "Sedang", sulit: "Sulit" },
   goal: {
     build_kitchen: "Bangun dapur pertamamu",
     build_dining: "Siapkan ruang makan",
@@ -531,6 +572,7 @@ const id: Strings = {
     styleLocked: "Beli dulu gaya ini",
     badSpot: "Tidak bisa ditaruh di situ",
     noItem: "Barang itu tidak ada",
+    rerollUsed: "Ganti misi sudah dipakai hari ini",
   },
   missing: {
     kitchen: "Bangun dapur",
@@ -871,6 +913,19 @@ const en: Strings = {
     eventLeft: "{time} left",
     eventStarted: "{title} at {branch}!",
     localSaveFailed: "Couldn't save on this device. Retrying automatically.",
+    missionsTitle: "Daily Missions",
+    dailyCount: "Done today: {n} / {total}",
+    dailyBonusHint: "Finish them all: {amount} bonus",
+    dailyAllDone: "All of today's missions are done! {amount} bonus collected.",
+    dailyTomorrow: "New missions tomorrow",
+    reroll: "Swap",
+    rerollLabel: "Swap this mission (once a day)",
+    missionProgress: "{n} / {target}",
+    missionClaimed: "Daily mission done! +{amount}",
+    missionBonus: "All of today's missions done! +{amount} bonus",
+    pathTitle: "Juragan's Path",
+    pathStep: "Step {n} / {total}",
+    pathDone: "Every step of Juragan's Path is done!",
   },
   facility: {
     kitchen: { name: "Kitchen", blurb: "Each level adds a stove. One chef cooks per stove." },
@@ -891,6 +946,18 @@ const en: Strings = {
     chef: { name: "Chef", desc: "Cooks orders. One chef per stove." },
     waiter: { name: "Waiter", desc: "Carries food from the kitchen to tables." },
   },
+  mission: {
+    serve: "Serve {n} guests",
+    rush: "Serve {n} guests during a rush",
+    vip: "Serve {n} VIP guests",
+    earn: "Earn {n} from sales",
+    sell: "Sell {n} {dish}",
+    tips: "Pick up {n} tips",
+    tipMoney: "Collect {n} in tips",
+    upgrade: "Buy {n} rooms, land or staff",
+    cook: "Level up recipes {n} times",
+  },
+  tier: { mudah: "Easy", sedang: "Medium", sulit: "Hard" },
   goal: {
     build_kitchen: "Build your first kitchen",
     build_dining: "Set up the dining hall",
@@ -939,6 +1006,7 @@ const en: Strings = {
     styleLocked: "Buy this style first",
     badSpot: "It can't go there",
     noItem: "That item doesn't exist",
+    rerollUsed: "Today's swap is already used",
   },
   missing: {
     kitchen: "Build a kitchen",

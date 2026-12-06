@@ -38,6 +38,15 @@ function fullState(): GameState {
     activeDisasters: [{ type: DisasterType.STAFF_BURNOUT, branchId: "kemang", triggeredAt: NOW - 1_000, endsAt: NOW + 60_000 }],
     eventCooldownUntil: { "kemang:staff_burnout": NOW + 120_000 },
     nextEventCheckAt: NOW + 30_000,
+    missions: {
+      date: "2026-12-06",
+      missions: [
+        { metric: "serve", tier: "mudah", target: 24, progress: 10, reward: 9_000, claimed: false },
+        { metric: "sell", tier: "sulit", target: 60, progress: 60, reward: 27_000, dish: "es_teh", claimed: true },
+      ],
+      rerolled: true,
+      bonusPaid: false,
+    },
   };
 }
 
