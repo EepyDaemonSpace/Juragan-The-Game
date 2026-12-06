@@ -11,6 +11,7 @@ import type { GoalId } from "@game/tycoon/goals";
 import type { ReasonCode } from "@game/tycoon/state";
 import type { DecorId, DesignRoom, FinishId, FloorId, FurnitureId, WallId } from "@game/tycoon/designCatalog";
 import type { SpotIssue } from "@game/tycoon/layout";
+import type { BoardType } from "@sb/leaderboards";
 
 export type Lang = "id" | "en";
 
@@ -95,6 +96,8 @@ interface Strings {
     readonly dailyTitle: string;
     readonly dailyShort: string;
     readonly shopTitle: string;
+    readonly leaderboardTitle: string;
+    readonly statisticsTitle: string;
     readonly profileTitle: string;
     readonly settingsTitle: string;
     readonly accountSection: string;
@@ -186,6 +189,19 @@ interface Strings {
     readonly needBranchHere: string;
     readonly vacantSign: string;
     readonly tapToOpen: string;
+    readonly satisfactionHint: string;
+    readonly sessionGoals: string;
+    readonly sessionGoalDishStar1: string;
+    readonly sessionGoalDishStar2: string;
+    readonly sessionGoalDishStar3: string;
+    readonly sessionGoalDishStar4: string;
+    readonly sessionGoalDishStar5: string;
+    readonly sessionGoalRepLevel: string;
+    readonly disasterWarning: string;
+    readonly disasterHealthInspection: string;
+    readonly disasterStaffBurnout: string;
+    readonly disasterMarketCompetition: string;
+    readonly dismiss: string;
   };
   readonly facility: Readonly<Record<FacilityId, { readonly name: string; readonly blurb: string }>>;
   readonly lot: Readonly<Record<LotNumber, string>>;
@@ -196,6 +212,37 @@ interface Strings {
   readonly city: Readonly<Record<CityId, string>>;
   readonly loc: Readonly<Record<BranchId, string>>;
   readonly rush: Readonly<Record<RushId, { readonly title: string; readonly blurb: string }>>;
+  readonly board: {
+    readonly tabs: Readonly<Record<BoardType, string>>;
+    readonly about: Readonly<Record<BoardType, string>>;
+    readonly loading: string;
+    readonly empty: string;
+    readonly offline: string;
+    readonly guest: string;
+    readonly you: string;
+    readonly yourRank: string;
+    readonly weeklySoon: string;
+  };
+  readonly stats: {
+    readonly hint: string;
+    readonly served: string;
+    readonly earned: string;
+    readonly tips: string;
+    readonly playTime: string;
+    readonly bestSeller: string;
+    readonly mastered: string;
+    readonly busiest: string;
+    readonly fastest: string;
+    readonly byHour: string;
+    readonly byHourEmpty: string;
+    readonly chartLabel: string;
+    readonly sales: string;
+    readonly salesEmpty: string;
+    readonly orders: string;
+    readonly sold: string;
+    readonly dishes: string;
+    readonly seconds: string;
+  };
   readonly design: {
     readonly title: string;
     readonly hint: string;
@@ -233,6 +280,9 @@ interface Strings {
     readonly noSignatures: string;
     readonly copyCode: string;
     readonly apply: string;
+    readonly importSignature: string;
+    readonly signatureCodePlaceholder: string;
+    readonly import: string;
     readonly floor: Readonly<Record<FloorId, string>>;
     readonly wall: Readonly<Record<WallId, string>>;
     readonly furniture: Readonly<Record<FurnitureId, string>>;
@@ -255,7 +305,7 @@ const id: Strings = {
     dockLabel: "Menu utama",
     open: "● BUKA",
     closed: "● TUTUP",
-    nextGoal: "MISI",
+    nextGoal: "Misi",
     claim: "Ambil",
     claimReward: "Ambil {amount}",
     closePanel: "Tutup panel",
@@ -284,7 +334,7 @@ const id: Strings = {
     sellsFor: "Harga {price} · masak {sec} dtk",
     sellsForHere: "Harga di sini {price} · berikutnya {next}",
     localSpecialty: "Andalan lokal: {dish} +{pct}%",
-    localBadge: "⭐ Andalan +{pct}%",
+    localBadge: "Andalan +{pct}%",
     landNote: "Beli tanah di sebelah untuk membangun fasilitas baru. Lahan dibeli berurutan.",
     guestsPerMin: "Tamu per menit",
     flowArrivals: "Tamu datang",
@@ -321,6 +371,8 @@ const id: Strings = {
     dailyTitle: "Hadiah Harian",
     dailyShort: "Hadiah",
     shopTitle: "Toko Warung",
+    leaderboardTitle: "Peringkat",
+    statisticsTitle: "Statistik",
     profileTitle: "Selamat datang, calon Juragan!",
     settingsTitle: "Pengaturan",
     accountSection: "Akun",
@@ -373,6 +425,11 @@ const id: Strings = {
       night_shift: { name: "Shift Malam", desc: "Pendapatan saat kamu tidak main jadi 2×, selamanya." },
       tip_magnet: { name: "Magnet Tip", desc: "Pelanggan meninggalkan tip 2× lebih sering, selamanya." },
       money_bag: { name: "Kantong Rupiah", desc: "Langsung dapat 2 jam pendapatan (min. Rp 250rb)." },
+      decor_neon: { name: "Paket Neon", desc: "Furnitur neon dan warna cerah. Murni visual, tidak ada dampak gameplay." },
+      decor_retro: { name: "Paket Retro", desc: "Dekorasi retro dan warna hangat. Murni visual, tidak ada dampak gameplay." },
+      decor_minimalist: { name: "Paket Minimalis", desc: "Warna netral dan desain bersih. Murni visual, tidak ada dampak gameplay." },
+      outfit_batik: { name: "Pakaian Batik", desc: "Lantai batik dan seragam batik. Murni visual, tidak ada dampak gameplay." },
+      sign_animated: { name: "Papan Animasi", desc: "Papan warung yang berkilau. Murni visual, tidak ada dampak gameplay." },
     },
     testPayTitle: "Simulasi pembayaran",
     testPayBody: "Ini mode uji: tidak ada uang yang ditarik. Lanjutkan membeli {name} seharga {price}?",
@@ -417,6 +474,19 @@ const id: Strings = {
     needBranchHere: "Buka cabang di {name} dulu untuk membangun di sini.",
     vacantSign: "LOKASI CABANG",
     tapToOpen: "ketuk untuk membuka cabang",
+    satisfactionHint: "Kepuasan Pelanggan — pengaruhi harga dan tips",
+    sessionGoals: "Target Sesi",
+    sessionGoalDishStar1: "Bintang Pertama",
+    sessionGoalDishStar2: "Bintang Kedua",
+    sessionGoalDishStar3: "Bintang Ketiga",
+    sessionGoalDishStar4: "Bintang Keempat",
+    sessionGoalDishStar5: "Sempurna! Bintang Kelima",
+    sessionGoalRepLevel: "Naik Reputasi",
+    disasterWarning: "⚠️ Masalah Aktif",
+    disasterHealthInspection: "Inspeksi Kesehatan: Fasilitas kurang memadai",
+    disasterStaffBurnout: "Staf Kelelahan: Kecepatan masak -20%",
+    disasterMarketCompetition: "Pesaing Baru: Pengunjung -15%",
+    dismiss: "Tutup",
   },
   facility: {
     kitchen: { name: "Dapur", blurb: "Tiap level menambah kompor. Satu koki per kompor." },
@@ -523,6 +593,41 @@ const id: Strings = {
     rombongan_turis: { title: "Rombongan turis", blurb: "Bus wisata berhenti, satu rombongan turun sekaligus!" },
     libur_akhir_pekan: { title: "Libur akhir pekan", blurb: "Keluarga memadati pantai, semua lapar habis main." },
   },
+  board: {
+    tabs: { lifetime: "Terkaya", speed: "Tercepat Lv 10", weekly: "Minggu ini" },
+    about: {
+      lifetime: "Total pendapatan sepanjang masa.",
+      speed: "Waktu tersingkat sampai mencapai Lv 10.",
+      weekly: "Pendapatan minggu ini.",
+    },
+    loading: "Memuat peringkat…",
+    empty: "Belum ada yang masuk papan ini. Jadilah yang pertama!",
+    offline: "Peringkat online belum aktif di versi ini.",
+    guest: "Masuk dengan Google agar peringkatmu ikut di semua perangkat.",
+    you: "Kamu",
+    yourRank: "Peringkatmu",
+    weeklySoon: "Papan mingguan segera hadir. Sementara itu, kejar papan Terkaya!",
+  },
+  stats: {
+    hint: "Catatan perjalanan warungmu.",
+    served: "Tamu dilayani",
+    earned: "Total pendapatan",
+    tips: "Tip terkumpul",
+    playTime: "Waktu bermain",
+    bestSeller: "Menu terlaris",
+    mastered: "Menu bintang 5",
+    busiest: "Jam tersibuk",
+    fastest: "Pesanan tercepat",
+    byHour: "Pesanan per jam",
+    byHourEmpty: "Belum ada pesanan tercatat.",
+    chartLabel: "Pesanan per jam. Paling ramai pukul {hour}.",
+    sales: "Penjualan menu",
+    salesEmpty: "Belum ada menu terjual.",
+    orders: "{n} pesanan",
+    sold: "{n} terjual",
+    dishes: "{n} menu",
+    seconds: "{n} dtk",
+  },
   design: {
     title: "Desain",
     hint: "Buat warungmu beda dari yang lain: lantai, dinding, perabot, tata letak dan hiasan.",
@@ -567,6 +672,9 @@ const id: Strings = {
     noSignatures: "Belum ada tampilan tersimpan. Buat satu di atas!",
     copyCode: "Salin kode",
     apply: "Terapkan",
+    importSignature: "Impor Tampilan",
+    signatureCodePlaceholder: "Tempel kode di sini",
+    import: "Impor",
     floor: {
       checker: "Kotak klasik",
       kitchen_tile: "Keramik dapur",
@@ -617,7 +725,7 @@ const en: Strings = {
     dockLabel: "Main menu",
     open: "● OPEN",
     closed: "● CLOSED",
-    nextGoal: "GOAL",
+    nextGoal: "Goal",
     claim: "Claim",
     claimReward: "Claim {amount}",
     closePanel: "Close panel",
@@ -646,7 +754,7 @@ const en: Strings = {
     sellsFor: "Sells for {price} · cooks in {sec}s",
     sellsForHere: "Sells for {price} here · next {next}",
     localSpecialty: "Local favourite: {dish} +{pct}%",
-    localBadge: "⭐ Local +{pct}%",
+    localBadge: "Local +{pct}%",
     landNote: "Buy neighbouring land to make room for new facilities. Lots are bought in order.",
     guestsPerMin: "Guests per minute",
     flowArrivals: "Guests arriving",
@@ -683,6 +791,8 @@ const en: Strings = {
     dailyTitle: "Daily Gift",
     dailyShort: "Gifts",
     shopTitle: "Warung Shop",
+    leaderboardTitle: "Leaderboard",
+    statisticsTitle: "Statistics",
     profileTitle: "Welcome, future Juragan!",
     settingsTitle: "Settings",
     accountSection: "Account",
@@ -735,6 +845,11 @@ const en: Strings = {
       night_shift: { name: "Night Shift", desc: "Earnings while you're away are doubled, forever." },
       tip_magnet: { name: "Tip Magnet", desc: "Guests leave tips twice as often, forever." },
       money_bag: { name: "Rupiah Bag", desc: "Instantly get 2 hours of income (min. Rp 250k)." },
+      decor_neon: { name: "Neon Pack", desc: "Neon furniture and bright colors. Visual only, no gameplay impact." },
+      decor_retro: { name: "Retro Pack", desc: "Retro décor and warm colors. Visual only, no gameplay impact." },
+      decor_minimalist: { name: "Minimalist Pack", desc: "Neutral colors and clean design. Visual only, no gameplay impact." },
+      outfit_batik: { name: "Batik Outfit", desc: "Batik floor and batik uniforms. Visual only, no gameplay impact." },
+      sign_animated: { name: "Animated Sign", desc: "Glowing restaurant sign. Visual only, no gameplay impact." },
     },
     testPayTitle: "Simulated payment",
     testPayBody: "This is test mode: no money is charged. Continue buying {name} for {price}?",
@@ -779,6 +894,19 @@ const en: Strings = {
     needBranchHere: "Open a branch in {name} first to build here.",
     vacantSign: "BRANCH SITE",
     tapToOpen: "tap to open a branch",
+    satisfactionHint: "Customer Satisfaction — affects prices and tips",
+    sessionGoals: "Session Goals",
+    sessionGoalDishStar1: "First Star",
+    sessionGoalDishStar2: "Second Star",
+    sessionGoalDishStar3: "Third Star",
+    sessionGoalDishStar4: "Fourth Star",
+    sessionGoalDishStar5: "Perfect! Fifth Star",
+    sessionGoalRepLevel: "Reputation Up",
+    disasterWarning: "⚠️ Issue Active",
+    disasterHealthInspection: "Health Inspection: Facilities inadequate",
+    disasterStaffBurnout: "Staff Exhausted: Cooking speed -20%",
+    disasterMarketCompetition: "New Competitor: Customers -15%",
+    dismiss: "Dismiss",
   },
   facility: {
     kitchen: { name: "Kitchen", blurb: "Each level adds a stove. One chef cooks per stove." },
@@ -885,6 +1013,41 @@ const en: Strings = {
     rombongan_turis: { title: "Tour group", blurb: "A tour bus pulls up and a whole group hops off at once!" },
     libur_akhir_pekan: { title: "Weekend holiday", blurb: "Families pack the beach and everyone is hungry." },
   },
+  board: {
+    tabs: { lifetime: "Richest", speed: "Fastest to Lv 10", weekly: "This week" },
+    about: {
+      lifetime: "All-time earnings.",
+      speed: "Quickest time to reach Lv 10.",
+      weekly: "Earnings this week.",
+    },
+    loading: "Loading rankings…",
+    empty: "No one on this board yet. Be the first!",
+    offline: "Online rankings aren't on in this version.",
+    guest: "Sign in with Google to keep your place on every device.",
+    you: "You",
+    yourRank: "Your rank",
+    weeklySoon: "The weekly board is coming soon. Until then, chase the Richest board!",
+  },
+  stats: {
+    hint: "Your warung's story so far.",
+    served: "Guests served",
+    earned: "Total earned",
+    tips: "Tips collected",
+    playTime: "Time played",
+    bestSeller: "Best seller",
+    mastered: "5-star dishes",
+    busiest: "Busiest hour",
+    fastest: "Fastest order",
+    byHour: "Orders by hour",
+    byHourEmpty: "No orders recorded yet.",
+    chartLabel: "Orders by hour. Busiest at {hour}.",
+    sales: "Dish sales",
+    salesEmpty: "No dishes sold yet.",
+    orders: "{n} orders",
+    sold: "{n} sold",
+    dishes: "{n} dishes",
+    seconds: "{n}s",
+  },
   design: {
     title: "Design",
     hint: "Make your warung like no other: floors, walls, furniture, layout and decor.",
@@ -929,6 +1092,9 @@ const en: Strings = {
     noSignatures: "No saved looks yet. Create one above!",
     copyCode: "Copy code",
     apply: "Apply",
+    importSignature: "Import Look",
+    signatureCodePlaceholder: "Paste code here",
+    import: "Import",
     floor: {
       checker: "Classic check",
       kitchen_tile: "Kitchen tile",
