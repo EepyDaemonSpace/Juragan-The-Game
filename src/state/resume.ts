@@ -7,6 +7,7 @@
  */
 
 import type { BranchId } from "@game/tycoon/data";
+import type { RushPlan } from "@game/tycoon/calendar";
 import type { RushChallenge } from "@game/tycoon/rushChallenge";
 import type { SimSnapshot } from "@game/tycoon/sim";
 
@@ -21,6 +22,9 @@ export interface ResumeSim {
   readonly snapshot: SimSnapshot;
   /** The rush challenge running at the time (its stake is already in the game state). */
   readonly challenge?: RushChallenge;
+  /** The phase's rush roll: which phase it was for, and a rush waiting to start. */
+  readonly rolledKey?: string;
+  readonly rushPlan?: RushPlan;
 }
 
 interface ResumeFile {

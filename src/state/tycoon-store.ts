@@ -29,6 +29,8 @@ import {
   openBranch,
   homeBranch,
   recordReviews,
+  tickClock,
+  addDayStats,
   switchBranch,
   upgradeDish,
   type ActionResult,
@@ -81,6 +83,10 @@ interface StoreShape {
   payStake: (amount: number) => boolean;
   /** Apply a resolved rush challenge in `branch`: reward, stake back, fail reviews. */
   settleChallenge: (branch: BranchId, result: ChallengeResult) => void;
+  /** Advance the game clock by real seconds of play (calendar.ts). */
+  tickClock: (realSec: number) => void;
+  /** Walk-outs in the branch on screen, for today's counters. */
+  recordWalkouts: (n: number) => void;
   /** Guest reviews from the branch on screen (1★ for each walk-out). */
   recordReviews: (stars: readonly number[]) => void;
   earnTip: (amount: number) => void;
@@ -166,10 +172,16 @@ export const useTycoon = create<StoreShape>((set, get) => {
     rerollMission: (metric) => apply(rerollMission(get().game, metric)),
 
     earn(amount, guests, extra = {}) {
-      set({ game: settle(recordPlay(earn(get().game, amount, guests), { ...extra, serve: guests, earn: amount })) });
+      set({ game: settle(addDayStats(recordPlay(earn(get().game, amount, guests), { ...extra, serve: guests, earn: amount }), { served: guests, earned: amount })) });
     },
 
     payStake: (amount) => apply(payStake(get().game, amount)),
+    tickClock(realSec) {
+      set({ game: tickClock(get().game, realSec) });
+    },
+    recordWalkouts(n) {
+      if (n > 0) set({ game: addDayStats(get().game, { walkouts: n }) });
+    },
     settleChallenge(branch, result) {
       set({ game: settle(applyChallengeResult(get().game, branch, result)) });
       void persistTycoon();
@@ -200,7 +212,7 @@ export const useTycoon = create<StoreShape>((set, get) => {
         if (!b || def.id === g.activeBranch) continue;
         amount += (ratePerMin(b, g.menu, def.id, incomeBonus(g), eventMods(g.activeDisasters, def.id, now)) / 60) * dtSec;
       }
-      if (amount > 0) set({ game: settle(recordPlay(earn(g, amount, 0), { earn: amount })) });
+      if (amount > 0) set({ game: settle(addDayStats(recordPlay(earn(g, amount, 0), { earn: amount }), { earned: amount })) });
     },
 
     tickPlayTime(dtSec) {

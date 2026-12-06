@@ -51,6 +51,7 @@ import { MISSION_METRICS, allDoneBonus, missionDone, type Mission, type MissionM
 import { branchCount, cityUnlocked, incomeBonus, isVisiting, totalIncomePerMin, type Failure, type GameState } from "@game/tycoon/state";
 import { BURNOUT, eventMods, isEventActive } from "@game/tycoon/disasters";
 import { branchRating } from "@game/tycoon/rating";
+import { CLOCK, PHASES, WEEKEND, eligibleRushes, gameTime } from "@game/tycoon/calendar";
 import { RUSH_CHALLENGE, type ChallengeResult, type RushChallenge } from "@game/tycoon/rushChallenge";
 import { SHOP_BY_ID, SHOP_ITEMS, canBuy, itemCash, type ShopItem, type ShopItemId } from "@game/tycoon/shop";
 import { paymentProvider, priceLabel } from "@game/tycoon/payments";
@@ -117,6 +118,19 @@ const GOAL_ICON: Readonly<Record<GoalId, IconName>> = {
   city_bali: "seminyak",
   branch_all: "trophy",
 };
+
+/** "06:00" from a minute on the 06:00-based day scale (1560 = 02:00 next day). */
+function hhmm(dayMinute: number): string {
+  const m = dayMinute % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
+
+/** Fixed special days in the 28-day months (§4.6 rule 7). */
+function specialDay(month: number, date: number): "newYear" | "independence" | null {
+  if (month === 0 && date === 1) return "newYear";
+  if (month === 7 && date === 17) return "independence";
+  return null;
+}
 
 /** Each daily mission kind's icon ("sell" shows its dish). */
 const MISSION_ICON: Readonly<Record<MissionMetric, IconName>> = {
@@ -256,6 +270,8 @@ export class Hud {
   private readonly dock: HTMLElement;
   private readonly toasts: HTMLElement;
   private readonly modal: HTMLElement;
+  /** Shown while the warung is closed for the night: the day's summary (§4.6 rule 8). */
+  private readonly dayBanner: HTMLElement;
   private readonly map: HTMLElement;
   private readonly visit: HTMLElement;
   private readonly rushBanner: HTMLElement;
@@ -326,8 +342,11 @@ export class Hud {
     this.eventBanner = el("div", "hud-event");
     this.eventBanner.hidden = true;
     this.eventBanner.setAttribute("role", "status");
+    this.dayBanner = el("div", "hud-day");
+    this.dayBanner.hidden = true;
+    this.dayBanner.setAttribute("role", "status");
     const center = el("div", "hud-top__center");
-    center.append(this.rushBanner, this.eventBanner);
+    center.append(this.dayBanner, this.rushBanner, this.eventBanner);
     this.top.append(left, center, this.stats);
 
     this.root.append(this.top, this.visit, this.dock, this.panel, this.map, this.toasts, this.modal);
@@ -368,6 +387,7 @@ export class Hud {
       if (this.modal.querySelector(".hud-settings") && dialogOpen) this.showSettings();
       if (this.modal.querySelector(".hud-board") && dialogOpen) this.renderLeaderboard();
       if (this.modal.querySelector(".hud-stats") && dialogOpen) this.showStatistics();
+      if (this.modal.querySelector(".hud-calendar") && dialogOpen) this.showCalendar();
       const profileOpen = this.modal.querySelector(".hud-profile");
       if (profileOpen && this.modal.getAttribute("aria-hidden") === "false") this.showProfile(!useTycoon.getState().game.profile);
       else if (off && this.modal.getAttribute("aria-hidden") === "false") this.showOffline(off.amount, off.hours);
@@ -471,6 +491,10 @@ export class Hud {
           <small class="hud-res__rate">+<span data-rate></span>${escapeHtml(s.perMin)}</small>
         </span>
       </div>
+      <button type="button" class="hud-clock" data-action="calendar">
+        <span class="hud-clock__icon" data-clock-icon></span>
+        <span class="hud-clock__text"><b data-clock-time></b><small><span data-clock-wd></span><span class="hud-clock__phase" data-clock-phase></span></small></span>
+      </button>
       <div class="hud-tools">
         ${tool("leaderboard", "trophy", s.leaderboardTitle)}
         ${tool("statistics", "chart", s.statisticsTitle)}
@@ -662,6 +686,7 @@ export class Hud {
     }
 
     this.renderEvent(g);
+    this.renderClock(g);
 
     const mapOpen = this.map.getAttribute("aria-hidden") === "false";
     this.root.classList.toggle("has-panel", this.panel.getAttribute("aria-hidden") === "false");
@@ -947,6 +972,10 @@ export class Hud {
       case "daily":
         playSfx("open");
         this.showDaily();
+        break;
+      case "calendar":
+        playSfx("open");
+        this.showCalendar();
         break;
       case "shop":
         playSfx("open");
@@ -1886,6 +1915,99 @@ export class Hud {
             ? `<button type="button" class="btn btn--gold" data-action="claim-daily">${escapeHtml(s.dailyClaim)} · ${escapeHtml(formatMoney(dailyGift(st.day, rate)))}</button>`
             : `<button type="button" class="btn btn--ghost" disabled>${escapeHtml(s.dailyDone)}</button><p class="hud-daily__back">${escapeHtml(fmt(s.dailyBack, { n: next }))}</p>`
         }
+      </div>`;
+    this.modal.setAttribute("aria-hidden", "false");
+  }
+
+  // ------------------------------------------------------------ clock and calendar
+
+  private clockNight: boolean | null = null;
+
+  /** Clock chip and the closed-for-the-night summary (gameplay-loop.md §4.6); the scene draws the sky. */
+  private renderClock(g: GameState): void {
+    const c = S().calendar;
+    const t = gameTime(g.worldMinutes);
+    const time = `${String(t.hour).padStart(2, "0")}:${String(t.minute).padStart(2, "0")}`;
+    const wd = c.weekdayShort[t.weekday] ?? "";
+    setText(this.top.querySelector("[data-clock-time]"), time);
+    setText(this.top.querySelector("[data-clock-wd]"), wd);
+    setText(this.top.querySelector("[data-clock-phase]"), ` · ${c.phase[t.phase]}`);
+    const chip = this.top.querySelector<HTMLElement>(".hud-clock");
+    if (chip) {
+      chip.setAttribute("aria-label", fmt(c.chipLabel, { wd: c.weekday[t.weekday] ?? "", time, phase: c.phase[t.phase] }));
+      chip.dataset.phase = t.phase;
+    }
+    const night = t.phase === "malam" || t.phase === "larut" || t.phase === "tutup";
+    if (night !== this.clockNight) {
+      this.clockNight = night;
+      const ic = this.top.querySelector("[data-clock-icon]");
+      if (ic) ic.innerHTML = icon(night ? "moon" : "sun");
+    }
+
+    this.dayBanner.hidden = t.phase !== "tutup";
+    if (t.phase === "tutup") {
+      const d = g.dayStats;
+      this.dayBanner.innerHTML = `${badge("moon", "hud-event__icon")}<span class="hud-event__text"><b>${escapeHtml(
+        fmt(c.closedTitle, { weekday: c.weekday[t.weekday] ?? "", n: t.day }),
+      )}</b><small>${escapeHtml(fmt(c.summary, { served: d.served, money: formatMoney(d.earned), walkouts: d.walkouts }))}</small><small>${escapeHtml(c.reopen)}</small></span>`;
+    }
+  }
+
+  /** The calendar panel: today, the day's phases, this week's rushes here, and the month. */
+  private showCalendar(): void {
+    const s = S().ui;
+    const c = S().calendar;
+    const g = useTycoon.getState().game;
+    const t = gameTime(g.worldMinutes);
+    const owned = Boolean(g.branches[g.activeBranch]);
+
+    const span = 1200; // 06:00 → 02:00
+    const segs = PHASES.map(
+      (p) =>
+        `<li class="hud-cal__seg hud-cal__seg--${p.id}" style="flex-grow:${(p.end - p.start) / span}"><b>${escapeHtml(c.phase[p.id])}</b><small>${hhmm(p.start)}</small></li>`,
+    ).join("");
+    const nowPct = (t.phase === "tutup" ? 1 : t.dayProgress) * 100;
+
+    const weekStartDay = t.day - t.weekday;
+    // rushes this branch can get each day, with those possible every day listed once above the week
+    const onDay = (wd: number): string[] =>
+      owned ? (["pagi", "siang", "sore", "malam"] as const).flatMap((ph) => eligibleRushes(g.activeBranch, wd, ph).map((r) => `${c.phase[ph]}: ${S().rush[r.rush.def.id].title}`)) : [];
+    const daily = onDay(0).filter((r) => [1, 2, 3, 4, 5, 6].every((wd) => onDay(wd).includes(r)));
+    const week = c.weekday
+      .map((name, wd) => {
+        const day = weekStartDay + wd;
+        const date = ((day - 1) % CLOCK.monthDays) + 1;
+        const rushes = onDay(wd).filter((r) => !daily.includes(r));
+        const cls = `${wd === t.weekday ? "is-today" : ""} ${WEEKEND.has(wd) ? "is-weekend" : ""}`;
+        return `<li class="hud-cal__wd ${cls}"><b>${escapeHtml(name)}<small>${date}</small></b><span>${escapeHtml(rushes.length ? rushes.join(" · ") : c.noRush)}</span></li>`;
+      })
+      .join("");
+
+    const monthStart = t.day - (t.date - 1);
+    const cells = Array.from({ length: CLOCK.monthDays }, (_, i) => {
+      const date = i + 1;
+      const special = specialDay(t.month, date);
+      const cls = `${monthStart + i === t.day ? "is-today" : ""} ${WEEKEND.has(i % 7) ? "is-weekend" : ""} ${special ? "is-special" : ""}`;
+      const label = special ? ` title="${escapeHtml(c.special[special])}"` : "";
+      return `<li class="${cls}"${label}>${date}</li>`;
+    }).join("");
+    const heads = c.weekdayShort.map((d) => `<li>${escapeHtml(d)}</li>`).join("");
+
+    this.modal.innerHTML = `
+      <div class="hud-modal__card hud-calendar" role="dialog" aria-modal="true" aria-labelledby="cal-title">
+        ${closeButton("modal-close", s.closePanel)}
+        <div class="hud-modal__icon">${icon("clock")}</div>
+        <h2 id="cal-title">${escapeHtml(fmt(c.date, { weekday: c.weekday[t.weekday] ?? "", date: t.date, month: c.month[t.month] ?? "", year: t.year }))}</h2>
+        <p class="hud-cal__sub">${escapeHtml(fmt(c.dayN, { n: t.day }))} · ${escapeHtml(c.season[t.season])} · ${escapeHtml(c.phase[t.phase])}</p>
+        <h3>${escapeHtml(c.timeline)}</h3>
+        <div class="hud-cal__line"><ol>${segs}</ol><i class="hud-cal__now" style="left:${nowPct}%" title="${escapeHtml(c.now)}"></i></div>
+        <h3>${escapeHtml(c.thisWeek)}</h3>
+        ${daily.length ? `<p class="hud-cal__daily">${escapeHtml(fmt(c.everyDay, { list: daily.join(" · ") }))}</p>` : ""}
+        <ol class="hud-cal__week">${week}</ol>
+        <h3>${escapeHtml(fmt(c.monthTitle, { month: c.month[t.month] ?? "", year: t.year }))}</h3>
+        <ol class="hud-cal__grid hud-cal__grid--head">${heads}</ol>
+        <ol class="hud-cal__grid">${cells}</ol>
+        <p class="hud-cal__about">${escapeHtml(c.about)}</p>
       </div>`;
     this.modal.setAttribute("aria-hidden", "false");
   }

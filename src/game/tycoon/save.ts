@@ -32,6 +32,7 @@ import { validDecor } from "./layout";
 import { DisasterType, type DisasterEvent } from "./disasters";
 import { parseMissionDay } from "./missions";
 import { RATING } from "./rating";
+import { CLOCK, gameTime } from "./calendar";
 
 const SAVE_KEY = "warung-mimpi:tycoon:v1";
 /**
@@ -40,9 +41,10 @@ const SAVE_KEY = "warung-mimpi:tycoon:v1";
  * `eventCooldownUntil` and `nextEventCheckAt`; keeps branch satisfaction (until v4) and events.
  * v3: added `missions` (today's Misi Harian with targets, progress and claimed flags).
  * v4: branch `satisfaction` replaced by `reviews` (the last guest reviews; rating.ts).
+ * v5: added the game clock `worldMinutes` and today's `dayStats` (calendar.ts).
  * Older saves parse through the same validators: missing fields take their defaults.
  */
-export const TYCOON_SAVE_VERSION = 4;
+export const TYCOON_SAVE_VERSION = 5;
 
 interface SaveFile {
   readonly version: number;
@@ -212,6 +214,24 @@ export function parseState(raw: unknown, now: number = Date.now()): GameState {
     eventCooldownUntil: parseCooldowns(raw.eventCooldownUntil, now),
     nextEventCheckAt: num(raw.nextEventCheckAt, now, 0, Number.MAX_SAFE_INTEGER),
     missions: parseMissionDay(raw.missions),
+    ...parseClock(raw.worldMinutes, raw.dayStats),
+  };
+}
+
+/** The clock and today's counters; an old save starts at Senin, day 1, 06:00. */
+function parseClock(rawMinutes: unknown, rawStats: unknown): Pick<GameState, "worldMinutes" | "dayStats"> {
+  const worldMinutes = num(rawMinutes, CLOCK.startMinutes, CLOCK.startMinutes, Number.MAX_SAFE_INTEGER);
+  const day = gameTime(worldMinutes).day;
+  const st = isRecord(rawStats) ? rawStats : {};
+  const sameDay = st.day === day;
+  return {
+    worldMinutes,
+    dayStats: {
+      day,
+      served: sameDay ? Math.floor(num(st.served, 0)) : 0,
+      earned: sameDay ? num(st.earned, 0) : 0,
+      walkouts: sameDay ? Math.floor(num(st.walkouts, 0)) : 0,
+    },
   };
 }
 

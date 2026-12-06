@@ -20,6 +20,7 @@ import {
 import { EAT_SEC, guestBill, type BranchParams } from "./economy";
 import { DINING_DOOR_X } from "./layout";
 import { GUESTS, guestSatisfaction, reviewStars } from "./rating";
+import { rushDefById } from "./calendar";
 import {
   PASS_POINT,
   SIDEWALK_Y,
@@ -106,6 +107,8 @@ export interface SimConfig {
   readonly branch?: BranchId;
   /** Stars of each dish (progression.ts dishStars); they lift reviews. Missing = 0. */
   readonly dishStars?: Readonly<Partial<Record<DishId, number>>>;
+  /** The game calendar starts rushes (`startRush`); the sim's own 150–240 s timer is off. */
+  readonly scheduledRushes?: boolean;
 }
 
 export interface Order {
@@ -241,7 +244,7 @@ export class RestaurantSim {
     this.ready = [...s.ready];
     this.rushIn = s.rushIn;
     this.burstIn = s.burstIn;
-    const def = s.rush && this.cfg.branch ? LOCAL[this.cfg.branch]?.rushes.find((d) => d.id === s.rush?.id) : undefined;
+    const def = s.rush ? ((this.cfg.branch ? LOCAL[this.cfg.branch]?.rushes.find((d) => d.id === s.rush?.id) : undefined) ?? rushDefById(s.rush.id)) : undefined;
     this.rushDef = def;
     this.rushState = def && s.rush ? { ...s.rush } : undefined;
     this.syncStaff();
@@ -421,11 +424,17 @@ export class RestaurantSim {
     const traits = this.cfg.branch ? LOCAL[this.cfg.branch] : undefined;
     const open = this.cfg.params.open && this.cfg.params.arrivalsPerMin > 0;
     const active = this.rushState;
-    if (active && (!open || !traits)) {
+    if (active && (!open || (!traits && !this.cfg.scheduledRushes))) {
       this.endRush(events);
       this.rushIn = undefined;
       return;
     }
+    if (active && this.cfg.scheduledRushes) {
+      active.left -= dt;
+      if (active.left <= 0) this.endRush(events);
+      return;
+    }
+    if (this.cfg.scheduledRushes) return;
     if (!open || !traits || traits.rushes.length === 0) {
       this.rushIn = undefined;
       return;
@@ -448,6 +457,22 @@ export class RestaurantSim {
     this.rushState = { id: def.id, left: total, total, mult: this.roll(def.arrivalMult) };
     this.burstIn = 1;
     events.push({ type: "rush-start", id: def.id, endsIn: total });
+  }
+
+  /** Starts a rush the calendar scheduled (§4.6); returns its event for the caller to handle. */
+  startRush(def: RushDef, durationSec: number, arrivalMult: number): SimEvent | null {
+    if (this.rushState || !this.cfg.params.open) return null;
+    this.rushDef = def;
+    this.rushState = { id: def.id, left: durationSec, total: durationSec, mult: arrivalMult };
+    this.burstIn = 1;
+    return { type: "rush-start", id: def.id, endsIn: durationSec };
+  }
+
+  /** Ends the rush now (the warung closes for the night); returns its event, if one was running. */
+  stopRush(): SimEvent[] {
+    const events: SimEvent[] = [];
+    this.endRush(events);
+    return events;
   }
 
   private endRush(events: SimEvent[]): void {

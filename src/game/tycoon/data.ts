@@ -314,7 +314,16 @@ export const SPECIALTY_PRICE_MULT = 1.25;
 /** How much more often guests pick the local specialty (relative choice weight). */
 export const SPECIALTY_CHOICE_WEIGHT = 2;
 
-export type RushId = "malam_minggu" | "makan_siang" | "rombongan_turis" | "libur_akhir_pekan";
+export type RushId =
+  | "malam_minggu"
+  | "makan_siang"
+  | "rombongan_turis"
+  | "libur_akhir_pekan"
+  // added with the calendar's rush schedule (calendar.ts, gameplay-loop.md §4.6)
+  | "sarapan_kilat"
+  | "car_free_day"
+  | "pulang_sekolah"
+  | "keluarga_besar";
 
 export interface RushDef {
   readonly id: RushId;

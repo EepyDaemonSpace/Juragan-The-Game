@@ -47,6 +47,8 @@ function fullState(): GameState {
       rerolled: true,
       bonusPaid: false,
     },
+    worldMinutes: 8_140,
+    dayStats: { day: 6, served: 40, earned: 120_000, walkouts: 2 },
   };
 }
 

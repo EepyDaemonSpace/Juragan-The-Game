@@ -41,6 +41,7 @@ import { dailyGift, dailyStatus, dayKey, levelUpGift, repBonus, repLevel, type D
 import { recordTip } from "./statistics";
 import { eventMods, type DisasterEvent } from "./disasters";
 import { addReviews } from "./rating";
+import { CLOCK, advanceClock, emptyDayStats, gameTime, type DayStats } from "./calendar";
 import type { SpotIssue } from "./layout";
 import type { Signature } from "./designCatalog";
 import type { MissionDay } from "./missions";
@@ -95,6 +96,10 @@ export interface GameState {
   readonly nextEventCheckAt: number;
   /** Today's Misi Harian (missions.ts); null until the first systems tick makes a set. */
   readonly missions: MissionDay | null;
+  /** The chain's game clock: minutes since 00:00 on day 1 (calendar.ts, gameplay-loop.md §4.6). */
+  readonly worldMinutes: number;
+  /** The current game day's counters for the day summary. */
+  readonly dayStats: DayStats;
 }
 
 export type ReasonCode =
@@ -167,6 +172,8 @@ export function initialState(now: number = Date.now()): GameState {
     eventCooldownUntil: {},
     nextEventCheckAt: now,
     missions: null,
+    worldMinutes: CLOCK.startMinutes,
+    dayStats: emptyDayStats(1),
   };
 }
 
@@ -296,6 +303,20 @@ export function earn(s: GameState, amount: number, guests: number): GameState {
     lifetimeEarned: s.lifetimeEarned + Math.max(0, amount),
     customersServed: s.customersServed + guests,
   };
+}
+
+/** Advances the game clock by `realSec` of play; a new day (06:00) starts fresh day counters. */
+export function tickClock(s: GameState, realSec: number): GameState {
+  if (realSec <= 0) return s;
+  const worldMinutes = advanceClock(s.worldMinutes, realSec);
+  const day = gameTime(worldMinutes).day;
+  return { ...s, worldMinutes, dayStats: day !== s.dayStats.day ? emptyDayStats(day) : s.dayStats };
+}
+
+/** Adds to today's counters (served and earned from play, walk-outs). */
+export function addDayStats(s: GameState, add: { served?: number; earned?: number; walkouts?: number }): GameState {
+  const d = s.dayStats;
+  return { ...s, dayStats: { ...d, served: d.served + (add.served ?? 0), earned: d.earned + (add.earned ?? 0), walkouts: d.walkouts + (add.walkouts ?? 0) } };
 }
 
 /** New guest reviews for a branch (rating.ts); a branch the player doesn't own keeps none. */

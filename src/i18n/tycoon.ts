@@ -10,6 +10,7 @@ import type { MissingCode } from "@game/tycoon/economy";
 import type { GoalId } from "@game/tycoon/goals";
 import type { MissionMetric, MissionTier } from "@game/tycoon/missions";
 import type { Bottleneck, ChallengeTier } from "@game/tycoon/rushChallenge";
+import type { Phase, Season } from "@game/tycoon/calendar";
 import type { ReasonCode } from "@game/tycoon/state";
 import type { DecorId, DesignRoom, FinishId, FloorId, FurnitureId, WallId } from "@game/tycoon/designCatalog";
 import type { SpotIssue } from "@game/tycoon/layout";
@@ -236,6 +237,30 @@ interface Strings {
   readonly missing: Readonly<Record<MissingCode, string>>;
   readonly city: Readonly<Record<CityId, string>>;
   readonly loc: Readonly<Record<BranchId, string>>;
+  readonly calendar: {
+    readonly weekday: readonly string[];
+    readonly weekdayShort: readonly string[];
+    readonly month: readonly string[];
+    readonly phase: Readonly<Record<Phase, string>>;
+    readonly season: Readonly<Record<Season, string>>;
+    readonly chip: string;
+    readonly chipLabel: string;
+    readonly title: string;
+    readonly date: string;
+    readonly dayN: string;
+    readonly today: string;
+    readonly thisWeek: string;
+    readonly monthTitle: string;
+    readonly timeline: string;
+    readonly now: string;
+    readonly noRush: string;
+    readonly everyDay: string;
+    readonly about: string;
+    readonly closedTitle: string;
+    readonly summary: string;
+    readonly reopen: string;
+    readonly special: Readonly<Record<"newYear" | "independence", string>>;
+  };
   readonly rush: Readonly<Record<RushId, { readonly title: string; readonly blurb: string }>>;
   readonly board: {
     readonly tabs: Readonly<Record<BoardType, string>>;
@@ -651,11 +676,39 @@ const id: Strings = {
     ubud: "Sawah terasering dan pura di tengah hutan",
     uluwatu: "Tebing tinggi dan pura di atas laut",
   },
+  calendar: {
+    weekday: ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"],
+    weekdayShort: ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"],
+    month: ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"],
+    phase: { pagi: "Pagi", siang: "Siang", sore: "Sore", malam: "Malam", larut: "Larut", tutup: "Tutup" },
+    season: { hujan: "Musim hujan", kemarau: "Musim kemarau" },
+    chip: "{wd} · {time} · {phase}",
+    chipLabel: "Jam dan kalender: {wd} {time}, {phase}. Buka kalender",
+    title: "Kalender",
+    date: "{weekday}, {date} {month} · Tahun {year}",
+    dayN: "Hari ke-{n}",
+    today: "Hari ini",
+    thisWeek: "Pekan ini",
+    monthTitle: "{month} · Tahun {year}",
+    timeline: "Jadwal hari ini",
+    now: "Sekarang",
+    noRush: "Tidak ada keramaian khusus",
+    everyDay: "Setiap hari: {list}",
+    about: "1 detik = 2 menit di warung. Jam berhenti saat game ditutup, jadi akhir pekan tidak terlewat.",
+    closedTitle: "Warung tutup · {weekday}, hari ke-{n} selesai",
+    summary: "{served} tamu · {money} · {walkouts} pergi",
+    reopen: "Buka lagi 06:00",
+    special: { newYear: "Tahun Baru", independence: "Hari Kemerdekaan" },
+  },
   rush: {
     malam_minggu: { title: "Malam Minggu", blurb: "Anak muda nongkrong di kafe, ramai sampai larut!" },
     makan_siang: { title: "Jam makan siang kantor", blurb: "Karyawan kantor berbondong-bondong cari makan siang." },
     rombongan_turis: { title: "Rombongan turis", blurb: "Bus wisata berhenti, satu rombongan turun sekaligus!" },
     libur_akhir_pekan: { title: "Libur akhir pekan", blurb: "Keluarga memadati pantai, semua lapar habis main." },
+    sarapan_kilat: { title: "Sarapan kilat", blurb: "Orang berangkat kerja mampir sarapan, semua buru-buru!" },
+    car_free_day: { title: "Car Free Day", blurb: "Jalan ditutup, pelari dan pesepeda mampir cari minum!" },
+    pulang_sekolah: { title: "Jam pulang sekolah", blurb: "Anak sekolah menyerbu jajanan sepulang kelas." },
+    keluarga_besar: { title: "Keluarga besar", blurb: "Rombongan keluarga datang makan malam bersama!" },
   },
   board: {
     tabs: { lifetime: "Terkaya", speed: "Tercepat Lv 10", weekly: "Minggu ini" },
@@ -1110,11 +1163,39 @@ const en: Strings = {
     ubud: "Terraced rice fields and temples in the jungle",
     uluwatu: "Tall cliffs and a temple above the sea",
   },
+  calendar: {
+    weekday: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+    weekdayShort: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+    month: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+    phase: { pagi: "Morning", siang: "Midday", sore: "Afternoon", malam: "Night", larut: "Late night", tutup: "Closed" },
+    season: { hujan: "Rainy season", kemarau: "Dry season" },
+    chip: "{wd} · {time} · {phase}",
+    chipLabel: "Clock and calendar: {wd} {time}, {phase}. Open the calendar",
+    title: "Calendar",
+    date: "{weekday}, {month} {date} · Year {year}",
+    dayN: "Day {n}",
+    today: "Today",
+    thisWeek: "This week",
+    monthTitle: "{month} · Year {year}",
+    timeline: "Today's schedule",
+    now: "Now",
+    noRush: "No special rush",
+    everyDay: "Every day: {list}",
+    about: "1 second = 2 minutes at the warung. The clock stops while the game is closed, so you never miss a weekend.",
+    closedTitle: "Closed · {weekday}, day {n} done",
+    summary: "{served} guests · {money} · {walkouts} walk-outs",
+    reopen: "Opens again at 06:00",
+    special: { newYear: "New Year", independence: "Independence Day" },
+  },
   rush: {
     malam_minggu: { title: "Saturday night", blurb: "Young crowds hang out at the cafés until late!" },
     makan_siang: { title: "Office lunch rush", blurb: "Office workers flood in for a quick lunch." },
     rombongan_turis: { title: "Tour group", blurb: "A tour bus pulls up and a whole group hops off at once!" },
     libur_akhir_pekan: { title: "Weekend holiday", blurb: "Families pack the beach and everyone is hungry." },
+    sarapan_kilat: { title: "Breakfast dash", blurb: "Commuters stop for a quick breakfast, all in a hurry!" },
+    car_free_day: { title: "Car Free Day", blurb: "The road is closed; joggers and cyclists drop in for a drink!" },
+    pulang_sekolah: { title: "After school", blurb: "Students swarm in for snacks after class." },
+    keluarga_besar: { title: "Big family", blurb: "Whole families arrive for dinner together!" },
   },
   board: {
     tabs: { lifetime: "Richest", speed: "Fastest to Lv 10", weekly: "This week" },

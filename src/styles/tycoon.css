@@ -1290,6 +1290,11 @@ body {
     min-width: 0;
   }
 
+  .hud-clock {
+    order: 1;
+    flex: none;
+  }
+
   .hud-tools {
     order: 5;
   }
@@ -1316,7 +1321,8 @@ body {
   }
 
   .hud-rush,
-  .hud-event {
+  .hud-event,
+  .hud-day {
     width: 100%;
   }
 
@@ -3978,6 +3984,281 @@ body {
 
   .hud.is-visiting .hud-toasts {
     bottom: calc(var(--sa-b) + 9rem);
+  }
+}
+
+
+/* ---------------------------------------------------- day, night and the calendar */
+
+/* the clock chip beside the money: weekday, time and phase */
+.hud-clock {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: var(--chip-h);
+  padding: 0.25rem 0.75rem 0.25rem 0.375rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--hud-paper);
+  color: var(--hud-ink);
+  box-shadow: var(--hud-lift);
+  font: inherit;
+  cursor: pointer;
+}
+
+.hud-clock:active {
+  transform: translateY(3px);
+  box-shadow: var(--hud-press);
+}
+
+.hud-clock__icon {
+  display: grid;
+  place-items: center;
+  width: calc(var(--chip-h) - 0.75rem);
+  height: calc(var(--chip-h) - 0.75rem);
+  border-radius: 50%;
+  background: #ffe7a3;
+  box-shadow: var(--hud-edge);
+  font-size: 1.125rem;
+}
+
+.hud-clock:is([data-phase="malam"], [data-phase="larut"], [data-phase="tutup"]) .hud-clock__icon {
+  background: #c9d2ff;
+}
+
+.hud-clock__text {
+  display: grid;
+  line-height: 1.1;
+  text-align: left;
+}
+
+.hud-clock__text b {
+  font-size: 0.9375rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hud-clock__text small {
+  font-size: 0.6875rem;
+  font-weight: 800;
+  color: var(--t-ink-soft);
+  white-space: nowrap;
+}
+
+/* closed for the night: the day's summary */
+.hud-day {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: min(22rem, 100%);
+  padding: 0.5rem 0.875rem 0.5rem 0.5rem;
+  border-radius: 1rem;
+  background: #dfe4ff;
+  color: var(--hud-ink);
+  box-shadow: var(--hud-lift);
+}
+
+.hud-day[hidden] {
+  display: none;
+}
+
+/* the calendar panel */
+.hud-calendar {
+  width: min(28rem, 100%);
+  text-align: left;
+}
+
+.hud-calendar h2 {
+  text-align: center;
+}
+
+.hud-calendar h3 {
+  margin: 0.875rem 0 0.375rem;
+  font-size: 0.8125rem;
+  font-weight: 800;
+}
+
+.hud-cal__sub,
+.hud-cal__about {
+  font-size: 0.8125rem;
+  color: var(--t-ink-soft);
+  text-align: center;
+}
+
+.hud-cal__about {
+  margin-top: 0.875rem;
+}
+
+.hud-cal__line {
+  position: relative;
+}
+
+.hud-cal__line ol {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: 0.625rem;
+  overflow: hidden;
+  border: 2px solid var(--hud-ink);
+}
+
+.hud-cal__seg {
+  display: grid;
+  min-width: 0;
+  padding: 0.25rem 0.3125rem;
+  font-size: 0.6875rem;
+  line-height: 1.2;
+}
+
+.hud-cal__seg b,
+.hud-cal__seg small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hud-cal__seg--pagi { background: #fff1d6; }
+.hud-cal__seg--siang { background: #ffe08a; }
+.hud-cal__seg--sore { background: #ffc78f; }
+.hud-cal__seg--malam { background: #9fb0f0; }
+.hud-cal__seg--larut { background: #7d8cc9; color: #fff; }
+.hud-cal__seg--larut small { color: #eef; }
+
+.hud-cal__now {
+  position: absolute;
+  top: -0.25rem;
+  bottom: -0.25rem;
+  width: 0.1875rem;
+  margin-left: -0.09375rem;
+  border-radius: 999px;
+  background: #c2412d;
+}
+
+.hud-cal__daily {
+  margin-bottom: 0.375rem;
+  font-size: 0.75rem;
+  color: var(--t-ink-soft);
+}
+
+.hud-cal__week {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hud-cal__wd {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr;
+  gap: 0.5rem;
+  padding: 0.3125rem 0.5rem;
+  border-radius: 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1.3;
+}
+
+.hud-cal__wd b small {
+  margin-left: 0.25rem;
+  font-weight: 700;
+  color: var(--t-ink-soft);
+}
+
+.hud-cal__wd.is-weekend {
+  background: #fff4dc;
+}
+
+.hud-cal__wd.is-today {
+  outline: 2px solid var(--hud-ink);
+  background: #ffe7a3;
+}
+
+.hud-cal__grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.1875rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.hud-cal__grid--head {
+  margin-bottom: 0.1875rem;
+  color: var(--t-ink-soft);
+}
+
+.hud-cal__grid:not(.hud-cal__grid--head) li {
+  padding: 0.25rem 0;
+  border-radius: 0.375rem;
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.hud-cal__grid li.is-weekend {
+  background: #fff1c9;
+}
+
+.hud-cal__grid li.is-special {
+  box-shadow: inset 0 -3px 0 #c2412d;
+}
+
+.hud-cal__grid li.is-today {
+  background: var(--hud-ink);
+  color: var(--hud-paper);
+}
+
+/* phones: the chip keeps time and weekday and sits between the name and the level */
+@media (max-width: 480px) and (orientation: portrait) {
+  .hud-clock {
+    padding: 0.25rem 0.625rem;
+    background: #fff3cf;
+  }
+
+  .hud-clock:is([data-phase="malam"], [data-phase="larut"], [data-phase="tutup"]) {
+    background: #dfe4ff;
+  }
+
+  .hud-clock__icon {
+    display: none;
+  }
+
+  /* one line: "Sab 21:40" */
+  .hud-clock__text {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: baseline;
+    gap: 0.25rem;
+  }
+
+  .hud-clock__text b {
+    font-size: 0.875rem;
+  }
+
+  .hud-clock__text small {
+    font-size: 0.75rem;
+    color: var(--hud-ink);
+  }
+
+  /* the level shows as its pill alone (progress is one tap away), so the name keeps its room */
+  .hud-rep {
+    padding: 0.3125rem;
+  }
+
+  .hud-rep__body {
+    display: none;
+  }
+
+  .hud-clock__phase {
+    display: none;
+  }
+
+  .hud-cal__wd {
+    grid-template-columns: 5rem 1fr;
   }
 }
 
