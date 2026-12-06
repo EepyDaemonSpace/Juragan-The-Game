@@ -1,238 +1,94 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
-import {
-  DisasterType,
-  checkHealthInspection,
-  checkStaffBurnout,
-  checkMarketCompetition,
-  checkAllDisasters,
-  getDisasterEffect,
-  isDisasterActive,
-  disasterTypeLabel,
-  disasterDescription,
-} from "@game/tycoon/disasters";
-import { emptyBranch } from "@game/tycoon/economy";
-import type { BranchState } from "@game/tycoon/economy";
-import type { DisasterEvent } from "@game/tycoon/disasters";
-import type { BranchId } from "@game/tycoon/data";
+import { describe, expect, it } from "vitest";
+import { BURNOUT, DisasterType, EVENT_CHECK_MS, EVENT_COOLDOWN_MS, checkStaffBurnout, eventMods, type DisasterEvent } from "@game/tycoon/disasters";
+import { branchParams, emptyBranch, ratePerMin, type BranchState } from "@game/tycoon/economy";
+import { advanceSystems } from "@game/tycoon/systems";
+import { computeOffline, initialState, totalIncomePerMin, type GameState } from "@game/tycoon/state";
 
-describe("Disaster System", () => {
-  let testBranch: BranchState;
-  const testBranchId = "jakarta_1" as BranchId;
+const staffed: BranchState = { lots: 1, facilities: { kitchen: 2, dining: 4 }, chefs: 2, waiters: 2 };
+const always = () => 0;
+const never = () => 0.999;
 
-  beforeEach(() => {
-    testBranch = { ...emptyBranch() };
+function game(now = 0): GameState {
+  return { ...initialState(now), money: 1_000_000, branches: { kemang: staffed } };
+}
+
+function burnout(now: number, branchId: DisasterEvent["branchId"] = "kemang"): DisasterEvent {
+  return { type: DisasterType.STAFF_BURNOUT, branchId, triggeredAt: now, endsAt: now + BURNOUT.durationMs };
+}
+
+describe("staff burnout", () => {
+  it("never strikes a branch with no staff", () => {
+    expect(checkStaffBurnout(emptyBranch(), "kemang", 0, always)).toBeNull();
   });
 
-  describe("checkHealthInspection", () => {
-    it("should trigger when both restroom and kitchen are below threshold", () => {
-      testBranch = {
-        ...testBranch,
-        facilities: { restroom: 1, kitchen: 1 }, // both < 2
-      };
-
-      const disaster = checkHealthInspection(testBranch, testBranchId);
-      expect(disaster).not.toBeNull();
-      expect(disaster?.type).toBe(DisasterType.HEALTH_INSPECTION);
-      expect(disaster?.branchId).toBe(testBranchId);
-    });
-
-    it("should not trigger when facilities are above threshold", () => {
-      testBranch = {
-        ...testBranch,
-        facilities: { restroom: 3, kitchen: 3 }, // both >= 2
-      };
-
-      const disaster = checkHealthInspection(testBranch, testBranchId);
-      expect(disaster).toBeNull();
-    });
-
-    it("should not trigger if only one facility is above threshold", () => {
-      testBranch = {
-        ...testBranch,
-        facilities: { restroom: 1, kitchen: 3 }, // kitchen ok, restroom not
-      };
-
-      const disaster = checkHealthInspection(testBranch, testBranchId);
-      expect(disaster).toBeNull();
-    });
-
-    it("should set correct end time", () => {
-      testBranch = { ...testBranch, facilities: { restroom: 0, kitchen: 0 } };
-      const now = Date.now();
-      const disaster = checkHealthInspection(testBranch, testBranchId);
-
-      const expectedEndTime = now + 3 * 24 * 60 * 60 * 1000; // 3 days
-      expect(disaster?.endsAt).toBeGreaterThanOrEqual(expectedEndTime - 100); // allow 100ms drift
-      expect(disaster?.endsAt).toBeLessThanOrEqual(expectedEndTime + 100);
-    });
+  it("strikes when the roll is under staff × chance, and lasts its duration", () => {
+    const e = checkStaffBurnout(staffed, "kemang", 1_000, always);
+    expect(e).toEqual({ type: DisasterType.STAFF_BURNOUT, branchId: "kemang", triggeredAt: 1_000, endsAt: 1_000 + BURNOUT.durationMs });
+    expect(checkStaffBurnout(staffed, "kemang", 1_000, never)).toBeNull();
   });
 
-  describe("checkStaffBurnout", () => {
-    it("should not trigger with low staff count", () => {
-      vi.spyOn(Math, "random").mockReturnValue(0.95); // very high random
-      testBranch = { ...testBranch, chefs: 1, waiters: 1 };
-
-      const disaster = checkStaffBurnout(testBranch, testBranchId);
-      expect(disaster).toBeNull();
-    });
+  it("slows cooking only in its own branch and only while active", () => {
+    const events = [burnout(0)];
+    expect(eventMods(events, "kemang", 10).cookSpeed).toBeCloseTo(BURNOUT.cookSpeedMult);
+    expect(eventMods(events, "monas", 10).cookSpeed).toBe(1);
+    expect(eventMods(events, "kemang", BURNOUT.durationMs).cookSpeed).toBe(1);
   });
 
-  describe("checkMarketCompetition", () => {
-    it("should not trigger when earnings below city average", () => {
-      const weeklyEarnings = 900_000;
-      const cityAverage = 1_000_000;
+  it("reaches the cooking speed the sim, background income and the flow chart use", () => {
+    const g = game();
+    const calm = branchParams(staffed, g.menu, "kemang", 1);
+    const tired = branchParams(staffed, g.menu, "kemang", 1, eventMods([burnout(0)], "kemang", 10));
+    expect(tired.cookSpeed).toBeCloseTo(calm.cookSpeed * BURNOUT.cookSpeedMult);
+    expect(ratePerMin(staffed, g.menu, "kemang", 1, eventMods([burnout(0)], "kemang", 10))).toBeLessThanOrEqual(ratePerMin(staffed, g.menu, "kemang", 1));
+  });
+});
 
-      const disaster = checkMarketCompetition(testBranch, testBranchId, weeklyEarnings, cityAverage);
-      expect(disaster).toBeNull();
-    });
-
-    it("should not trigger even if earnings high but random fails", () => {
-      vi.spyOn(Math, "random").mockReturnValue(0.95);
-      const weeklyEarnings = 2_000_000;
-      const cityAverage = 1_000_000;
-
-      const disaster = checkMarketCompetition(testBranch, testBranchId, weeklyEarnings, cityAverage);
-      expect(disaster).toBeNull();
-    });
+describe("systems tick", () => {
+  it("a fresh game never starts an event on its first minutes when the dice say no", () => {
+    let g = initialState(0);
+    for (let t = 0; t <= 10 * 60_000; t += 5_000) g = advanceSystems(g, t, never).state;
+    expect(g.activeDisasters).toEqual([]);
   });
 
-  describe("checkAllDisasters", () => {
-    it("should return empty array when no disasters trigger", () => {
-      testBranch = {
-        ...testBranch,
-        facilities: { restroom: 3, kitchen: 3 },
-        chefs: 1,
-        waiters: 1,
-      };
-      vi.spyOn(Math, "random").mockReturnValue(0.95);
-
-      const disasters = checkAllDisasters(testBranch, testBranchId, 500_000, 1_000_000);
-      expect(disasters).toHaveLength(0);
-    });
-
-    it("should return multiple disasters if multiple trigger", () => {
-      testBranch = {
-        ...testBranch,
-        facilities: { restroom: 1, kitchen: 1 },
-        chefs: 10,
-        waiters: 10,
-      };
-      vi.spyOn(Math, "random").mockReturnValue(0.3);
-
-      const disasters = checkAllDisasters(testBranch, testBranchId, 1_200_000, 1_000_000);
-      expect(disasters.length).toBeGreaterThan(0);
-    });
+  it("starts at most one event per branch, and only once per check interval", () => {
+    const first = advanceSystems(game(0), 0, always);
+    expect(first.started).toHaveLength(1);
+    expect(first.state.nextEventCheckAt).toBe(EVENT_CHECK_MS);
+    // the same moment again, and a later tick inside the interval: nothing new
+    expect(advanceSystems(first.state, 0, always).started).toEqual([]);
+    expect(advanceSystems(first.state, EVENT_CHECK_MS - 1, always).started).toEqual([]);
+    // next interval, still active: no second event in the branch
+    expect(advanceSystems(first.state, EVENT_CHECK_MS, always).state.activeDisasters).toHaveLength(1);
   });
 
-  describe("getDisasterEffect", () => {
-    let healthDisaster: DisasterEvent;
-    let burnoutDisaster: DisasterEvent;
-    let competitionDisaster: DisasterEvent;
-
-    beforeEach(() => {
-      const now = Date.now();
-      healthDisaster = {
-        type: DisasterType.HEALTH_INSPECTION,
-        branchId: testBranchId,
-        triggeredAt: now,
-        endsAt: now + 1000,
-      };
-      burnoutDisaster = {
-        type: DisasterType.STAFF_BURNOUT,
-        branchId: testBranchId,
-        triggeredAt: now,
-        endsAt: now + 1000,
-      };
-      competitionDisaster = {
-        type: DisasterType.MARKET_COMPETITION,
-        branchId: testBranchId,
-        triggeredAt: now,
-        endsAt: now + 1000,
-      };
-    });
-
-    it("should apply health inspection effects", () => {
-      const effect = getDisasterEffect(healthDisaster);
-      expect(effect.satisfactionMultiplier).toBeLessThan(1); // satisfaction drops
-      expect(effect.cookSpeedMultiplier).toBe(1); // cooking unaffected
-      expect(effect.arrivalsMultiplier).toBe(0.5); // arrivals drop 50%
-    });
-
-    it("should apply staff burnout effects", () => {
-      const effect = getDisasterEffect(burnoutDisaster);
-      expect(effect.satisfactionMultiplier).toBe(1); // satisfaction unaffected
-      expect(effect.cookSpeedMultiplier).toBeLessThan(1); // cooking slows
-      expect(effect.arrivalsMultiplier).toBe(1); // arrivals unaffected
-    });
-
-    it("should apply market competition effects", () => {
-      const effect = getDisasterEffect(competitionDisaster);
-      expect(effect.satisfactionMultiplier).toBe(1); // satisfaction unaffected
-      expect(effect.cookSpeedMultiplier).toBe(1); // cooking unaffected
-      expect(effect.arrivalsMultiplier).toBeLessThan(1); // arrivals drop
-    });
+  it("an ended event leaves and can't return until its cooldown passes", () => {
+    let g = advanceSystems(game(0), 0, always).state;
+    const end = BURNOUT.durationMs;
+    g = advanceSystems(g, end, always).state;
+    expect(g.activeDisasters).toEqual([]);
+    expect(Object.values(g.eventCooldownUntil)).toEqual([end + EVENT_COOLDOWN_MS]);
+    g = advanceSystems({ ...g, nextEventCheckAt: end + 1 }, end + 1, always).state;
+    expect(g.activeDisasters).toEqual([]);
+    const after = advanceSystems({ ...g, nextEventCheckAt: end + EVENT_COOLDOWN_MS }, end + EVENT_COOLDOWN_MS, always);
+    expect(after.started).toHaveLength(1);
   });
 
-  describe("isDisasterActive", () => {
-    it("should return true if disaster is within time window", () => {
-      const now = Date.now();
-      const disaster: DisasterEvent = {
-        type: DisasterType.HEALTH_INSPECTION,
-        branchId: testBranchId,
-        triggeredAt: now - 1000,
-        endsAt: now + 1000,
-      };
-
-      expect(isDisasterActive(disaster, now)).toBe(true);
-    });
-
-    it("should return false if disaster is expired", () => {
-      const now = Date.now();
-      const disaster: DisasterEvent = {
-        type: DisasterType.HEALTH_INSPECTION,
-        branchId: testBranchId,
-        triggeredAt: now - 2000,
-        endsAt: now - 1000,
-      };
-
-      expect(isDisasterActive(disaster, now)).toBe(false);
-    });
-
-    it("should return false if disaster is resolved", () => {
-      const now = Date.now();
-      const disaster: DisasterEvent = {
-        type: DisasterType.HEALTH_INSPECTION,
-        branchId: testBranchId,
-        triggeredAt: now - 1000,
-        endsAt: now + 1000,
-      };
-
-      // Disaster is active but we pass a future timestamp
-      expect(isDisasterActive(disaster, now + 2000)).toBe(false);
-    });
+  it("changes nothing else: money, menu, branches and stats come through untouched", () => {
+    const before = { ...game(0), money: 123_456, customersServed: 77 };
+    const after = advanceSystems(before, 0, always).state;
+    expect(after.money).toBe(123_456);
+    expect(after.customersServed).toBe(77);
+    expect(after.menu).toBe(before.menu);
+    expect(after.stats).toBe(before.stats);
   });
+});
 
-  describe("disasterTypeLabel", () => {
-    it("should return correct localization key", () => {
-      expect(disasterTypeLabel(DisasterType.HEALTH_INSPECTION)).toBe("disaster.healthInspection");
-      expect(disasterTypeLabel(DisasterType.STAFF_BURNOUT)).toBe("disaster.staffBurnout");
-      expect(disasterTypeLabel(DisasterType.MARKET_COMPETITION)).toBe("disaster.marketCompetition");
-    });
-  });
-
-  describe("disasterDescription", () => {
-    it("should return descriptive text for each disaster", () => {
-      const health = disasterDescription(DisasterType.HEALTH_INSPECTION);
-      expect(health).toContain("Satisfaction");
-      expect(health).toContain("Rp"); // currency marker
-
-      const burnout = disasterDescription(DisasterType.STAFF_BURNOUT);
-      expect(burnout).toContain("Cooking");
-      expect(burnout).toContain("20");
-
-      const competition = disasterDescription(DisasterType.MARKET_COMPETITION);
-      expect(competition).toContain("Rival");
-      expect(competition).toContain("Arrivals");
-    });
+describe("events and income", () => {
+  it("the live rate includes events; reward sizing and offline earnings do not", () => {
+    const g = { ...game(0), activeDisasters: [burnout(0)] };
+    expect(totalIncomePerMin(g, 10)).toBeLessThanOrEqual(totalIncomePerMin(g));
+    const away = { ...g, lastOnlineAt: 0 };
+    const calm = { ...away, activeDisasters: [] };
+    expect(computeOffline(away, 3_600_000).amount).toBe(computeOffline(calm, 3_600_000).amount);
   });
 });

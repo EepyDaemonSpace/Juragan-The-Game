@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import { DisasterType } from "@game/tycoon/disasters";
+import { parseState } from "@game/tycoon/save";
+import { initialState, type GameState } from "@game/tycoon/state";
+
+const NOW = 5_000_000;
+
+/** A save with every field set away from its default. */
+function fullState(): GameState {
+  return {
+    ...initialState(0),
+    money: 987_654,
+    lifetimeEarned: 2_000_000,
+    customersServed: 321,
+    activeBranch: "kemang",
+    branches: {
+      kemang: { lots: 2, facilities: { kitchen: 3, dining: 4, vip: 1 }, chefs: 3, waiters: 2, reviews: [5, 4, 1, 5] },
+    },
+    menu: { es_teh: 6, nasi_goreng: 4, kopi_susu: 1 },
+    claimedGoals: ["build_kitchen", "build_dining"],
+    lastOnlineAt: NOW - 1_000,
+    repClaimed: 6,
+    daily: { day: 3, last: "2026-12-05" },
+    iapOwned: ["starter"],
+    styles: [],
+    signatures: [],
+    profile: { name: "Warung Sari", gender: "wanita" },
+    stats: {
+      tipsCollected: 12_000,
+      playTimeSeconds: 3_600,
+      bestSeller: { dish: "es_teh", count: 40 },
+      dishSales: { es_teh: 40, nasi_goreng: 22 },
+      ordersByHour: Array.from({ length: 24 }, (_, h) => h),
+      fastestOrderSec: 4.5,
+      dishesMastered: 1,
+    },
+    sessionStartedAt: NOW - 3_600_000,
+    activeDisasters: [{ type: DisasterType.STAFF_BURNOUT, branchId: "kemang", triggeredAt: NOW - 1_000, endsAt: NOW + 60_000 }],
+    eventCooldownUntil: { "kemang:staff_burnout": NOW + 120_000 },
+    nextEventCheckAt: NOW + 30_000,
+    missions: {
+      date: "2026-12-06",
+      missions: [
+        { metric: "serve", tier: "mudah", target: 24, progress: 10, reward: 9_000, claimed: false },
+        { metric: "sell", tier: "sulit", target: 60, progress: 60, reward: 27_000, dish: "es_teh", claimed: true },
+      ],
+      rerolled: true,
+      bonusPaid: false,
+    },
+    worldMinutes: 8_140,
+    dayStats: { day: 6, served: 40, earned: 120_000, walkouts: 2 },
+  };
+}
+
+describe("save round trip", () => {
+  it("keeps every field of a fully populated game through a save and load", () => {
+    const s = fullState();
+    expect(parseState(JSON.parse(JSON.stringify(s)), NOW)).toEqual(s);
+  });
+
+  it("the fixture covers every field of the game state", () => {
+    expect(Object.keys(fullState()).sort()).toEqual(Object.keys(initialState(0)).sort());
+  });
+
+  it("drops events that ended, events of retired kinds, and events in branches the player doesn't own", () => {
+    const raw = {
+      ...fullState(),
+      activeDisasters: [
+        { type: "staff_burnout", branchId: "kemang", triggeredAt: 0, endsAt: NOW - 1 },
+        { type: "health_inspection", branchId: "kemang", triggeredAt: 0, endsAt: NOW + 9e9 },
+        { type: "staff_burnout", branchId: "monas", triggeredAt: 0, endsAt: NOW + 1_000 },
+      ],
+    };
+    expect(parseState(JSON.parse(JSON.stringify(raw)), NOW).activeDisasters).toEqual([]);
+  });
+
+  it("an old v1 save with dynamic-difficulty fields loads cleanly without them", () => {
+    const v1 = { money: 50_000, globalProgression: { skillLevel: "high", sessionsCompleted: 0 }, lastDisasterCheck: 123 };
+    const s = parseState(v1, NOW);
+    expect(s.money).toBe(50_000);
+    expect("globalProgression" in s).toBe(false);
+    expect(s.activeDisasters).toEqual([]);
+    expect(s.nextEventCheckAt).toBe(NOW);
+  });
+
+  it("keeps only whole 1–5 star reviews, newest 50, and drops the old satisfaction field", () => {
+    const raw = { branches: { kemang: { lots: 1, satisfaction: 72, reviews: [0, 6, 2.5, "5", 3, ...Array(60).fill(4), 5] } } };
+    const b = parseState(raw, NOW).branches.kemang;
+    expect(b?.reviews).toHaveLength(50);
+    expect(b?.reviews?.at(-1)).toBe(5);
+    expect(b?.reviews?.every((r) => Number.isInteger(r) && r >= 1 && r <= 5)).toBe(true);
+    expect(b && "satisfaction" in b).toBe(false);
+  });
+});

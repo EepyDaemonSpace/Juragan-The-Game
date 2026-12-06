@@ -46,14 +46,19 @@ import {
   type BranchState,
 } from "@game/tycoon/economy";
 import { formatHours, formatMoney } from "@game/tycoon/format";
-import { GOALS, goalAvailable, nextGoal, type GoalId } from "@game/tycoon/goals";
+import { GOALS, nextGoal, type GoalId } from "@game/tycoon/goals";
+import { MISSION_METRICS, allDoneBonus, missionDone, type Mission, type MissionMetric } from "@game/tycoon/missions";
 import { branchCount, cityUnlocked, incomeBonus, isVisiting, totalIncomePerMin, type Failure, type GameState } from "@game/tycoon/state";
+import { BURNOUT, eventMods, isEventActive } from "@game/tycoon/disasters";
+import { branchRating } from "@game/tycoon/rating";
+import { CLOCK, PHASES, WEEKEND, eligibleRushes, gameTime } from "@game/tycoon/calendar";
+import { RUSH_CHALLENGE, type ChallengeResult, type RushChallenge } from "@game/tycoon/rushChallenge";
 import { SHOP_BY_ID, SHOP_ITEMS, canBuy, itemCash, type ShopItem, type ShopItemId } from "@game/tycoon/shop";
 import { paymentProvider, priceLabel } from "@game/tycoon/payments";
 import { DAILY_MINUTES, REP_MAX, STAR_LEVELS, dailyGift, dailyStatus, dishStars, nextStarLevel, repBonus, repLevel, repProgress, repTitleIndex } from "@game/tycoon/progression";
 import { S, fmt, lang, onLangChange, setLang } from "@i18n/tycoon";
 import { persistTycoon, useTycoon } from "@state/tycoon-store";
-import { on, type UiTab } from "./bus";
+import { emit, on, type UiTab } from "./bus";
 import { cityMapSvg } from "./cityMaps";
 import { loginWithGoogle, signOut } from "@sb/auth";
 import { account } from "@sb/tycoonCloud";
@@ -113,6 +118,44 @@ const GOAL_ICON: Readonly<Record<GoalId, IconName>> = {
   city_bali: "seminyak",
   branch_all: "trophy",
 };
+
+/** "06:00" from a minute on the 06:00-based day scale (1560 = 02:00 next day). */
+function hhmm(dayMinute: number): string {
+  const m = dayMinute % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
+
+/** Fixed special days in the 28-day months (§4.6 rule 7). */
+function specialDay(month: number, date: number): "newYear" | "independence" | null {
+  if (month === 0 && date === 1) return "newYear";
+  if (month === 7 && date === 17) return "independence";
+  return null;
+}
+
+/** Each daily mission kind's icon ("sell" shows its dish). */
+const MISSION_ICON: Readonly<Record<MissionMetric, IconName>> = {
+  serve: "guests",
+  rush: "flame",
+  vip: "vip",
+  earn: "coin",
+  sell: "menu",
+  tips: "coins",
+  tipMoney: "chart",
+  upgrade: "build",
+  cook: "flask",
+};
+
+function missionTitle(m: Mission): string {
+  const money = m.metric === "earn" || m.metric === "tipMoney";
+  return fmt(S().mission[m.metric], { n: money ? formatMoney(m.target) : m.target, dish: m.dish ? DISH_BY_ID[m.dish].name : "" });
+}
+
+/** Changes when a mission is claimed, rerolled or replaced, or the path step moves: the Misi tab is rebuilt. */
+function goalsKey(g: GameState): string {
+  const day = g.missions;
+  const missions = day ? `${day.date}:${day.missions.map((m) => `${m.metric}${m.claimed ? "+" : ""}`).join(",")}` : "";
+  return `${missions}|${nextGoal(g)?.id ?? ""}`;
+}
 
 /** Tabs that sit with the rewards on the phone's right rail (the rest go left). */
 const WORLD_TABS: ReadonlySet<string> = new Set(["branches", "goals"]);
@@ -177,7 +220,7 @@ function branchOf(g: GameState): BranchState {
 }
 
 function totalRate(g: GameState): number {
-  return totalIncomePerMin(g);
+  return totalIncomePerMin(g, Date.now());
 }
 
 function prevCity(city: CityId): CityId | undefined {
@@ -216,6 +259,10 @@ export class Hud {
   private readonly brand: HTMLButtonElement;
   private readonly stats: HTMLElement;
   private readonly goalBar: HTMLElement;
+  /** goalsKey of the Misi tab as built. */
+  private goalsKey = "";
+  /** True while `open` builds a panel (its own refreshes mustn't rebuild it again). */
+  private opening = false;
   private readonly rep: HTMLButtonElement;
   private readonly panel: HTMLElement;
   private readonly panelTitle: HTMLElement;
@@ -223,10 +270,18 @@ export class Hud {
   private readonly dock: HTMLElement;
   private readonly toasts: HTMLElement;
   private readonly modal: HTMLElement;
+  /** Shown while the warung is closed for the night: the day's summary (§4.6 rule 8). */
+  private readonly dayBanner: HTMLElement;
   private readonly map: HTMLElement;
   private readonly visit: HTMLElement;
   private readonly rushBanner: HTMLElement;
+  /** The active event in the branch on screen (gameplay-loop.md §10.3). */
+  private readonly eventBanner: HTMLElement;
   private rush: { id: RushId; endAt: number; total: number } | null = null;
+  /** The rush as a challenge (scene → bus); `cleared` keeps a win on the banner until the rush ends. */
+  private challenge: RushChallenge | null = null;
+  private challengeCleared = false;
+  private challengeKey = "";
   private tab: UiTab | null = null;
   private cards: Card[] = [];
   private mapCards: Card[] = [];
@@ -284,7 +339,15 @@ export class Hud {
     // The rush banner sits between them so every layout can give it its own slot.
     const left = el("div", "hud-top__left");
     left.append(this.brand, this.goalBar, this.rep);
-    this.top.append(left, this.rushBanner, this.stats);
+    this.eventBanner = el("div", "hud-event");
+    this.eventBanner.hidden = true;
+    this.eventBanner.setAttribute("role", "status");
+    this.dayBanner = el("div", "hud-day");
+    this.dayBanner.hidden = true;
+    this.dayBanner.setAttribute("role", "status");
+    const center = el("div", "hud-top__center");
+    center.append(this.dayBanner, this.rushBanner, this.eventBanner);
+    this.top.append(left, center, this.stats);
 
     this.root.append(this.top, this.visit, this.dock, this.panel, this.map, this.toasts, this.modal);
     mount.append(this.root);
@@ -302,7 +365,14 @@ export class Hud {
     window.addEventListener("keydown", (e) => this.onKey(e));
     on("open", ({ tab, focus }) => this.open(tab, focus));
     on("rush", ({ rush }) => this.setRush(rush));
+    on("challenge", ({ challenge, result }) => this.setChallenge(challenge, result));
     on("rep-up", ({ level, gift }) => this.celebrate(level, gift));
+    on("disaster", ({ branchId }) => {
+      const s = S().ui;
+      this.toast(fmt(s.eventStarted, { title: s.eventBurnoutTitle, branch: BRANCH_BY_ID[branchId].name }), "error");
+      playSfx("deny");
+      this.refresh();
+    });
     on("star-up", ({ dish, stars }) => {
       this.toast(fmt(S().ui.starUp, { name: DISHES.find((d) => d.id === dish)?.name ?? "", n: stars }), "good");
       playSfx("levelup");
@@ -317,6 +387,7 @@ export class Hud {
       if (this.modal.querySelector(".hud-settings") && dialogOpen) this.showSettings();
       if (this.modal.querySelector(".hud-board") && dialogOpen) this.renderLeaderboard();
       if (this.modal.querySelector(".hud-stats") && dialogOpen) this.showStatistics();
+      if (this.modal.querySelector(".hud-calendar") && dialogOpen) this.showCalendar();
       const profileOpen = this.modal.querySelector(".hud-profile");
       if (profileOpen && this.modal.getAttribute("aria-hidden") === "false") this.showProfile(!useTycoon.getState().game.profile);
       else if (off && this.modal.getAttribute("aria-hidden") === "false") this.showOffline(off.amount, off.hours);
@@ -324,6 +395,11 @@ export class Hud {
 
     if (!useTycoon.getState().game.profile) this.showProfile(true);
     else this.showPendingOffline();
+
+    // warn once when saving on this device starts failing (gameplay-loop.md §0.1 E)
+    useTycoon.subscribe((st, prev) => {
+      if (prev.localSaveOk && !st.localSaveOk) this.toast(S().ui.localSaveFailed, "error");
+    });
 
     // Event-driven: redraw when the game state changes, coalesced to at most once a frame.
     // A slow clock covers the purely time-based bits (rush countdown, today's gift).
@@ -404,7 +480,7 @@ export class Hud {
     this.brand.title = s.mapButton;
     this.brand.innerHTML = `
       <img class="hud-brand__mark" src="/assets/brand/juragan-logo.png" alt="" width="40" height="40" />
-      <span class="hud-brand__text"><b data-warung-name>Juragan</b><small>${icon("pin")}<span data-branch></span></small></span>`;
+      <span class="hud-brand__text"><span class="hud-brand__name"><b data-warung-name>Juragan</b><span class="hud-rating" data-rating hidden></span></span><small>${icon("pin")}<span data-branch></span></small></span>`;
     const tool = (action: string, name: IconName, label: string): string =>
       `<button type="button" class="hud-tool" data-action="${action}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${icon(name)}</button>`;
     this.stats.innerHTML = `
@@ -415,6 +491,10 @@ export class Hud {
           <small class="hud-res__rate">+<span data-rate></span>${escapeHtml(s.perMin)}</small>
         </span>
       </div>
+      <button type="button" class="hud-clock" data-action="calendar">
+        <span class="hud-clock__icon" data-clock-icon></span>
+        <span class="hud-clock__text"><b data-clock-time></b><small><span data-clock-wd></span><span class="hud-clock__phase" data-clock-phase></span></small></span>
+      </button>
       <div class="hud-tools">
         ${tool("leaderboard", "trophy", s.leaderboardTitle)}
         ${tool("statistics", "chart", s.statisticsTitle)}
@@ -566,6 +646,16 @@ export class Hud {
     setText(this.top.querySelector("[data-branch]"), `${def.name}, ${CITY_BY_ID[def.city].name}`);
     setText(this.top.querySelector("[data-money]"), formatMoney(g.money));
     setText(this.top.querySelector("[data-warung-name]"), g.profile?.name ?? "Juragan");
+    const ratingChip = this.top.querySelector<HTMLElement>("[data-rating]");
+    const here = g.branches[g.activeBranch];
+    if (ratingChip) {
+      ratingChip.hidden = !here;
+      if (here) {
+        const r = branchRating(here.reviews).toFixed(1);
+        setText(ratingChip, fmt(s.ui.ratingChip, { r }));
+        ratingChip.title = fmt(s.ui.ratingAbout, { r, n: here.reviews?.length ?? 0 });
+      }
+    }
     setText(this.top.querySelector("[data-rate]"), formatMoney(totalRate(g)))
 
     // reputation and today's gift
@@ -595,7 +685,8 @@ export class Hud {
       this.goalBar.classList.toggle("is-done", done);
     }
 
-    this.updateDisasterWarnings(g);
+    this.renderEvent(g);
+    this.renderClock(g);
 
     const mapOpen = this.map.getAttribute("aria-hidden") === "false";
     this.root.classList.toggle("has-panel", this.panel.getAttribute("aria-hidden") === "false");
@@ -605,11 +696,19 @@ export class Hud {
       btn.classList.toggle("is-active", active);
       btn.setAttribute("aria-pressed", String(active));
     }
-    const claimable = GOALS.some((x) => !g.claimedGoals.includes(x.id) && x.done(g));
+    const step = nextGoal(g);
+    const claimable = Boolean(step?.done(g)) || Boolean(g.missions?.missions.some((m) => !m.claimed && missionDone(m)));
     this.dock.querySelector("[data-tab=goals]")?.classList.toggle("has-badge", claimable);
 
     this.tickRush();
     for (const c of this.cards) c.refresh(g);
+    if (this.tab === "goals" && !this.opening && goalsKey(g) !== this.goalsKey) {
+      // a claimed mission leaves the list; keep focus inside the panel
+      const hadFocus = this.panel.contains(document.activeElement);
+      this.open("goals");
+      if (hadFocus && !this.panel.contains(document.activeElement)) this.panelTitle.focus({ preventScroll: true });
+      return;
+    }
     this.design.refresh(g);
     if (mapOpen) for (const c of this.mapCards) c.refresh(g);
 
@@ -620,65 +719,24 @@ export class Hud {
     }
   }
 
-  /** Display active disaster warning banners. */
-  private updateDisasterWarnings(g: GameState): void {
-    const branch = g.branches[g.activeBranch];
-    if (!branch) return;
-
-    // Check for active disasters from game state
-    const activeDisasters = (g.activeDisasters || []).filter(d =>
-      d.branchId === g.activeBranch && Date.now() < d.endsAt
-    );
-
-    let disasterBanner = this.root.querySelector<HTMLElement>(".hud-disaster-banner");
-
-    if (activeDisasters.length > 0) {
-      const disaster = activeDisasters[0]; // Show first active disaster
-      if (!disaster) return; // Type guard
-
-      if (!disasterBanner) {
-        disasterBanner = el("div", "hud-disaster-banner");
-        // Insert at top of root, below header
-        const header = this.root.querySelector(".hud-top");
-        if (header?.nextSibling) {
-          this.root.insertBefore(disasterBanner, header.nextSibling);
-        } else {
-          this.root.appendChild(disasterBanner);
-        }
-      }
-
-      const s = S().ui;
-      const disasterLabel = disaster.type === "health_inspection"
-        ? (s.disasterHealthInspection || "Health Inspection")
-        : disaster.type === "staff_burnout"
-        ? (s.disasterStaffBurnout || "Staff Burnout")
-        : (s.disasterMarketCompetition || "Market Competition");
-
-      const timeLeft = Math.ceil((disaster.endsAt - Date.now()) / 60000); // minutes
-
-      disasterBanner.innerHTML = `
-        <div class="hud-disaster-banner__content">
-          <span class="hud-disaster-banner__icon">⚠️</span>
-          <div class="hud-disaster-banner__text">
-            <strong>${escapeHtml(s.disasterWarning || "Warning")}</strong>
-            ${escapeHtml(disasterLabel)} (${timeLeft}m left)
-          </div>
-          <button class="hud-disaster-banner__dismiss" data-disaster-id="${disaster.type}">
-            ${escapeHtml(s.dismiss || "Dismiss")}
-          </button>
-        </div>
-      `;
-
-      // Wire dismiss button
-      const dismissBtn = disasterBanner.querySelector<HTMLButtonElement>(".hud-disaster-banner__dismiss");
-      if (dismissBtn) {
-        dismissBtn.onclick = () => {
-          if (disasterBanner) disasterBanner.style.display = "none";
-        };
-      }
-    } else if (disasterBanner) {
-      disasterBanner.remove();
+  /** The event running in the branch on screen: what it does, how long, and how to answer it. */
+  private renderEvent(g: GameState): void {
+    const now = Date.now();
+    const e = g.activeDisasters.find((x) => x.branchId === g.activeBranch && isEventActive(x, now));
+    this.eventBanner.hidden = !e;
+    if (!e) return;
+    const s = S().ui;
+    if (this.eventBanner.dataset.type !== e.type) {
+      this.eventBanner.dataset.type = e.type;
+      // the fix line is dropped on phones to keep the restaurant in view; it stays as the tooltip
+      this.eventBanner.title = s.eventBurnoutFix;
+      this.eventBanner.innerHTML = `${badge("staff", "hud-event__icon")}
+        <span class="hud-event__text"><b>${escapeHtml(s.eventBurnoutTitle)}</b>
+        <small>${escapeHtml(fmt(s.eventBurnoutEffect, { pct: Math.round((1 - BURNOUT.cookSpeedMult) * 100) }))} · <span data-event-left></span></small>
+        <small class="hud-event__fix">${escapeHtml(s.eventBurnoutFix)}</small></span>`;
     }
+    const left = Math.max(0, Math.ceil((e.endsAt - now) / 1000));
+    setText(this.eventBanner.querySelector("[data-event-left]"), fmt(s.eventLeft, { time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` }));
   }
 
   /** Banner shown while looking around a location you don't own. */
@@ -848,6 +906,27 @@ export class Hud {
           this.toast(s.goalDone, "good");
         }
         break;
+      case "challenge-tier": {
+        const tier = (["mudah", "sedang", "sulit"] as const).find((x) => x === id);
+        if (tier) emit("challenge-pick", { tier });
+        break;
+      }
+      case "claim-mission": {
+        const metric = MISSION_METRICS.find((m) => m === id);
+        const reward = store.game.missions?.missions.find((m) => m.metric === metric)?.reward ?? 0;
+        if (metric && store.claimMission(metric)) {
+          playSfx("goal");
+          this.toast(fmt(s.missionClaimed, { amount: formatMoney(reward) }), "good");
+          const day = useTycoon.getState().game.missions;
+          if (day?.missions.every((m) => m.claimed)) this.toast(fmt(s.missionBonus, { amount: formatMoney(allDoneBonus(day)) }), "good");
+        }
+        break;
+      }
+      case "reroll-mission": {
+        const metric = MISSION_METRICS.find((m) => m === id);
+        if (metric && store.rerollMission(metric)) playSfx("click");
+        break;
+      }
       case "facility":
         // the scene plays the build sound when the room changes
         if (store.buyFacility(id as FacilityId)) this.toast(fmt(s.upgraded, { name: S().facility[id as FacilityId].name }), "good");
@@ -894,6 +973,10 @@ export class Hud {
         playSfx("open");
         this.showDaily();
         break;
+      case "calendar":
+        playSfx("open");
+        this.showCalendar();
+        break;
       case "shop":
         playSfx("open");
         this.showShop();
@@ -934,6 +1017,16 @@ export class Hud {
   // ----------------------------------------------------------------- panel
 
   open(tab: UiTab | null, focus?: FacilityId): void {
+    this.opening = true;
+    try {
+      this.openPanel(tab, focus);
+    } finally {
+      this.opening = false;
+    }
+    if (tab) this.refresh();
+  }
+
+  private openPanel(tab: UiTab | null, focus?: FacilityId): void {
     if (tab === "branches") {
       this.toggleMap(true);
       return;
@@ -1074,7 +1167,7 @@ export class Hud {
       node: flow,
       refresh: (g) => {
         const b = branchOf(g);
-        const t = throughput(branchParams(b, g.menu, g.activeBranch, incomeBonus(g)));
+        const t = throughput(branchParams(b, g.menu, g.activeBranch, incomeBonus(g), eventMods(g.activeDisasters, g.activeBranch, Date.now())));
         const rows: [IconName, string, number, Exclude<typeof t.bottleneck, "closed">][] = [
           ["arrive", s.ui.flowArrivals, t.arrivals, "arrivals"],
           ["seat", s.ui.flowSeating, t.seating, "seating"],
@@ -1211,29 +1304,87 @@ export class Hud {
     );
   }
 
+  /**
+   * Misi tab (gameplay-loop.md §8.3): today's unclaimed daily missions, then only the
+   * current Jalan Juragan step. Claimed missions leave the list (see `refresh`).
+   */
   private goalsTab(): void {
     const s = S();
-    for (const goal of GOALS) {
-      const c = this.cardShell(GOAL_ICON[goal.id], s.goal[goal.id], fmt(s.ui.reward, { amount: formatMoney(goal.reward) }), goal.id);
-      c.btn.dataset.action = "claim-goal";
-      c.btn.dataset.id = goal.id;
-      c.node.querySelector(".hud-card__bar")?.remove();
-      this.addCard({
+    const g = useTycoon.getState().game;
+    this.goalsKey = goalsKey(g);
+    const day = g.missions;
+    if (day) {
+      const open = day.missions.filter((m) => !m.claimed);
+      const sec = this.section(s.ui.missionsTitle, fmt(s.ui.dailyCount, { n: day.missions.length - open.length, total: day.missions.length }));
+      const bonus = formatMoney(allDoneBonus(day));
+      if (open.length === 0) {
+        sec.append(el("div", "hud-daily-done", `${badge("trophy", "hud-card__icon")}<div><b>${escapeHtml(fmt(s.ui.dailyAllDone, { amount: bonus }))}</b><p>${escapeHtml(s.ui.dailyTomorrow)}</p></div>`));
+      } else {
+        sec.append(el("p", "hud-note", escapeHtml(fmt(s.ui.dailyBonusHint, { amount: bonus }))));
+        for (const m of open) this.missionCard(sec, m, day.rerolled);
+      }
+    }
+
+    const goal = nextGoal(g);
+    const path = this.section(s.ui.pathTitle, goal ? fmt(s.ui.pathStep, { n: GOALS.indexOf(goal) + 1, total: GOALS.length }) : undefined);
+    if (!goal) {
+      path.append(el("p", "hud-note", escapeHtml(s.ui.pathDone)));
+      return;
+    }
+    const c = this.cardShell(GOAL_ICON[goal.id], s.goal[goal.id], fmt(s.ui.reward, { amount: formatMoney(goal.reward) }), goal.id);
+    c.btn.dataset.action = "claim-goal";
+    c.btn.dataset.id = goal.id;
+    c.node.querySelector(".hud-card__bar")?.remove();
+    this.addCard(
+      {
         node: c.node,
         refresh: (g) => {
-          const claimed = g.claimedGoals.includes(goal.id);
           const done = goal.done(g);
-          const waiting = !goalAvailable(goal, g);
-          c.node.classList.toggle("is-owned", claimed);
-          c.node.classList.toggle("is-locked", waiting);
-          setText(c.meta, claimed ? "✓" : done ? s.ui.ready : waiting ? s.ui.comingSoon : "");
-          if (claimed) priceButton(c.btn, { label: s.ui.done, money: g.money, disabled: true });
-          else if (waiting) priceButton(c.btn, { label: s.ui.comingSoon, money: g.money, disabled: true });
-          else priceButton(c.btn, { label: s.ui.claim, money: g.money, disabled: !done });
-          c.btn.classList.toggle("btn--gold", done && !claimed);
+          setText(c.meta, s.ui.ready);
+          c.meta.hidden = !done;
+          priceButton(c.btn, { label: s.ui.claim, money: g.money, disabled: !done });
+          c.btn.classList.toggle("btn--gold", done);
         },
-      });
+      },
+      path,
+    );
+  }
+
+  private missionCard(parent: HTMLElement, m: Mission, rerolled: boolean): void {
+    const s = S();
+    const c = this.cardShell(m.dish ?? MISSION_ICON[m.metric], missionTitle(m), fmt(s.ui.reward, { amount: formatMoney(m.reward) }), `mission-${m.metric}`);
+    c.node.classList.add("hud-card--mission");
+    c.btn.dataset.action = "claim-mission";
+    c.btn.dataset.id = m.metric;
+    let reroll: HTMLButtonElement | null = null;
+    if (!rerolled) {
+      reroll = el("button", "hud-card__reroll", escapeHtml(s.ui.reroll)) as HTMLButtonElement;
+      reroll.type = "button";
+      reroll.dataset.action = "reroll-mission";
+      reroll.dataset.id = m.metric;
+      reroll.title = s.ui.rerollLabel;
+      reroll.setAttribute("aria-label", `${s.ui.rerollLabel}: ${missionTitle(m)}`);
+      c.desc.append(" ", reroll);
     }
+    const money = m.metric === "earn" || m.metric === "tipMoney";
+    const show = (n: number): string => (money ? formatMoney(n) : String(Math.floor(n)));
+    this.addCard(
+      {
+        node: c.node,
+        refresh: (g) => {
+          const cur = g.missions?.missions.find((x) => x.metric === m.metric);
+          if (!cur) return;
+          const done = missionDone(cur);
+          c.bar.style.width = `${Math.min(100, (cur.progress / cur.target) * 100)}%`;
+          setText(c.meta, done ? s.ui.ready : fmt(s.ui.missionProgress, { n: show(cur.progress), target: show(cur.target) }));
+          priceButton(c.btn, { label: s.ui.claim, money: g.money, disabled: !done });
+          c.btn.classList.toggle("btn--gold", done);
+          c.node.classList.toggle("is-done", done);
+          if (reroll) reroll.hidden = done;
+        },
+      },
+      parent,
+    );
   }
 
   // ------------------------------------------------------------------- map
@@ -1392,18 +1543,85 @@ export class Hud {
   private setRush(rush: { id: RushId; endsIn: number } | null): void {
     const was = this.rush;
     this.rush = rush ? { id: rush.id, endAt: performance.now() + rush.endsIn * 1000, total: rush.endsIn } : null;
+    if (!rush) {
+      this.challenge = null;
+      this.challengeCleared = false;
+    }
+    this.challengeKey = "";
     this.renderRush();
     if (rush && (!was || was.id !== rush.id)) this.toast(`${S().rush[rush.id].title}!`, "info");
+  }
+
+  /** Rush challenge updates (gameplay-loop.md §10.2.1); a result shows as a toast. */
+  private setChallenge(c: RushChallenge | null, result?: ChallengeResult): void {
+    const ui = S().ui;
+    if (c && result) {
+      const offer = c.offers.find((o) => o.tier === c.tier);
+      if (c.status === "won") {
+        this.challengeCleared = true;
+        this.toast(fmt(result.stakeBack > 0 ? ui.challengeWonStake : ui.challengeWon, { amount: formatMoney(result.money) }), "good");
+      } else if (result.failReviews > 0 && offer && offer.stake > 0 && !c.observe) {
+        this.toast(fmt(ui.challengeLostCost, { stake: formatMoney(offer.stake), n: result.failReviews }), "error");
+      } else if (result.failReviews > 0) {
+        this.toast(fmt(ui.challengeLostReviews, { n: result.failReviews }), "error");
+      } else {
+        this.toast(ui.challengeLost, "info");
+      }
+      this.challenge = null;
+    } else {
+      this.challenge = c;
+    }
+    this.renderRush();
   }
 
   private renderRush(): void {
     const r = this.rush;
     this.rushBanner.hidden = !r;
     if (!r) return;
+    const c = this.challenge;
+    const ui = S().ui;
+    const key = c ? `${c.status}|${c.tier}|${c.served}|${c.walkouts}|${this.challengeCleared}` : `none|${this.challengeCleared}`;
+    if (key === this.challengeKey && c?.status === "offered") {
+      // only the countdown changed: don't rebuild the buttons under the player's finger or focus
+      setText(this.rushBanner.querySelector("[data-decide]"), fmt(ui.challengeAuto, { s: Math.ceil(c.decideLeft) }));
+      return;
+    }
+    if (key === this.challengeKey) return;
+    this.challengeKey = key;
     const t = S().rush[r.id];
+    this.rushBanner.classList.toggle("is-offer", c?.status === "offered");
+    // compact on purpose: the card sits over the restaurant, most of all on a phone
+    let side = "";
+    let body = `<p>${escapeHtml(t.blurb)}</p>`;
+    if (c?.status === "offered") {
+      const money = useTycoon.getState().game.money;
+      const pick = fmt(ui.challengePick, { s: RUSH_CHALLENGE.decideSec });
+      side = `<span class="hud-rush__clock" data-decide title="${escapeHtml(pick)}">${escapeHtml(fmt(ui.challengeAuto, { s: Math.ceil(c.decideLeft) }))}</span>`;
+      const tiers = c.offers
+        .map((o) => {
+          const stake = formatMoney(o.stake);
+          const full = `${S().tier[o.tier]}: ${fmt(ui.challengeTierLine, { n: o.target, w: o.walkoutsAllowed })}, +${formatMoney(o.reward)}. ${fmt(ui.challengeRisk[o.tier], { stake })}`;
+          const poor = o.stake > money;
+          return `<button type="button" class="hud-rush__tier" data-action="challenge-tier" data-id="${o.tier}" title="${escapeHtml(full)}" aria-label="${escapeHtml(full)}"${poor ? " disabled" : ""}>
+            <span class="hud-tier hud-tier--${o.tier}">${escapeHtml(S().tier[o.tier])}</span>
+            <span>${escapeHtml(fmt(ui.challengeNeed, { n: o.target, w: o.walkoutsAllowed }))}</span>
+            <b>+${escapeHtml(formatMoney(o.reward))}</b>
+            <small>${escapeHtml(fmt(ui.challengeRiskShort[o.tier], { stake }))}</small>
+          </button>`;
+        })
+        .join("");
+      body = `<p class="hud-rush__hint">${escapeHtml(ui.challengeHint[c.bottleneck])}</p><div class="hud-rush__tiers">${tiers}</div>`;
+    } else if (c?.status === "active") {
+      const o = c.offers.find((x) => x.tier === c.tier);
+      const badge = c.observe ? ui.challengeObserve : S().tier[c.tier ?? "mudah"];
+      side = `<span class="hud-tier hud-tier--${c.tier ?? "mudah"}">${escapeHtml(badge)}</span>`;
+      body = `<p>${escapeHtml(fmt(ui.challengeProgress, { n: c.served, target: o?.target ?? 0, w: c.walkouts, max: o?.walkoutsAllowed ?? 0 }))}</p>`;
+    } else if (this.challengeCleared) {
+      body = `<p>${icon("check")} ${escapeHtml(ui.challengeCleared)}</p>`;
+    }
     this.rushBanner.innerHTML = `
-      <div class="hud-rush__title">${icon("flame")}${escapeHtml(t.title)}</div>
-      <p>${escapeHtml(t.blurb)}</p>
+      <div class="hud-rush__head"><div class="hud-rush__title">${icon("flame")}${escapeHtml(t.title)}</div>${side}</div>
+      ${body}
       <div class="hud-rush__bar"><i></i></div>`;
     this.tickRush();
   }
@@ -1697,6 +1915,99 @@ export class Hud {
             ? `<button type="button" class="btn btn--gold" data-action="claim-daily">${escapeHtml(s.dailyClaim)} · ${escapeHtml(formatMoney(dailyGift(st.day, rate)))}</button>`
             : `<button type="button" class="btn btn--ghost" disabled>${escapeHtml(s.dailyDone)}</button><p class="hud-daily__back">${escapeHtml(fmt(s.dailyBack, { n: next }))}</p>`
         }
+      </div>`;
+    this.modal.setAttribute("aria-hidden", "false");
+  }
+
+  // ------------------------------------------------------------ clock and calendar
+
+  private clockNight: boolean | null = null;
+
+  /** Clock chip and the closed-for-the-night summary (gameplay-loop.md §4.6); the scene draws the sky. */
+  private renderClock(g: GameState): void {
+    const c = S().calendar;
+    const t = gameTime(g.worldMinutes);
+    const time = `${String(t.hour).padStart(2, "0")}:${String(t.minute).padStart(2, "0")}`;
+    const wd = c.weekdayShort[t.weekday] ?? "";
+    setText(this.top.querySelector("[data-clock-time]"), time);
+    setText(this.top.querySelector("[data-clock-wd]"), wd);
+    setText(this.top.querySelector("[data-clock-phase]"), ` · ${c.phase[t.phase]}`);
+    const chip = this.top.querySelector<HTMLElement>(".hud-clock");
+    if (chip) {
+      chip.setAttribute("aria-label", fmt(c.chipLabel, { wd: c.weekday[t.weekday] ?? "", time, phase: c.phase[t.phase] }));
+      chip.dataset.phase = t.phase;
+    }
+    const night = t.phase === "malam" || t.phase === "larut" || t.phase === "tutup";
+    if (night !== this.clockNight) {
+      this.clockNight = night;
+      const ic = this.top.querySelector("[data-clock-icon]");
+      if (ic) ic.innerHTML = icon(night ? "moon" : "sun");
+    }
+
+    this.dayBanner.hidden = t.phase !== "tutup";
+    if (t.phase === "tutup") {
+      const d = g.dayStats;
+      this.dayBanner.innerHTML = `${badge("moon", "hud-event__icon")}<span class="hud-event__text"><b>${escapeHtml(
+        fmt(c.closedTitle, { weekday: c.weekday[t.weekday] ?? "", n: t.day }),
+      )}</b><small>${escapeHtml(fmt(c.summary, { served: d.served, money: formatMoney(d.earned), walkouts: d.walkouts }))}</small><small>${escapeHtml(c.reopen)}</small></span>`;
+    }
+  }
+
+  /** The calendar panel: today, the day's phases, this week's rushes here, and the month. */
+  private showCalendar(): void {
+    const s = S().ui;
+    const c = S().calendar;
+    const g = useTycoon.getState().game;
+    const t = gameTime(g.worldMinutes);
+    const owned = Boolean(g.branches[g.activeBranch]);
+
+    const span = 1200; // 06:00 → 02:00
+    const segs = PHASES.map(
+      (p) =>
+        `<li class="hud-cal__seg hud-cal__seg--${p.id}" style="flex-grow:${(p.end - p.start) / span}"><b>${escapeHtml(c.phase[p.id])}</b><small>${hhmm(p.start)}</small></li>`,
+    ).join("");
+    const nowPct = (t.phase === "tutup" ? 1 : t.dayProgress) * 100;
+
+    const weekStartDay = t.day - t.weekday;
+    // rushes this branch can get each day, with those possible every day listed once above the week
+    const onDay = (wd: number): string[] =>
+      owned ? (["pagi", "siang", "sore", "malam"] as const).flatMap((ph) => eligibleRushes(g.activeBranch, wd, ph).map((r) => `${c.phase[ph]}: ${S().rush[r.rush.def.id].title}`)) : [];
+    const daily = onDay(0).filter((r) => [1, 2, 3, 4, 5, 6].every((wd) => onDay(wd).includes(r)));
+    const week = c.weekday
+      .map((name, wd) => {
+        const day = weekStartDay + wd;
+        const date = ((day - 1) % CLOCK.monthDays) + 1;
+        const rushes = onDay(wd).filter((r) => !daily.includes(r));
+        const cls = `${wd === t.weekday ? "is-today" : ""} ${WEEKEND.has(wd) ? "is-weekend" : ""}`;
+        return `<li class="hud-cal__wd ${cls}"><b>${escapeHtml(name)}<small>${date}</small></b><span>${escapeHtml(rushes.length ? rushes.join(" · ") : c.noRush)}</span></li>`;
+      })
+      .join("");
+
+    const monthStart = t.day - (t.date - 1);
+    const cells = Array.from({ length: CLOCK.monthDays }, (_, i) => {
+      const date = i + 1;
+      const special = specialDay(t.month, date);
+      const cls = `${monthStart + i === t.day ? "is-today" : ""} ${WEEKEND.has(i % 7) ? "is-weekend" : ""} ${special ? "is-special" : ""}`;
+      const label = special ? ` title="${escapeHtml(c.special[special])}"` : "";
+      return `<li class="${cls}"${label}>${date}</li>`;
+    }).join("");
+    const heads = c.weekdayShort.map((d) => `<li>${escapeHtml(d)}</li>`).join("");
+
+    this.modal.innerHTML = `
+      <div class="hud-modal__card hud-calendar" role="dialog" aria-modal="true" aria-labelledby="cal-title">
+        ${closeButton("modal-close", s.closePanel)}
+        <div class="hud-modal__icon">${icon("clock")}</div>
+        <h2 id="cal-title">${escapeHtml(fmt(c.date, { weekday: c.weekday[t.weekday] ?? "", date: t.date, month: c.month[t.month] ?? "", year: t.year }))}</h2>
+        <p class="hud-cal__sub">${escapeHtml(fmt(c.dayN, { n: t.day }))} · ${escapeHtml(c.season[t.season])} · ${escapeHtml(c.phase[t.phase])}</p>
+        <h3>${escapeHtml(c.timeline)}</h3>
+        <div class="hud-cal__line"><ol>${segs}</ol><i class="hud-cal__now" style="left:${nowPct}%" title="${escapeHtml(c.now)}"></i></div>
+        <h3>${escapeHtml(c.thisWeek)}</h3>
+        ${daily.length ? `<p class="hud-cal__daily">${escapeHtml(fmt(c.everyDay, { list: daily.join(" · ") }))}</p>` : ""}
+        <ol class="hud-cal__week">${week}</ol>
+        <h3>${escapeHtml(fmt(c.monthTitle, { month: c.month[t.month] ?? "", year: t.year }))}</h3>
+        <ol class="hud-cal__grid hud-cal__grid--head">${heads}</ol>
+        <ol class="hud-cal__grid">${cells}</ol>
+        <p class="hud-cal__about">${escapeHtml(c.about)}</p>
       </div>`;
     this.modal.setAttribute("aria-hidden", "false");
   }

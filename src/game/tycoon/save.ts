@@ -29,9 +29,22 @@ import {
   type WallId,
 } from "./designCatalog";
 import { validDecor } from "./layout";
+import { DisasterType, type DisasterEvent } from "./disasters";
+import { parseMissionDay } from "./missions";
+import { RATING } from "./rating";
+import { CLOCK, gameTime } from "./calendar";
 
 const SAVE_KEY = "warung-mimpi:tycoon:v1";
-export const TYCOON_SAVE_VERSION = 1;
+/**
+ * Save format version (design/gdd/gameplay-loop.md §0.1 E).
+ * v2: dropped dynamic difficulty (`globalProgression`) and `lastDisasterCheck`; added
+ * `eventCooldownUntil` and `nextEventCheckAt`; keeps branch satisfaction (until v4) and events.
+ * v3: added `missions` (today's Misi Harian with targets, progress and claimed flags).
+ * v4: branch `satisfaction` replaced by `reviews` (the last guest reviews; rating.ts).
+ * v5: added the game clock `worldMinutes` and today's `dayStats` (calendar.ts).
+ * Older saves parse through the same validators: missing fields take their defaults.
+ */
+export const TYCOON_SAVE_VERSION = 5;
 
 interface SaveFile {
   readonly version: number;
@@ -59,12 +72,18 @@ function parseBranch(raw: unknown): BranchState | undefined {
     facilities,
     chefs: Math.floor(num(raw.chefs, 0, 0, 100)),
     waiters: Math.floor(num(raw.waiters, 0, 0, 100)),
+    ...(Array.isArray(raw.reviews) ? { reviews: parseReviews(raw.reviews) } : {}),
   };
   const look = parseLook(raw.look);
   if (!look) return base;
   // positions are re-checked against the layout rules; anything that no longer fits is dropped
   const withLook: BranchState = { ...base, look };
   return { ...withLook, look: { ...look, decor: validDecor(withLook) ?? [] } };
+}
+
+/** Whole stars 1–5, newest last, at most `RATING.window`. */
+function parseReviews(raw: readonly unknown[]): number[] {
+  return raw.filter((v): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 5).slice(-RATING.window);
 }
 
 /** Keeps only known style ids and well-formed positions; null when there is nothing to keep. */
@@ -191,7 +210,55 @@ export function parseState(raw: unknown, now: number = Date.now()): GameState {
       : [],
     stats: parseStatistics(raw.stats),
     sessionStartedAt: num(raw.sessionStartedAt, now, 0, now),
+    activeDisasters: parseEvents(raw.activeDisasters, branches, now),
+    eventCooldownUntil: parseCooldowns(raw.eventCooldownUntil, now),
+    nextEventCheckAt: num(raw.nextEventCheckAt, now, 0, Number.MAX_SAFE_INTEGER),
+    missions: parseMissionDay(raw.missions),
+    ...parseClock(raw.worldMinutes, raw.dayStats),
   };
+}
+
+/** The clock and today's counters; an old save starts at Senin, day 1, 06:00. */
+function parseClock(rawMinutes: unknown, rawStats: unknown): Pick<GameState, "worldMinutes" | "dayStats"> {
+  const worldMinutes = num(rawMinutes, CLOCK.startMinutes, CLOCK.startMinutes, Number.MAX_SAFE_INTEGER);
+  const day = gameTime(worldMinutes).day;
+  const st = isRecord(rawStats) ? rawStats : {};
+  const sameDay = st.day === day;
+  return {
+    worldMinutes,
+    dayStats: {
+      day,
+      served: sameDay ? Math.floor(num(st.served, 0)) : 0,
+      earned: sameDay ? num(st.earned, 0) : 0,
+      walkouts: sameDay ? Math.floor(num(st.walkouts, 0)) : 0,
+    },
+  };
+}
+
+const EVENT_TYPES: ReadonlySet<string> = new Set(Object.values(DisasterType));
+
+/** Events still running, of a known type, in a branch the player owns. Old event kinds are dropped. */
+function parseEvents(raw: unknown, branches: Partial<Record<BranchId, BranchState>>, now: number): DisasterEvent[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (e): e is DisasterEvent =>
+        isRecord(e) &&
+        typeof e.type === "string" &&
+        EVENT_TYPES.has(e.type) &&
+        typeof e.branchId === "string" &&
+        Boolean(branches[e.branchId as BranchId]) &&
+        typeof e.triggeredAt === "number" &&
+        typeof e.endsAt === "number" &&
+        Number.isFinite(e.endsAt) &&
+        e.endsAt > now,
+    )
+    .map((e) => ({ type: e.type, branchId: e.branchId, triggeredAt: e.triggeredAt, endsAt: e.endsAt }));
+}
+
+function parseCooldowns(raw: unknown, now: number): Record<string, number> {
+  if (!isRecord(raw)) return {};
+  return Object.fromEntries(Object.entries(raw).filter((kv): kv is [string, number] => typeof kv[1] === "number" && Number.isFinite(kv[1]) && kv[1] > now));
 }
 
 function parseStatistics(raw: unknown): GameState["stats"] {
@@ -240,6 +307,8 @@ export async function loadTycoon(): Promise<GameState | null> {
   try {
     const raw = await idbGet<unknown>(SAVE_KEY);
     if (!isRecord(raw)) return null;
+    const version = typeof raw.version === "number" ? raw.version : 1;
+    if (version > TYCOON_SAVE_VERSION) console.warn(`[tycoon-save] save v${version} is newer than this build (v${TYCOON_SAVE_VERSION}); reading what it can`);
     return parseState(raw.state);
   } catch (err) {
     console.warn("[tycoon-save] load failed, starting fresh", err);
@@ -247,11 +316,14 @@ export async function loadTycoon(): Promise<GameState | null> {
   }
 }
 
-export async function writeTycoon(state: GameState): Promise<void> {
+/** Save on this device; false when the browser refused (storage full, private mode). */
+export async function writeTycoon(state: GameState): Promise<boolean> {
   const file: SaveFile = { version: TYCOON_SAVE_VERSION, state };
   try {
     await idbSet(SAVE_KEY, file);
+    return true;
   } catch (err) {
     console.warn("[tycoon-save] write failed", err);
+    return false;
   }
 }

@@ -8,6 +8,9 @@ import type { ShopItemId } from "@game/tycoon/shop";
 import type { BranchId, CityId, FacilityId, LotNumber, RushId, StaffRole } from "@game/tycoon/data";
 import type { MissingCode } from "@game/tycoon/economy";
 import type { GoalId } from "@game/tycoon/goals";
+import type { MissionMetric, MissionTier } from "@game/tycoon/missions";
+import type { Bottleneck, ChallengeTier } from "@game/tycoon/rushChallenge";
+import type { Phase, Season } from "@game/tycoon/calendar";
 import type { ReasonCode } from "@game/tycoon/state";
 import type { DecorId, DesignRoom, FinishId, FloorId, FurnitureId, WallId } from "@game/tycoon/designCatalog";
 import type { SpotIssue } from "@game/tycoon/layout";
@@ -184,20 +187,80 @@ interface Strings {
     readonly needBranchHere: string;
     readonly vacantSign: string;
     readonly tapToOpen: string;
-    readonly disasterWarning: string;
-    readonly disasterHealthInspection: string;
-    readonly disasterStaffBurnout: string;
-    readonly disasterMarketCompetition: string;
-    readonly dismiss: string;
+    readonly eventBurnoutTitle: string;
+    readonly eventBurnoutEffect: string;
+    readonly eventBurnoutFix: string;
+    readonly eventLeft: string;
+    readonly eventStarted: string;
+    readonly localSaveFailed: string;
+    readonly missionsTitle: string;
+    readonly dailyCount: string;
+    readonly dailyBonusHint: string;
+    readonly dailyAllDone: string;
+    readonly dailyTomorrow: string;
+    readonly reroll: string;
+    readonly rerollLabel: string;
+    readonly missionProgress: string;
+    readonly missionClaimed: string;
+    readonly missionBonus: string;
+    readonly pathTitle: string;
+    readonly pathStep: string;
+    readonly pathDone: string;
+    readonly walkoutPop: string;
+    readonly ratingChip: string;
+    readonly ratingAbout: string;
+    readonly turnedAwayPop: string;
+    readonly challengeGoal: string;
+    readonly challengeHint: Readonly<Record<Bottleneck, string>>;
+    readonly challengePick: string;
+    readonly challengeTierLine: string;
+    readonly challengeNeed: string;
+    readonly challengeAuto: string;
+    readonly challengeRiskShort: Readonly<Record<ChallengeTier, string>>;
+    readonly challengeRisk: Readonly<Record<ChallengeTier, string>>;
+    readonly challengeProgress: string;
+    readonly challengeObserve: string;
+    readonly challengeWon: string;
+    readonly challengeWonStake: string;
+    readonly challengeLost: string;
+    readonly challengeLostCost: string;
+    readonly challengeLostReviews: string;
+    readonly challengeCleared: string;
   };
   readonly facility: Readonly<Record<FacilityId, { readonly name: string; readonly blurb: string }>>;
   readonly lot: Readonly<Record<LotNumber, string>>;
   readonly staff: Readonly<Record<StaffRole, { readonly name: string; readonly desc: string }>>;
+  readonly mission: Readonly<Record<MissionMetric, string>>;
+  readonly tier: Readonly<Record<MissionTier, string>>;
   readonly goal: Readonly<Record<GoalId, string>>;
   readonly reason: Readonly<Record<ReasonCode, string>>;
   readonly missing: Readonly<Record<MissingCode, string>>;
   readonly city: Readonly<Record<CityId, string>>;
   readonly loc: Readonly<Record<BranchId, string>>;
+  readonly calendar: {
+    readonly weekday: readonly string[];
+    readonly weekdayShort: readonly string[];
+    readonly month: readonly string[];
+    readonly phase: Readonly<Record<Phase, string>>;
+    readonly season: Readonly<Record<Season, string>>;
+    readonly chip: string;
+    readonly chipLabel: string;
+    readonly title: string;
+    readonly date: string;
+    readonly dayN: string;
+    readonly today: string;
+    readonly thisWeek: string;
+    readonly monthTitle: string;
+    readonly timeline: string;
+    readonly now: string;
+    readonly noRush: string;
+    readonly everyDay: string;
+    readonly about: string;
+    readonly closedTitle: string;
+    readonly summary: string;
+    readonly reopen: string;
+    readonly special: Readonly<Record<"newYear" | "independence", string>>;
+  };
   readonly rush: Readonly<Record<RushId, { readonly title: string; readonly blurb: string }>>;
   readonly board: {
     readonly tabs: Readonly<Record<BoardType, string>>;
@@ -456,11 +519,50 @@ const id: Strings = {
     needBranchHere: "Buka cabang di {name} dulu untuk membangun di sini.",
     vacantSign: "LOKASI CABANG",
     tapToOpen: "ketuk untuk membuka cabang",
-    disasterWarning: "⚠️ Masalah Aktif",
-    disasterHealthInspection: "Inspeksi Kesehatan: Fasilitas kurang memadai",
-    disasterStaffBurnout: "Staf Kelelahan: Kecepatan masak -20%",
-    disasterMarketCompetition: "Pesaing Baru: Pengunjung -15%",
-    dismiss: "Tutup",
+    eventBurnoutTitle: "Staf kelelahan",
+    eventBurnoutEffect: "Masak {pct}% lebih lambat",
+    eventBurnoutFix: "Tambah koki agar beban terbagi, atau tunggu sampai pulih.",
+    eventLeft: "sisa {time}",
+    eventStarted: "{title} di {branch}!",
+    localSaveFailed: "Gagal menyimpan di perangkat ini. Kami coba lagi otomatis.",
+    missionsTitle: "Misi Harian",
+    dailyCount: "Selesai hari ini: {n} / {total}",
+    dailyBonusHint: "Selesaikan semua: bonus {amount}",
+    dailyAllDone: "Semua misi hari ini selesai! Bonus {amount} sudah diterima.",
+    dailyTomorrow: "Misi baru besok",
+    reroll: "Ganti",
+    rerollLabel: "Ganti misi ini (sekali sehari)",
+    missionProgress: "{n} / {target}",
+    missionClaimed: "Misi harian selesai! +{amount}",
+    missionBonus: "Semua misi hari ini selesai! Bonus +{amount}",
+    pathTitle: "Jalan Juragan",
+    pathStep: "Langkah {n} / {total}",
+    pathDone: "Semua langkah Jalan Juragan selesai!",
+    walkoutPop: "😠 Kelamaan!",
+    ratingChip: "★ {r}",
+    turnedAwayPop: "🚪 Penuh!",
+    challengeGoal: "Layani {n} tamu sebelum ramai selesai, maksimal {w} tamu pergi",
+    challengeHint: {
+      kitchen: "Dapur akan kewalahan: tambah koki atau alat masak",
+      seating: "Kursi akan penuh: tamu antre di pintu",
+      service: "Pelayan akan kurang: tambah pelayan",
+      arrivals: "Warung siap menampung ramainya",
+    },
+    challengePick: "Pilih dalam {s} dtk, atau jalan santai (Mudah, hadiah 50%)",
+    challengeTierLine: "{n} tamu · maks {w} pergi",
+    challengeNeed: "{n} tamu · ≤{w} pergi",
+    challengeAuto: "{s} dtk → santai",
+    challengeRiskShort: { mudah: "Tanpa risiko", sedang: "Gagal: ★1", sulit: "Taruhan {stake}" },
+    challengeRisk: { mudah: "Tanpa risiko", sedang: "Gagal: 1 ulasan ★1", sulit: "Taruhan {stake}; gagal: hilang + 2 ulasan ★1" },
+    challengeProgress: "Dilayani {n}/{target} · Pergi {w}/{max}",
+    challengeObserve: "Santai",
+    challengeWon: "Tantangan berhasil! +{amount}",
+    challengeWonStake: "Tantangan berhasil! +{amount}, taruhan kembali",
+    challengeLost: "Tantangan gagal, tanpa kerugian.",
+    challengeLostCost: "Tantangan gagal: taruhan {stake} hilang, {n} ulasan ★1",
+    challengeLostReviews: "Tantangan gagal: {n} ulasan ★1",
+    challengeCleared: "Berhasil!",
+    ratingAbout: "Rating {r} dari {n} ulasan terakhir. Tamu yang menunggu terlalu lama pergi tanpa bayar dan memberi ★1; rating tinggi mendatangkan lebih banyak tamu.",
   },
   facility: {
     kitchen: { name: "Dapur", blurb: "Tiap level menambah kompor. Satu koki per kompor." },
@@ -481,6 +583,18 @@ const id: Strings = {
     chef: { name: "Koki", desc: "Memasak pesanan. Satu koki per kompor." },
     waiter: { name: "Pelayan", desc: "Mengantar makanan dari dapur ke meja." },
   },
+  mission: {
+    serve: "Layani {n} tamu",
+    rush: "Layani {n} tamu saat jam ramai",
+    vip: "Layani {n} tamu VIP",
+    earn: "Dapatkan {n} dari penjualan",
+    sell: "Jual {n} {dish}",
+    tips: "Ambil {n} tip dari tamu",
+    tipMoney: "Kumpulkan tip senilai {n}",
+    upgrade: "Beli {n} bangunan, tanah atau staf",
+    cook: "Naikkan level resep {n} kali",
+  },
+  tier: { mudah: "Mudah", sedang: "Sedang", sulit: "Sulit" },
   goal: {
     build_kitchen: "Bangun dapur pertamamu",
     build_dining: "Siapkan ruang makan",
@@ -529,6 +643,7 @@ const id: Strings = {
     styleLocked: "Beli dulu gaya ini",
     badSpot: "Tidak bisa ditaruh di situ",
     noItem: "Barang itu tidak ada",
+    rerollUsed: "Ganti misi sudah dipakai hari ini",
   },
   missing: {
     kitchen: "Bangun dapur",
@@ -561,11 +676,39 @@ const id: Strings = {
     ubud: "Sawah terasering dan pura di tengah hutan",
     uluwatu: "Tebing tinggi dan pura di atas laut",
   },
+  calendar: {
+    weekday: ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"],
+    weekdayShort: ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"],
+    month: ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"],
+    phase: { pagi: "Pagi", siang: "Siang", sore: "Sore", malam: "Malam", larut: "Larut", tutup: "Tutup" },
+    season: { hujan: "Musim hujan", kemarau: "Musim kemarau" },
+    chip: "{wd} · {time} · {phase}",
+    chipLabel: "Jam dan kalender: {wd} {time}, {phase}. Buka kalender",
+    title: "Kalender",
+    date: "{weekday}, {date} {month} · Tahun {year}",
+    dayN: "Hari ke-{n}",
+    today: "Hari ini",
+    thisWeek: "Pekan ini",
+    monthTitle: "{month} · Tahun {year}",
+    timeline: "Jadwal hari ini",
+    now: "Sekarang",
+    noRush: "Tidak ada keramaian khusus",
+    everyDay: "Setiap hari: {list}",
+    about: "1 detik = 2 menit di warung. Jam berhenti saat game ditutup, jadi akhir pekan tidak terlewat.",
+    closedTitle: "Warung tutup · {weekday}, hari ke-{n} selesai",
+    summary: "{served} tamu · {money} · {walkouts} pergi",
+    reopen: "Buka lagi 06:00",
+    special: { newYear: "Tahun Baru", independence: "Hari Kemerdekaan" },
+  },
   rush: {
     malam_minggu: { title: "Malam Minggu", blurb: "Anak muda nongkrong di kafe, ramai sampai larut!" },
     makan_siang: { title: "Jam makan siang kantor", blurb: "Karyawan kantor berbondong-bondong cari makan siang." },
     rombongan_turis: { title: "Rombongan turis", blurb: "Bus wisata berhenti, satu rombongan turun sekaligus!" },
     libur_akhir_pekan: { title: "Libur akhir pekan", blurb: "Keluarga memadati pantai, semua lapar habis main." },
+    sarapan_kilat: { title: "Sarapan kilat", blurb: "Orang berangkat kerja mampir sarapan, semua buru-buru!" },
+    car_free_day: { title: "Car Free Day", blurb: "Jalan ditutup, pelari dan pesepeda mampir cari minum!" },
+    pulang_sekolah: { title: "Jam pulang sekolah", blurb: "Anak sekolah menyerbu jajanan sepulang kelas." },
+    keluarga_besar: { title: "Keluarga besar", blurb: "Rombongan keluarga datang makan malam bersama!" },
   },
   board: {
     tabs: { lifetime: "Terkaya", speed: "Tercepat Lv 10", weekly: "Minggu ini" },
@@ -863,11 +1006,50 @@ const en: Strings = {
     needBranchHere: "Open a branch in {name} first to build here.",
     vacantSign: "BRANCH SITE",
     tapToOpen: "tap to open a branch",
-    disasterWarning: "⚠️ Issue Active",
-    disasterHealthInspection: "Health Inspection: Facilities inadequate",
-    disasterStaffBurnout: "Staff Exhausted: Cooking speed -20%",
-    disasterMarketCompetition: "New Competitor: Customers -15%",
-    dismiss: "Dismiss",
+    eventBurnoutTitle: "Staff burnout",
+    eventBurnoutEffect: "Cooking {pct}% slower",
+    eventBurnoutFix: "Hire another chef to share the load, or wait it out.",
+    eventLeft: "{time} left",
+    eventStarted: "{title} at {branch}!",
+    localSaveFailed: "Couldn't save on this device. Retrying automatically.",
+    missionsTitle: "Daily Missions",
+    dailyCount: "Done today: {n} / {total}",
+    dailyBonusHint: "Finish them all: {amount} bonus",
+    dailyAllDone: "All of today's missions are done! {amount} bonus collected.",
+    dailyTomorrow: "New missions tomorrow",
+    reroll: "Swap",
+    rerollLabel: "Swap this mission (once a day)",
+    missionProgress: "{n} / {target}",
+    missionClaimed: "Daily mission done! +{amount}",
+    missionBonus: "All of today's missions done! +{amount} bonus",
+    pathTitle: "Juragan's Path",
+    pathStep: "Step {n} / {total}",
+    pathDone: "Every step of Juragan's Path is done!",
+    walkoutPop: "😠 Too slow!",
+    ratingChip: "★ {r}",
+    turnedAwayPop: "🚪 Full!",
+    challengeGoal: "Serve {n} guests before the rush ends, with at most {w} walk-outs",
+    challengeHint: {
+      kitchen: "The kitchen will overflow: add chefs or tools",
+      seating: "Seats will run out: guests will queue at the door",
+      service: "Waiters will fall behind: hire more",
+      arrivals: "Your warung can take this crowd",
+    },
+    challengePick: "Pick within {s}s, or play it relaxed (Easy, 50% reward)",
+    challengeTierLine: "{n} guests · max {w} walk-outs",
+    challengeNeed: "{n} guests · ≤{w} out",
+    challengeAuto: "{s}s → relaxed",
+    challengeRiskShort: { mudah: "No risk", sedang: "Fail: ★1", sulit: "Stake {stake}" },
+    challengeRisk: { mudah: "No risk", sedang: "Fail: one ★1 review", sulit: "Stake {stake}; fail: lost + two ★1 reviews" },
+    challengeProgress: "Served {n}/{target} · Walk-outs {w}/{max}",
+    challengeObserve: "Relaxed",
+    challengeWon: "Challenge cleared! +{amount}",
+    challengeWonStake: "Challenge cleared! +{amount}, stake returned",
+    challengeLost: "Challenge failed, no loss.",
+    challengeLostCost: "Challenge failed: stake {stake} lost, {n} ★1 reviews",
+    challengeLostReviews: "Challenge failed: {n} ★1 reviews",
+    challengeCleared: "Cleared!",
+    ratingAbout: "Rated {r} from the last {n} reviews. Guests who wait too long leave without paying and give ★1; a high rating brings more guests.",
   },
   facility: {
     kitchen: { name: "Kitchen", blurb: "Each level adds a stove. One chef cooks per stove." },
@@ -888,6 +1070,18 @@ const en: Strings = {
     chef: { name: "Chef", desc: "Cooks orders. One chef per stove." },
     waiter: { name: "Waiter", desc: "Carries food from the kitchen to tables." },
   },
+  mission: {
+    serve: "Serve {n} guests",
+    rush: "Serve {n} guests during a rush",
+    vip: "Serve {n} VIP guests",
+    earn: "Earn {n} from sales",
+    sell: "Sell {n} {dish}",
+    tips: "Pick up {n} tips",
+    tipMoney: "Collect {n} in tips",
+    upgrade: "Buy {n} rooms, land or staff",
+    cook: "Level up recipes {n} times",
+  },
+  tier: { mudah: "Easy", sedang: "Medium", sulit: "Hard" },
   goal: {
     build_kitchen: "Build your first kitchen",
     build_dining: "Set up the dining hall",
@@ -936,6 +1130,7 @@ const en: Strings = {
     styleLocked: "Buy this style first",
     badSpot: "It can't go there",
     noItem: "That item doesn't exist",
+    rerollUsed: "Today's swap is already used",
   },
   missing: {
     kitchen: "Build a kitchen",
@@ -968,11 +1163,39 @@ const en: Strings = {
     ubud: "Terraced rice fields and temples in the jungle",
     uluwatu: "Tall cliffs and a temple above the sea",
   },
+  calendar: {
+    weekday: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+    weekdayShort: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+    month: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+    phase: { pagi: "Morning", siang: "Midday", sore: "Afternoon", malam: "Night", larut: "Late night", tutup: "Closed" },
+    season: { hujan: "Rainy season", kemarau: "Dry season" },
+    chip: "{wd} · {time} · {phase}",
+    chipLabel: "Clock and calendar: {wd} {time}, {phase}. Open the calendar",
+    title: "Calendar",
+    date: "{weekday}, {month} {date} · Year {year}",
+    dayN: "Day {n}",
+    today: "Today",
+    thisWeek: "This week",
+    monthTitle: "{month} · Year {year}",
+    timeline: "Today's schedule",
+    now: "Now",
+    noRush: "No special rush",
+    everyDay: "Every day: {list}",
+    about: "1 second = 2 minutes at the warung. The clock stops while the game is closed, so you never miss a weekend.",
+    closedTitle: "Closed · {weekday}, day {n} done",
+    summary: "{served} guests · {money} · {walkouts} walk-outs",
+    reopen: "Opens again at 06:00",
+    special: { newYear: "New Year", independence: "Independence Day" },
+  },
   rush: {
     malam_minggu: { title: "Saturday night", blurb: "Young crowds hang out at the cafés until late!" },
     makan_siang: { title: "Office lunch rush", blurb: "Office workers flood in for a quick lunch." },
     rombongan_turis: { title: "Tour group", blurb: "A tour bus pulls up and a whole group hops off at once!" },
     libur_akhir_pekan: { title: "Weekend holiday", blurb: "Families pack the beach and everyone is hungry." },
+    sarapan_kilat: { title: "Breakfast dash", blurb: "Commuters stop for a quick breakfast, all in a hurry!" },
+    car_free_day: { title: "Car Free Day", blurb: "The road is closed; joggers and cyclists drop in for a drink!" },
+    pulang_sekolah: { title: "After school", blurb: "Students swarm in for snacks after class." },
+    keluarga_besar: { title: "Big family", blurb: "Whole families arrive for dinner together!" },
   },
   board: {
     tabs: { lifetime: "Richest", speed: "Fastest to Lv 10", weekly: "This week" },

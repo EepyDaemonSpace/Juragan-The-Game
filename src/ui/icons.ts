@@ -40,6 +40,7 @@ type ChromeIcon =
   | "musicOff"
   | "star"
   | "moon"
+  | "sun"
   | "flask"
   | "arrive"
   | "seat"
@@ -190,6 +191,10 @@ const GLYPHS: Readonly<Record<IconName, Glyph>> = {
   moon: {
     duo: '<path d="M19.5 14.6A8 8 0 1 1 9.4 4.5a6.4 6.4 0 0 0 10.1 10.1Z"/>',
     line: '<path d="M19.5 14.6A8 8 0 1 1 9.4 4.5a6.4 6.4 0 0 0 10.1 10.1Z"/><path d="m17 3.5.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5Z"/>',
+  },
+  sun: {
+    duo: '<circle cx="12" cy="12" r="4.5"/>',
+    line: '<circle cx="12" cy="12" r="4.5"/><path d="M12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>',
   },
   flask: {
     duo: '<path d="M6.3 15h11.4l2.4 4.6a1 1 0 0 1-.9 1.4H4.8a1 1 0 0 1-.9-1.4Z"/>',
@@ -535,6 +540,7 @@ export const ICON_HUES: Readonly<Partial<Record<IconName, readonly [fill: string
   chart: ["#8b5cf6", "#6d28d9"], // purple for analytics
   coin: ["#f5b82e", "#8a5a00"], // same as star/bell (gold)
   clock: ["#7f8cf0", "#3b46a8"],
+  sun: ["#f5b82e", "#8a5a00"],
   ...itemHues(),
 };
 

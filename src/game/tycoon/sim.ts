@@ -18,6 +18,9 @@ import {
   type RushId,
 } from "./data";
 import { EAT_SEC, guestBill, type BranchParams } from "./economy";
+import { DINING_DOOR_X } from "./layout";
+import { GUESTS, guestSatisfaction, reviewStars } from "./rating";
+import { rushDefById } from "./calendar";
 import {
   PASS_POINT,
   SIDEWALK_Y,
@@ -30,7 +33,8 @@ import {
 
 export type AgentKind = "guest" | "chef" | "waiter" | "walker";
 
-export type GuestState = "entering" | "waiting" | "eating" | "leaving";
+/** "queued": waiting at the door for a seat during a rush (gameplay-loop.md §10.2.1). */
+export type GuestState = "queued" | "entering" | "waiting" | "eating" | "leaving";
 export type WaiterState = "idle" | "fetching" | "delivering" | "returning";
 
 export interface Agent {
@@ -54,6 +58,11 @@ export interface Agent {
   seatId?: string;
   dish?: DishId;
   timer?: number;
+  /** Seconds seated without food, and how long this guest will wait (rating.ts GUESTS). */
+  waited?: number;
+  patience?: number;
+  /** Left without being served. */
+  walkedOut?: boolean;
   // chef
   stoveIndex?: number;
   cooking?: { order: Order; left: number; total: number } | undefined;
@@ -67,7 +76,11 @@ export interface Agent {
 }
 
 export type SimEvent =
-  | { readonly type: "paid"; readonly amount: number; readonly x: number; readonly y: number; readonly vip?: boolean }
+  | { readonly type: "paid"; readonly amount: number; readonly x: number; readonly y: number; readonly vip?: boolean; readonly review?: number }
+  /** A seated guest gave up waiting: no payment, a 1★ review (gameplay-loop.md §5.5). */
+  | { readonly type: "walkout"; readonly x: number; readonly y: number; readonly vip: boolean }
+  /** A guest waiting at the door for a seat gave up: no payment, no review (§5.5 "turned away"). */
+  | { readonly type: "turned-away"; readonly x: number; readonly y: number }
   | { readonly type: "ordered"; readonly guestId: number; readonly dish: DishId }
   | { readonly type: "rush-start"; readonly id: RushId; readonly endsIn: number }
   | { readonly type: "rush-end"; readonly id: RushId };
@@ -92,6 +105,10 @@ export interface SimConfig {
   readonly dishPrices: Readonly<Partial<Record<DishId, number>>>;
   /** Location being simulated; enables its local specialty and rush events. */
   readonly branch?: BranchId;
+  /** Stars of each dish (progression.ts dishStars); they lift reviews. Missing = 0. */
+  readonly dishStars?: Readonly<Partial<Record<DishId, number>>>;
+  /** The game calendar starts rushes (`startRush`); the sim's own 150–240 s timer is off. */
+  readonly scheduledRushes?: boolean;
 }
 
 export interface Order {
@@ -99,6 +116,24 @@ export interface Order {
   readonly guestId: number;
   readonly dish: DishId;
 }
+
+/** The live restaurant as plain data, to carry it across a page reload (state/resume.ts). */
+export interface SimSnapshot {
+  readonly agents: readonly Agent[];
+  readonly nextId: number;
+  readonly arrivalTimer: number;
+  readonly walkerTimer: number;
+  readonly orders: readonly Order[];
+  readonly ready: readonly Order[];
+  readonly rushIn?: number;
+  readonly rush?: { readonly id: RushId; readonly left: number; readonly total: number; readonly mult: number };
+  readonly burstIn: number;
+}
+
+/** Fixed simulation rate (`SIM_HZ`, §12.6): 60 so walking stays smooth without render interpolation. */
+const SIM_STEP = 1 / 60;
+const MAX_STEPS_PER_FRAME = 12;
+const MAX_BACKLOG_SEC = 2;
 
 const GUEST_SPEED = 2.2;
 const WAITER_SPEED = 3.2;
@@ -124,6 +159,8 @@ export class RestaurantSim {
   private rushDef: RushDef | undefined;
   private rushState: { id: RushId; left: number; total: number; mult: number } | undefined;
   private burstIn = 0;
+  /** Extra rush arrivals from the accepted challenge tier (rushChallenge.ts). */
+  private rushTraffic = 1;
 
   constructor(cfg: SimConfig, rand: () => number = Math.random) {
     this.cfg = cfg;
@@ -160,14 +197,92 @@ export class RestaurantSim {
     return this.cfg.seats.filter((s) => !this.occupied.has(s.id));
   }
 
+  /** A harder challenge tier brings a bigger rush crowd; back to 1 when the rush ends. */
+  setRushTraffic(mult: number): void {
+    this.rushTraffic = mult;
+  }
+
   queuedOrders(): number {
     return this.orders.length;
   }
 
+  /** Guests, staff, orders and rush as plain data (walkers are scenery and are left out). */
+  snapshot(): SimSnapshot {
+    const snap: SimSnapshot = {
+      agents: [...this.agents.values()].filter((a) => a.kind !== "walker"),
+      nextId: this.nextId,
+      arrivalTimer: this.arrivalTimer,
+      walkerTimer: this.walkerTimer,
+      orders: this.orders,
+      ready: this.ready,
+      ...(this.rushIn !== undefined ? { rushIn: this.rushIn } : {}),
+      ...(this.rushState ? { rush: this.rushState } : {}),
+      burstIn: this.burstIn,
+    };
+    return JSON.parse(JSON.stringify(snap)) as SimSnapshot;
+  }
+
+  /**
+   * Puts back a snapshot of this branch. Returns false, changing nothing, when a seated
+   * guest's seat isn't in the current layout (the snapshot belongs to another layout).
+   */
+  restore(s: SimSnapshot): boolean {
+    const seats = new Set(this.cfg.seats.map((x) => x.id));
+    if (!Array.isArray(s.agents) || !Number.isFinite(s.nextId)) return false;
+    const seated = (a: Agent): boolean => a.kind === "guest" && a.guestState !== "leaving" && a.guestState !== "queued";
+    if (s.agents.some((a) => seated(a) && (!a.seatId || !seats.has(a.seatId)))) return false;
+    this.agents.clear();
+    this.occupied.clear();
+    for (const a of s.agents) {
+      this.agents.set(a.id, { ...a, path: a.path.map((p: Pt) => ({ x: p.x, y: p.y })) });
+      if (seated(a) && a.seatId) this.occupied.set(a.seatId, a.id);
+    }
+    this.nextId = s.nextId;
+    this.arrivalTimer = s.arrivalTimer;
+    this.walkerTimer = s.walkerTimer;
+    this.orders = [...s.orders];
+    this.ready = [...s.ready];
+    this.rushIn = s.rushIn;
+    this.burstIn = s.burstIn;
+    const def = s.rush ? ((this.cfg.branch ? LOCAL[this.cfg.branch]?.rushes.find((d) => d.id === s.rush?.id) : undefined) ?? rushDefById(s.rush.id)) : undefined;
+    this.rushDef = def;
+    this.rushState = def && s.rush ? { ...s.rush } : undefined;
+    this.syncStaff();
+    return true;
+  }
+
+  /** Plays `sec` of simulated time at once (missed time on restore); returns its events. */
+  fastForward(sec: number): SimEvent[] {
+    const events: SimEvent[] = [];
+    for (let t = SIM_STEP; t <= sec; t += SIM_STEP) this.tick(SIM_STEP, events);
+    return events;
+  }
+
+  /** Simulated seconds the last `update` actually advanced (gameplay-loop.md §0.1 A). */
+  advancedSec = 0;
+  private backlog = 0;
+
+  /**
+   * Advance by `dtSec` in fixed steps of 1/SIM_HZ. A slow frame catches up over the next
+   * frames instead of losing time; only a backlog beyond MAX_BACKLOG_SEC (a long-hidden
+   * tab) is dropped. Callers read `advancedSec` so income and clocks use the same time.
+   */
   update(dtSec: number): SimEvent[] {
     const events: SimEvent[] = [];
-    const dt = Math.min(dtSec, 0.25);
+    this.backlog = Math.min(this.backlog + Math.max(0, dtSec), MAX_BACKLOG_SEC);
+    let steps = 0;
+    while (this.backlog >= SIM_STEP && steps < MAX_STEPS_PER_FRAME) {
+      this.tick(SIM_STEP, events);
+      this.backlog -= SIM_STEP;
+      steps++;
+    }
+    this.advancedSec = steps * SIM_STEP;
+    return events;
+  }
+
+  private tick(dt: number, events: SimEvent[]): void {
     this.updateRush(dt, events);
+    this.admitQueue();
     this.spawnGuests(dt);
     this.spawnBurst(dt);
     this.spawnWalkers(dt);
@@ -190,7 +305,6 @@ export class RestaurantSim {
           break;
       }
     }
-    return events;
   }
 
   // ---------------------------------------------------------------- spawning
@@ -199,7 +313,7 @@ export class RestaurantSim {
     const p = this.cfg.params;
     if (!p.open || p.arrivalsPerMin <= 0) return;
     this.arrivalTimer += dt;
-    const interval = 60 / (p.arrivalsPerMin * (this.rushState?.mult ?? 1));
+    const interval = 60 / (p.arrivalsPerMin * (this.rushState ? this.rushState.mult * this.rushTraffic : 1));
     if (this.arrivalTimer < interval) return;
     this.arrivalTimer -= interval;
     if (!this.spawnGuest()) this.spawnWalker();
@@ -208,6 +322,7 @@ export class RestaurantSim {
   /** Spawn one guest heading for a free seat. Returns false when there is no seat or menu. */
   private spawnGuest(fromLeft: boolean = this.rand() < 0.5): boolean {
     const seat = this.pickSeat();
+    if (!seat && this.rushState && this.cfg.dishes.length > 0) return this.queueAtDoor(fromLeft);
     if (!seat || this.cfg.dishes.length === 0) return false;
     const startX = this.streetX(seat.pos.x, fromLeft);
     const path = entryPath(seat, startX);
@@ -231,6 +346,52 @@ export class RestaurantSim {
       dish,
     });
     return true;
+  }
+
+  /**
+   * A rush guest with no free seat waits at the door instead of walking past, so a full
+   * warung visibly turns people away (§10.2.1). False when the queue is full.
+   */
+  private queueAtDoor(fromLeft: boolean): boolean {
+    let queued = 0;
+    for (const a of this.agents.values()) if (a.guestState === "queued") queued++;
+    if (queued >= GUESTS.queueMax) return false;
+    const dish = this.pickDish();
+    if (!dish) return false;
+    const spot = { x: DINING_DOOR_X + 1.2 + queued * 0.9, y: SIDEWALK_Y };
+    const startX = this.streetX(spot.x, fromLeft);
+    const id = this.nextId++;
+    this.agents.set(id, {
+      id,
+      kind: "guest",
+      look: Math.floor(this.rand() * 1000),
+      x: startX,
+      y: SIDEWALK_Y,
+      path: [spot],
+      speed: GUEST_SPEED * (0.85 + this.rand() * 0.3),
+      moving: true,
+      facing: fromLeft ? 1 : -1,
+      age: 0,
+      guestState: "queued",
+      dish,
+      waited: 0,
+      patience: GUESTS.doorPatienceSec,
+    });
+    return true;
+  }
+
+  /** Free seats go to the door queue first, longest-waiting first. */
+  private admitQueue(): void {
+    const queue = [...this.agents.values()].filter((a) => a.guestState === "queued").sort((a, b) => (b.waited ?? 0) - (a.waited ?? 0));
+    for (const a of queue) {
+      const seat = this.pickSeat();
+      if (!seat) return;
+      this.occupied.set(seat.id, a.id);
+      a.seatId = seat.id;
+      a.guestState = "entering";
+      a.waited = 0;
+      a.path = entryPath(seat, a.x).slice(1);
+    }
   }
 
   /** A random free seat; during a rush, VIP seats are favoured with the rush's `vipBoost`. */
@@ -263,11 +424,17 @@ export class RestaurantSim {
     const traits = this.cfg.branch ? LOCAL[this.cfg.branch] : undefined;
     const open = this.cfg.params.open && this.cfg.params.arrivalsPerMin > 0;
     const active = this.rushState;
-    if (active && (!open || !traits)) {
+    if (active && (!open || (!traits && !this.cfg.scheduledRushes))) {
       this.endRush(events);
       this.rushIn = undefined;
       return;
     }
+    if (active && this.cfg.scheduledRushes) {
+      active.left -= dt;
+      if (active.left <= 0) this.endRush(events);
+      return;
+    }
+    if (this.cfg.scheduledRushes) return;
     if (!open || !traits || traits.rushes.length === 0) {
       this.rushIn = undefined;
       return;
@@ -292,10 +459,27 @@ export class RestaurantSim {
     events.push({ type: "rush-start", id: def.id, endsIn: total });
   }
 
+  /** Starts a rush the calendar scheduled (§4.6); returns its event for the caller to handle. */
+  startRush(def: RushDef, durationSec: number, arrivalMult: number): SimEvent | null {
+    if (this.rushState || !this.cfg.params.open) return null;
+    this.rushDef = def;
+    this.rushState = { id: def.id, left: durationSec, total: durationSec, mult: arrivalMult };
+    this.burstIn = 1;
+    return { type: "rush-start", id: def.id, endsIn: durationSec };
+  }
+
+  /** Ends the rush now (the warung closes for the night); returns its event, if one was running. */
+  stopRush(): SimEvent[] {
+    const events: SimEvent[] = [];
+    this.endRush(events);
+    return events;
+  }
+
   private endRush(events: SimEvent[]): void {
     if (this.rushState) events.push({ type: "rush-end", id: this.rushState.id });
     this.rushState = undefined;
     this.rushDef = undefined;
+    this.rushTraffic = 1;
   }
 
   private rollGap(): number {
@@ -433,8 +617,24 @@ export class RestaurantSim {
         if (a.path.length === 0 && a.dish) {
           a.guestState = "waiting";
           a.moving = false;
+          a.waited = 0;
+          const base = this.seatOf(a)?.vip ? GUESTS.vipPatienceSec : GUESTS.patienceSec;
+          a.patience = base * (1 + GUESTS.patienceSpread * (this.rand() * 2 - 1));
           this.orders.push({ orderId: this.nextId++, guestId: a.id, dish: a.dish });
           events.push({ type: "ordered", guestId: a.id, dish: a.dish });
+        }
+        break;
+      case "waiting":
+        a.waited = (a.waited ?? 0) + dt;
+        if (a.waited > (a.patience ?? Infinity)) this.walkOut(a, events);
+        break;
+      case "queued":
+        a.waited = (a.waited ?? 0) + dt;
+        if (a.waited > (a.patience ?? Infinity)) {
+          a.guestState = "leaving";
+          a.walkedOut = true;
+          a.path = [{ x: this.streetX(a.x, this.rand() < 0.5), y: SIDEWALK_Y }];
+          events.push({ type: "turned-away", x: a.x, y: a.y });
         }
         break;
       case "eating":
@@ -444,7 +644,9 @@ export class RestaurantSim {
           const price = a.dish ? (this.cfg.dishPrices[a.dish] ?? 0) * localPriceMult(this.cfg.branch, a.dish) : 0;
           if (price > 0) {
             const amount = guestBill(price, this.cfg.params, seat?.vip ?? false);
-            events.push({ type: "paid", amount, x: a.x, y: a.y, vip: seat?.vip ?? false });
+            const stars = a.dish ? (this.cfg.dishStars?.[a.dish] ?? 0) : 0;
+            const review = reviewStars(guestSatisfaction(a.waited ?? 0, a.patience ?? GUESTS.patienceSec, stars));
+            events.push({ type: "paid", amount, x: a.x, y: a.y, vip: seat?.vip ?? false, review });
           }
           if (a.seatId) this.occupied.delete(a.seatId);
           a.guestState = "leaving";
@@ -460,11 +662,28 @@ export class RestaurantSim {
     }
   }
 
+  /**
+   * The guest gives up (§5.5 abandonment cleanup, JUR-018): their queued or ready order is
+   * dropped, their seat freed, and they walk out. A dish still on the stove is wasted when done.
+   */
+  private walkOut(a: Agent, events: SimEvent[]): void {
+    this.orders = this.orders.filter((o) => o.guestId !== a.id);
+    this.ready = this.ready.filter((o) => o.guestId !== a.id);
+    const seat = this.seatOf(a);
+    if (a.seatId) this.occupied.delete(a.seatId);
+    a.guestState = "leaving";
+    a.walkedOut = true;
+    const exit = seat ? entryPath(seat, this.streetX(seat.pos.x, this.rand() < 0.5)).reverse() : [];
+    a.path = exit.slice(1);
+    events.push({ type: "walkout", x: a.x, y: a.y, vip: seat?.vip ?? false });
+  }
+
   private updateChef(a: Agent, dt: number): void {
     if (a.cooking) {
       a.cooking.left -= dt * this.cfg.params.cookSpeed;
       if (a.cooking.left <= 0) {
-        this.ready.push(a.cooking.order);
+        // food for a guest who already left is thrown away, never served to anyone
+        if (this.agents.get(a.cooking.order.guestId)?.guestState === "waiting") this.ready.push(a.cooking.order);
         a.cooking = undefined;
       }
       return;
@@ -493,7 +712,7 @@ export class RestaurantSim {
         a.pickup = undefined;
         const guest = a.targetGuest !== undefined ? this.agents.get(a.targetGuest) : undefined;
         const seat = guest ? this.seatOf(guest) : undefined;
-        if (!guest || !seat) {
+        if (!guest || !seat || guest.guestState !== "waiting") {
           this.sendHome(a);
           return;
         }

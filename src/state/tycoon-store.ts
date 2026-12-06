@@ -28,9 +28,11 @@ import {
   initialState,
   openBranch,
   homeBranch,
+  recordReviews,
+  tickClock,
+  addDayStats,
   switchBranch,
   upgradeDish,
-  recordSessionCompletion,
   type ActionResult,
   type Failure,
   type GameState,
@@ -38,10 +40,11 @@ import {
 import { updatePlayTime } from "@game/tycoon/statistics";
 import { applySignature, applyStyle, buyStyle, deleteSignature, moveDecor, moveStove, moveTable, placeDecor, removeDecor, resetLayout, saveSignature } from "@game/tycoon/design";
 import type { DecorId, DesignRoom, GridPt, StyleKind, TableRoom } from "@game/tycoon/designCatalog";
-import { updateBranchSatisfaction } from "@game/tycoon/satisfaction";
-import { checkAllDisasters } from "@game/tycoon/disasters";
-import { applyDynamicScaling, DEFAULT_DYNAMIC_SCALING_CONFIG } from "@game/tycoon/dynamicScaling";
-import { getSessionGoals, isSessionGoalComplete } from "@game/tycoon/sessionGoals";
+import { eventMods, type DisasterEvent } from "@game/tycoon/disasters";
+import { advanceSystems } from "@game/tycoon/systems";
+import { readResume, writeResume } from "./resume";
+import { applyChallengeResult, payStake, type ChallengeResult } from "@game/tycoon/rushChallenge";
+import { claimMission, recordPlay, rerollMission, type MissionMetric, type PlayProgress } from "@game/tycoon/missions";
 
 export interface OfflineReport {
   readonly amount: number;
@@ -53,6 +56,8 @@ interface StoreShape {
   offline: OfflineReport | null;
   /** Last rejected action, for toasts. */
   lastError: { failure: Failure; at: number } | null;
+  /** False while saves on this device are failing (the HUD warns; autosave keeps retrying). */
+  localSaveOk: boolean;
 
   buyFacility: (id: FacilityId) => boolean;
   buyLot: () => boolean;
@@ -66,14 +71,31 @@ interface StoreShape {
   /** Last owned branch the player was at (not persisted). */
   lastOwned: BranchId | null;
   claimGoal: (id: string) => boolean;
-  earn: (amount: number, guests: number) => void;
+  /** Claim a finished daily mission; the day's last claim also pays the all-done bonus. */
+  claimMission: (metric: MissionMetric) => boolean;
+  /** Use the day's free reroll on an unclaimed mission. */
+  rerollMission: (metric: MissionMetric) => boolean;
+  /** Sales from the scene: counts toward daily missions (`extra`: VIP and rush guests). */
+  earn: (amount: number, guests: number, extra?: PlayProgress) => void;
+  /** Play progress that isn't money: dishes sold. */
+  recordPlay: (p: PlayProgress) => void;
+  /** Pay a rush challenge's stake on accepting it; false when the player can't cover it. */
+  payStake: (amount: number) => boolean;
+  /** Apply a resolved rush challenge in `branch`: reward, stake back, fail reviews. */
+  settleChallenge: (branch: BranchId, result: ChallengeResult) => void;
+  /** Advance the game clock by real seconds of play (calendar.ts). */
+  tickClock: (realSec: number) => void;
+  /** Walk-outs in the branch on screen, for today's counters. */
+  recordWalkouts: (n: number) => void;
+  /** Guest reviews from the branch on screen (1★ for each walk-out). */
+  recordReviews: (stars: readonly number[]) => void;
   earnTip: (amount: number) => void;
   /** Background branches earn their estimated rate while you watch another. */
   tickBackground: (dtSec: number) => void;
   /** Update play time statistics. */
   tickPlayTime: (dtSec: number) => void;
-  /** Update difficulty systems: satisfaction, disasters, dynamic scaling. */
-  tickDifficulty: (dtSec: number) => void;
+  /** Advance events and daily missions: one state transition (gameplay-loop.md §0.1 B). */
+  tickSystems: () => void;
   claimOffline: () => void;
   claimDaily: () => boolean;
   /** Apply a purchase the payment provider confirmed; returns the in-game money it gave. */
@@ -106,6 +128,11 @@ export const useTycoon = create<StoreShape>((set, get) => {
     return true;
   }
 
+  /** A successful purchase also counts toward daily missions. */
+  function counted(result: ActionResult, p: PlayProgress): ActionResult {
+    return result.ok ? { ok: true, state: recordPlay(result.state, p) } : result;
+  }
+
   /** Pay out any reputation levels just reached, one celebration each. */
   function settle(g: GameState): GameState {
     let s = g;
@@ -120,13 +147,14 @@ export const useTycoon = create<StoreShape>((set, get) => {
     game: initialState(),
     offline: null,
     lastError: null,
+    localSaveOk: true,
 
-    buyFacility: (id) => apply(buyFacility(get().game, get().game.activeBranch, id)),
-    buyLot: () => apply(buyNextLot(get().game, get().game.activeBranch)),
-    hire: (role) => apply(hire(get().game, get().game.activeBranch, role)),
+    buyFacility: (id) => apply(counted(buyFacility(get().game, get().game.activeBranch, id), { upgrade: 1 })),
+    buyLot: () => apply(counted(buyNextLot(get().game, get().game.activeBranch), { upgrade: 1 })),
+    hire: (role) => apply(counted(hire(get().game, get().game.activeBranch, role), { upgrade: 1 })),
     upgradeDish: (id) => {
       const before = dishStars(get().game.menu[id] ?? 0);
-      const ok = apply(upgradeDish(get().game, id));
+      const ok = apply(counted(upgradeDish(get().game, id), { cook: 1 }));
       const after = dishStars(get().game.menu[id] ?? 0);
       if (ok && after > before) emit("star-up", { dish: id, stars: after });
       return ok;
@@ -140,115 +168,65 @@ export const useTycoon = create<StoreShape>((set, get) => {
     goHome: () => apply(switchBranch(get().game, homeBranch(get().game, get().lastOwned ?? undefined))),
     lastOwned: null,
     claimGoal: (id) => apply(claimGoal(get().game, id)),
+    claimMission: (metric) => apply(claimMission(get().game, metric)),
+    rerollMission: (metric) => apply(rerollMission(get().game, metric)),
 
-    earn(amount, guests) {
-      set({ game: settle(earn(get().game, amount, guests)) });
+    earn(amount, guests, extra = {}) {
+      set({ game: settle(addDayStats(recordPlay(earn(get().game, amount, guests), { ...extra, serve: guests, earn: amount }), { served: guests, earned: amount })) });
+    },
+
+    payStake: (amount) => apply(payStake(get().game, amount)),
+    tickClock(realSec) {
+      set({ game: tickClock(get().game, realSec) });
+    },
+    recordWalkouts(n) {
+      if (n > 0) set({ game: addDayStats(get().game, { walkouts: n }) });
+    },
+    settleChallenge(branch, result) {
+      set({ game: settle(applyChallengeResult(get().game, branch, result)) });
+      void persistTycoon();
+    },
+
+    recordReviews(stars) {
+      const g = get().game;
+      const next = recordReviews(g, g.activeBranch, stars);
+      if (next !== g) set({ game: next });
+    },
+
+    recordPlay(p) {
+      const g = get().game;
+      const next = recordPlay(g, p);
+      if (next !== g) set({ game: next });
     },
 
     earnTip(amount) {
-      set({ game: settle(earnTip(get().game, amount)) });
+      set({ game: settle(recordPlay(earnTip(get().game, amount), { tips: 1, tipMoney: amount })) });
     },
 
     tickBackground(dtSec) {
       const g = get().game;
+      const now = Date.now();
       let amount = 0;
       for (const def of BRANCHES) {
         const b = g.branches[def.id];
         if (!b || def.id === g.activeBranch) continue;
-        amount += (ratePerMin(b, g.menu, def.id, incomeBonus(g)) / 60) * dtSec;
+        amount += (ratePerMin(b, g.menu, def.id, incomeBonus(g), eventMods(g.activeDisasters, def.id, now)) / 60) * dtSec;
       }
-      if (amount > 0) set({ game: settle(earn(g, amount, 0)) });
+      if (amount > 0) set({ game: settle(addDayStats(recordPlay(earn(g, amount, 0), { earn: amount }), { earned: amount })) });
     },
 
     tickPlayTime(dtSec) {
       set({ game: updatePlayTime(get().game, dtSec) });
     },
 
-    tickDifficulty(_dtSec) {
-      const g = get().game;
-      const branch = g.branches[g.activeBranch];
-      if (!branch) return;
-
-      // **1. Update satisfaction every ~5 seconds**
-      // Estimate average wait time based on bottleneck (simplified for now)
-      const avgWaitTime = 30; // TODO: Calculate from actual sim metrics
-      const newSatisfaction = updateBranchSatisfaction(branch, g.menu, avgWaitTime);
-
-      // Update branch satisfaction if changed significantly (>1%)
-      if (Math.abs((branch.satisfaction ?? 100) - newSatisfaction) > 1) {
-        set({
-          game: {
-            ...g,
-            branches: {
-              ...g.branches,
-              [g.activeBranch]: {
-                ...branch,
-                satisfaction: newSatisfaction,
-                satisfactionLastUpdated: Date.now(),
-              },
-            },
-          },
-        });
-      }
-
-      // **2. Check for disasters (once per game day ~60 seconds real time)**
-      // Simple check: run every ~60 seconds
-      const lastCheck = (g as any).lastDisasterCheck ?? 0;
-      const timeSinceCheck = Date.now() - lastCheck;
-      if (timeSinceCheck > 60_000) {
-        const disasters = checkAllDisasters(branch, g.activeBranch);
-        if (disasters.length > 0) {
-          // Add disasters to state
-          const currentDisasters = g.activeDisasters ?? [];
-          set({
-            game: {
-              ...g,
-              activeDisasters: [...currentDisasters, ...disasters],
-              globalProgression: {
-                ...g.globalProgression,
-                disastersTriggered: (g.globalProgression?.disastersTriggered ?? 0) + disasters.length,
-              },
-              lastDisasterCheck: Date.now(),
-            } as any,
-          });
-
-          // Emit event for each disaster
-          for (const disaster of disasters) {
-            emit("disaster", { type: disaster.type });
-          }
-        } else {
-          // Update check timestamp even if no disasters
-          set({
-            game: {
-              ...g,
-              lastDisasterCheck: Date.now(),
-            } as any,
-          });
-        }
-      }
-
-      // **3. Check for session goal completions (every ~10 seconds)**
-      const goals = getSessionGoals(g, branch);
-      for (const goal of goals) {
-        if (isSessionGoalComplete(goal, g, branch)) {
-          // Grant reward automatically
-          const newGame = earn(g, goal.reward, 0);
-          set({ game: settle(newGame) });
-          emit("goal-complete", { goal: goal.id, reward: goal.reward });
-          // Only process one goal per tick to avoid flooding
-          break;
-        }
-      }
-
-      // **4. Apply dynamic scaling (run once at session start, then after major milestones)**
-      // Check if we need to recalculate skill level
-      const shouldRecalculate = !g.globalProgression?.skillLevel ||
-                                 (g.globalProgression.sessionsCompleted ?? 0) % 3 === 0;
-
-      if (shouldRecalculate) {
-        const scaledState = applyDynamicScaling(g, DEFAULT_DYNAMIC_SCALING_CONFIG);
-        set({ game: scaledState });
-      }
+    tickSystems() {
+      const started: DisasterEvent[] = [];
+      set((st) => {
+        const r = advanceSystems(st.game, Date.now(), Math.random);
+        started.push(...r.started);
+        return r.state === st.game ? st : { game: r.state };
+      });
+      for (const e of started) emit("disaster", { type: e.type, branchId: e.branchId, endsAt: e.endsAt });
     },
 
     claimOffline() {
@@ -287,7 +265,8 @@ export const useTycoon = create<StoreShape>((set, get) => {
 /** Save on this device; signed-in players are also saved online (throttled, or now with `forceCloud`). */
 export async function persistTycoon(forceCloud = false): Promise<boolean> {
   const g = { ...useTycoon.getState().game, lastOnlineAt: Date.now() };
-  await writeTycoon(g);
+  const saved = await writeTycoon(g);
+  if (saved !== useTycoon.getState().localSaveOk) useTycoon.setState({ localSaveOk: saved });
 
   // Sync leaderboards (uses sessionStartedAt from state)
   if (g.sessionStartedAt) {
@@ -298,7 +277,11 @@ export async function persistTycoon(forceCloud = false): Promise<boolean> {
 }
 
 export async function hydrateTycoon(): Promise<void> {
-  const local = await loadTycoon();
+  const stored = await loadTycoon();
+  // a reload a moment ago kept a newer state than the last autosave (state/resume.ts)
+  const resume = readResume();
+  const kept = resume ? parseState(resume.game) : null;
+  const local = kept && (!stored || kept.lastOnlineAt > stored.lastOnlineAt) ? kept : stored;
   // a signed-in player may have played more recently on another device
   const online = await pullTycoonCloud();
   const saved = online && (!local || online.playedAt > local.lastOnlineAt) ? parseState(online.state) : local;
@@ -325,9 +308,8 @@ export function startAutosave(): void {
     if (document.visibilityState === "hidden") void persistTycoon();
   });
   window.addEventListener("pagehide", () => {
-    // Record session completion when player closes the game
-    const current = useTycoon.getState().game;
-    useTycoon.setState({ game: recordSessionCompletion(current) });
+    // synchronous, so a reload can't cut it off the way it can the async save below
+    writeResume({ ...useTycoon.getState().game, lastOnlineAt: Date.now() });
     void persistTycoon();
   });
 }

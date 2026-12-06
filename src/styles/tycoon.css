@@ -274,9 +274,64 @@ body {
 }
 
 .hud-top__left > *,
-.hud-top__right > *,
-.hud-rush {
+.hud-top__right > * {
   pointer-events: auto;
+}
+
+/* the middle of the top bar: a rush and an event can show together */
+.hud-top__center {
+  grid-column: 2;
+  display: grid;
+  justify-items: center;
+  gap: var(--hud-gap);
+  min-width: 0;
+}
+
+/* an event in this branch: what it does, time left, and its fix (gameplay-loop.md §10.3) */
+.hud-event {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: min(22rem, 100%);
+  padding: 0.5rem 0.875rem 0.5rem 0.5rem;
+  border-radius: 1rem;
+  background: #ffe3dc;
+  color: var(--hud-ink);
+  box-shadow: var(--hud-lift);
+  animation: toast-in var(--dur-base) var(--ease);
+}
+
+.hud-event[hidden] {
+  display: none;
+}
+
+.hud-event__icon {
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  font-size: 1.375rem;
+}
+
+.hud-event__text {
+  display: grid;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.hud-event__text b {
+  font-size: 0.9375rem;
+  font-weight: 800;
+}
+
+.hud-event__text small {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-event__text .hud-event__fix {
+  font-weight: 600;
+  color: var(--t-ink-soft);
 }
 
 /* brand: who you are and where you're standing; tapping it opens the map */
@@ -339,6 +394,30 @@ body {
   font-size: 0.75rem;
   font-weight: 700;
   color: var(--t-ink-soft);
+}
+
+.hud-brand__name {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+/* the branch rating: stars + number, so it never relies on colour */
+.hud-rating {
+  flex: none;
+  padding: 0 0.375rem;
+  border-radius: 0.625rem;
+  background: #fff1c2;
+  border: 1px solid #e9c25a;
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 1.35;
+  color: var(--hud-ink);
+}
+
+.hud-rating[hidden] {
+  display: none;
 }
 
 .hud-brand small .i {
@@ -575,8 +654,7 @@ body {
 /* ------------------------------------------------------------- crowd rush */
 
 .hud-rush {
-  grid-column: 2;
-  width: min(20rem, 100%);
+  width: min(22rem, 100%);
   padding: 0.5rem 0.875rem 0.625rem;
   background: var(--t-gold);
   color: var(--hud-ink);
@@ -603,6 +681,117 @@ body {
   margin: 0.0625rem 0 0.4375rem;
   font-size: 0.8125rem;
   font-weight: 700;
+}
+
+.hud-rush.is-offer {
+  width: min(24rem, 100%);
+  pointer-events: auto;
+}
+
+.hud-rush__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.hud-rush__head .hud-rush__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hud-rush__head > .hud-tier,
+.hud-rush__clock {
+  flex: none;
+}
+
+.hud-rush__clock {
+  padding: 0 0.4375rem;
+  border-radius: 0.75rem;
+  background: rgba(255, 255, 255, 0.6);
+  font-size: 0.75rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-rush p.hud-rush__hint {
+  margin-bottom: 0.3125rem;
+  font-size: 0.75rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* three slim tiers in one row: goal, reward and worst case at a glance */
+.hud-rush__tiers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.3125rem;
+  margin-bottom: 0.375rem;
+}
+
+.hud-rush__tier {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: 0.0625rem;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.3125rem 0.4375rem 0.375rem;
+  border: 2px solid var(--hud-ink);
+  border-radius: 0.75rem;
+  background: var(--hud-paper);
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.12);
+  color: var(--hud-ink);
+  font: inherit;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hud-rush__tier > * {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* the goal line may wrap on a narrow tier rather than lose its walk-out limit */
+.hud-rush__tier > span:not(.hud-tier) {
+  white-space: normal;
+}
+
+.hud-rush__tier .hud-tier {
+  padding: 0 0.3125rem;
+  font-size: 0.625rem;
+}
+
+.hud-rush__tier b {
+  font-size: 0.8125rem;
+  font-weight: 800;
+}
+
+.hud-rush__tier small {
+  font-size: 0.625rem;
+  color: var(--t-ink-soft);
+}
+
+.hud-rush__tier:hover:not(:disabled) {
+  background: #fff8e6;
+}
+
+.hud-rush__tier:focus-visible {
+  outline: 3px solid var(--hud-ink);
+  outline-offset: 2px;
+}
+
+.hud-rush__tier:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .hud-rush__bar {
@@ -1101,6 +1290,11 @@ body {
     min-width: 0;
   }
 
+  .hud-clock {
+    order: 1;
+    flex: none;
+  }
+
   .hud-tools {
     order: 5;
   }
@@ -1121,10 +1315,46 @@ body {
     display: none;
   }
 
-  .hud-rush {
+  .hud-top__center {
     order: 7;
     flex: 1 0 100%;
+  }
+
+  .hud-rush,
+  .hud-event,
+  .hud-day {
     width: 100%;
+  }
+
+  /* the stacked layout: a slimmer card so the restaurant stays in view */
+  .hud-rush {
+    padding: 0.375rem 0.625rem 0.5rem;
+    border-radius: 0.875rem;
+  }
+
+  .hud-rush p {
+    margin-bottom: 0.3125rem;
+    font-size: 0.75rem;
+  }
+
+  .hud-rush__bar {
+    height: 0.375rem;
+  }
+
+  .hud-event {
+    gap: 0.5rem;
+    padding: 0.3125rem 0.625rem 0.3125rem 0.375rem;
+    border-radius: 0.875rem;
+  }
+
+  .hud-event__icon {
+    width: 2rem;
+    height: 2rem;
+    font-size: 1.125rem;
+  }
+
+  .hud-event__fix {
+    display: none;
   }
 
   /* every button an equal share of the column, however many tabs there are */
@@ -1490,6 +1720,81 @@ body {
 
 .hud-card > .btn {
   grid-area: btn;
+}
+
+/* daily missions (gameplay-loop.md §8.3): difficulty tag, swap link, all-done card */
+.hud-tier {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.5rem;
+  border-radius: 0.75rem;
+  font-size: 0.6875rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--hud-ink);
+  background: #dff2e5;
+}
+
+/* pips repeat the tier as a shape, so it never relies on colour alone */
+.hud-tier::before {
+  content: "●○○";
+  letter-spacing: 0.05em;
+}
+
+.hud-tier--sedang {
+  background: #fdebc4;
+}
+
+.hud-tier--sedang::before {
+  content: "●●○";
+}
+
+.hud-tier--sulit {
+  background: #ffd9d0;
+}
+
+.hud-tier--sulit::before {
+  content: "●●●";
+}
+
+.hud-card__reroll {
+  margin-left: 0.25rem;
+  padding: 0.125rem 0.25rem;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 800;
+  color: var(--hud-ink);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.hud-card__reroll[hidden] {
+  display: none;
+}
+
+.hud-card--mission.is-done {
+  border-color: var(--t-gold);
+}
+
+.hud-daily-done {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border: 2px solid #9fd3b2;
+  border-bottom-width: 4px;
+  border-radius: var(--t-radius);
+  background: var(--hud-paper);
+  line-height: 1.4;
+}
+
+.hud-daily-done p {
+  margin-top: 0.125rem;
+  font-size: 0.8125rem;
+  color: var(--t-ink-soft);
 }
 
 /* --------------------------------------------------------------- buttons */
@@ -3682,83 +3987,278 @@ body {
   }
 }
 
-/* Disaster Warning Banner */
-.hud-disaster-banner {
-  position: fixed;
-  top: 1rem;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 200;
-  animation: slideDown 0.3s ease;
-}
 
-@keyframes slideDown {
-  from {
-    opacity: 0;
-    transform: translate(-50%, -1rem);
-  }
-  to {
-    opacity: 1;
-    transform: translate(-50%, 0);
-  }
-}
+/* ---------------------------------------------------- day, night and the calendar */
 
-.hud-disaster-banner__content {
-  background: linear-gradient(135deg, #FF6B6B, #EE5A52);
-  color: white;
-  padding: 0.75rem 1.5rem;
-  border-radius: 2rem;
-  box-shadow: 0 4px 12px rgba(255, 107, 107, 0.4);
+/* the clock chip beside the money: weekday, time and phase */
+.hud-clock {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-}
-
-.hud-disaster-banner__icon {
-  font-size: 1.25rem;
-  animation: pulse 2s infinite;
-}
-
-@keyframes pulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.7; transform: scale(1.1); }
-}
-
-.hud-disaster-banner__text {
-  font-weight: 600;
-  font-size: 0.9rem;
-}
-
-.hud-disaster-banner__dismiss {
-  background: rgba(255, 255, 255, 0.2);
-  border: none;
-  color: white;
-  width: 1.5rem;
-  height: 1.5rem;
-  border-radius: 50%;
-  font-size: 1.25rem;
-  line-height: 1;
+  gap: 0.375rem;
+  min-height: var(--chip-h);
+  padding: 0.25rem 0.75rem 0.25rem 0.375rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--hud-paper);
+  color: var(--hud-ink);
+  box-shadow: var(--hud-lift);
+  font: inherit;
   cursor: pointer;
-  transition: all 0.2s;
+}
+
+.hud-clock:active {
+  transform: translateY(3px);
+  box-shadow: var(--hud-press);
+}
+
+.hud-clock__icon {
+  display: grid;
+  place-items: center;
+  width: calc(var(--chip-h) - 0.75rem);
+  height: calc(var(--chip-h) - 0.75rem);
+  border-radius: 50%;
+  background: #ffe7a3;
+  box-shadow: var(--hud-edge);
+  font-size: 1.125rem;
+}
+
+.hud-clock:is([data-phase="malam"], [data-phase="larut"], [data-phase="tutup"]) .hud-clock__icon {
+  background: #c9d2ff;
+}
+
+.hud-clock__text {
+  display: grid;
+  line-height: 1.1;
+  text-align: left;
+}
+
+.hud-clock__text b {
+  font-size: 0.9375rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hud-clock__text small {
+  font-size: 0.6875rem;
+  font-weight: 800;
+  color: var(--t-ink-soft);
+  white-space: nowrap;
+}
+
+/* closed for the night: the day's summary */
+.hud-day {
   display: flex;
   align-items: center;
-  justify-content: center;
+  gap: 0.625rem;
+  width: min(22rem, 100%);
+  padding: 0.5rem 0.875rem 0.5rem 0.5rem;
+  border-radius: 1rem;
+  background: #dfe4ff;
+  color: var(--hud-ink);
+  box-shadow: var(--hud-lift);
 }
 
-.hud-disaster-banner__dismiss:hover {
-  background: rgba(255, 255, 255, 0.3);
-  transform: scale(1.1);
+.hud-day[hidden] {
+  display: none;
 }
 
-.hud-disaster-banner__dismiss:active {
-  transform: scale(0.9);
+/* the calendar panel */
+.hud-calendar {
+  width: min(28rem, 100%);
+  text-align: left;
 }
 
-/* Responsive adjustments */
-@media (max-width: 768px) {
-  .hud-disaster-banner {
-    width: calc(100% - 2rem);
-    left: 1rem;
-    transform: none;
+.hud-calendar h2 {
+  text-align: center;
+}
+
+.hud-calendar h3 {
+  margin: 0.875rem 0 0.375rem;
+  font-size: 0.8125rem;
+  font-weight: 800;
+}
+
+.hud-cal__sub,
+.hud-cal__about {
+  font-size: 0.8125rem;
+  color: var(--t-ink-soft);
+  text-align: center;
+}
+
+.hud-cal__about {
+  margin-top: 0.875rem;
+}
+
+.hud-cal__line {
+  position: relative;
+}
+
+.hud-cal__line ol {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: 0.625rem;
+  overflow: hidden;
+  border: 2px solid var(--hud-ink);
+}
+
+.hud-cal__seg {
+  display: grid;
+  min-width: 0;
+  padding: 0.25rem 0.3125rem;
+  font-size: 0.6875rem;
+  line-height: 1.2;
+}
+
+.hud-cal__seg b,
+.hud-cal__seg small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hud-cal__seg--pagi { background: #fff1d6; }
+.hud-cal__seg--siang { background: #ffe08a; }
+.hud-cal__seg--sore { background: #ffc78f; }
+.hud-cal__seg--malam { background: #9fb0f0; }
+.hud-cal__seg--larut { background: #7d8cc9; color: #fff; }
+.hud-cal__seg--larut small { color: #eef; }
+
+.hud-cal__now {
+  position: absolute;
+  top: -0.25rem;
+  bottom: -0.25rem;
+  width: 0.1875rem;
+  margin-left: -0.09375rem;
+  border-radius: 999px;
+  background: #c2412d;
+}
+
+.hud-cal__daily {
+  margin-bottom: 0.375rem;
+  font-size: 0.75rem;
+  color: var(--t-ink-soft);
+}
+
+.hud-cal__week {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hud-cal__wd {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr;
+  gap: 0.5rem;
+  padding: 0.3125rem 0.5rem;
+  border-radius: 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1.3;
+}
+
+.hud-cal__wd b small {
+  margin-left: 0.25rem;
+  font-weight: 700;
+  color: var(--t-ink-soft);
+}
+
+.hud-cal__wd.is-weekend {
+  background: #fff4dc;
+}
+
+.hud-cal__wd.is-today {
+  outline: 2px solid var(--hud-ink);
+  background: #ffe7a3;
+}
+
+.hud-cal__grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.1875rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.hud-cal__grid--head {
+  margin-bottom: 0.1875rem;
+  color: var(--t-ink-soft);
+}
+
+.hud-cal__grid:not(.hud-cal__grid--head) li {
+  padding: 0.25rem 0;
+  border-radius: 0.375rem;
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.hud-cal__grid li.is-weekend {
+  background: #fff1c9;
+}
+
+.hud-cal__grid li.is-special {
+  box-shadow: inset 0 -3px 0 #c2412d;
+}
+
+.hud-cal__grid li.is-today {
+  background: var(--hud-ink);
+  color: var(--hud-paper);
+}
+
+/* phones: the chip keeps time and weekday and sits between the name and the level */
+@media (max-width: 480px) and (orientation: portrait) {
+  .hud-clock {
+    padding: 0.25rem 0.625rem;
+    background: #fff3cf;
+  }
+
+  .hud-clock:is([data-phase="malam"], [data-phase="larut"], [data-phase="tutup"]) {
+    background: #dfe4ff;
+  }
+
+  .hud-clock__icon {
+    display: none;
+  }
+
+  /* one line: "Sab 21:40" */
+  .hud-clock__text {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: baseline;
+    gap: 0.25rem;
+  }
+
+  .hud-clock__text b {
+    font-size: 0.875rem;
+  }
+
+  .hud-clock__text small {
+    font-size: 0.75rem;
+    color: var(--hud-ink);
+  }
+
+  /* the level shows as its pill alone (progress is one tap away), so the name keeps its room */
+  .hud-rep {
+    padding: 0.3125rem;
+  }
+
+  .hud-rep__body {
+    display: none;
+  }
+
+  .hud-clock__phase {
+    display: none;
+  }
+
+  .hud-cal__wd {
+    grid-template-columns: 5rem 1fr;
   }
 }
+
