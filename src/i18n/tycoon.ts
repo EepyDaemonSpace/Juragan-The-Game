@@ -204,6 +204,9 @@ interface Strings {
     readonly pathTitle: string;
     readonly pathStep: string;
     readonly pathDone: string;
+    readonly walkoutPop: string;
+    readonly ratingChip: string;
+    readonly ratingAbout: string;
   };
   readonly facility: Readonly<Record<FacilityId, { readonly name: string; readonly blurb: string }>>;
   readonly lot: Readonly<Record<LotNumber, string>>;
@@ -492,6 +495,9 @@ const id: Strings = {
     pathTitle: "Jalan Juragan",
     pathStep: "Langkah {n} / {total}",
     pathDone: "Semua langkah Jalan Juragan selesai!",
+    walkoutPop: "😠 Kelamaan!",
+    ratingChip: "★ {r}",
+    ratingAbout: "Rating {r} dari {n} ulasan terakhir. Tamu yang menunggu terlalu lama pergi tanpa bayar dan memberi ★1; rating tinggi mendatangkan lebih banyak tamu.",
   },
   facility: {
     kitchen: { name: "Dapur", blurb: "Tiap level menambah kompor. Satu koki per kompor." },
@@ -926,6 +932,9 @@ const en: Strings = {
     pathTitle: "Juragan's Path",
     pathStep: "Step {n} / {total}",
     pathDone: "Every step of Juragan's Path is done!",
+    walkoutPop: "😠 Too slow!",
+    ratingChip: "★ {r}",
+    ratingAbout: "Rated {r} from the last {n} reviews. Guests who wait too long leave without paying and give ★1; a high rating brings more guests.",
   },
   facility: {
     kitchen: { name: "Kitchen", blurb: "Each level adds a stove. One chef cooks per stove." },

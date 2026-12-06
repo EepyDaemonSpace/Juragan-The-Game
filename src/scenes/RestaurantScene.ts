@@ -9,7 +9,8 @@ import { BRANCHES, DISH_BY_ID, LOTS, type DishId } from "@game/tycoon/data";
 import { branchParams, dishPrice, emptyBranch, unlockedDishes, type BranchState } from "@game/tycoon/economy";
 import { formatMoney } from "@game/tycoon/format";
 import { LOT_RECTS, ROOMS, pointInRect, seatsFor, stovesFor, tablesFor, ROOM_BY_ID } from "@game/tycoon/layout";
-import { RestaurantSim, type Agent, type SimConfig } from "@game/tycoon/sim";
+import { RestaurantSim, type Agent, type SimConfig, type SimEvent } from "@game/tycoon/sim";
+import { setResumeSimSource, takeResumeSim } from "@state/resume";
 import { incomeBonus, type GameState } from "@game/tycoon/state";
 import { eventMods } from "@game/tycoon/disasters";
 import { SYSTEM_TICK_SEC } from "@game/tycoon/systems";
@@ -21,16 +22,23 @@ import { personFrame, personKey, walkFrame, type PersonFrame } from "../render/p
 import { preloadCharacterSheets, sliceCharacterSheets } from "../render/peopleSheets";
 import { bakeAssets, placeAsset, pruneTextures, resOf } from "../render/registry";
 import { sizeOf } from "../render/scale";
-import { onLangChange } from "@i18n/tycoon";
+import { S, onLangChange } from "@i18n/tycoon";
 import { WORLD_M as WORLD, carKey, drawCity, type Lane } from "../render/city";
 import { depthAt, fromScreen, toScreen } from "../render/iso";
 import { RestaurantView } from "../render/restaurant";
 import { AmbientLife, type LifeSound } from "./ambient";
-import { TIP_LIFE_SEC, TIP_MULT, rollTip } from "@game/tycoon/progression";
+import { TIP_LIFE_SEC, TIP_MULT, dishStars, rollTip } from "@game/tycoon/progression";
+import { branchRating } from "@game/tycoon/rating";
 import { tipMult } from "@game/tycoon/shop";
 import { playSfx, setLocation, setRushMode, setStreetLevels, vehiclePass, type SfxName } from "../audio/soundscape";
 import { isMotorized, panFor, vehicleFamily } from "../audio/traffic";
 import { DesignOverlay } from "../render/designOverlay";
+
+/** A waiting guest's face as their patience runs down (shapes, not only colour). */
+function patienceFace(a: Agent): string {
+  const used = (a.waited ?? 0) / (a.patience ?? Infinity);
+  return used < 0.5 ? "💭" : used < 0.8 ? "😐" : "😠";
+}
 
 interface AgentView {
   img: Phaser.GameObjects.Image;
@@ -138,7 +146,13 @@ export class RestaurantScene extends Phaser.Scene {
 
     this.syncWithStore(useTycoon.getState().game, true);
     this.unsub = useTycoon.subscribe((s) => this.syncWithStore(s.game, false));
+    // a reload picks the restaurant up where it was (state/resume.ts)
+    setResumeSimSource(() => {
+      const g = useTycoon.getState().game;
+      return g.branches[g.activeBranch] ? { branch: g.activeBranch, snapshot: this.sim.snapshot() } : null;
+    });
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      setResumeSimSource(null);
       this.unsub?.();
       this.designOverlay?.stop();
     });
@@ -163,13 +177,18 @@ export class RestaurantScene extends Phaser.Scene {
     const b = this.activeBranch(g);
     const dishes = unlockedDishes(g.menu);
     const dishPrices: Partial<Record<DishId, number>> = {};
-    for (const id of dishes) dishPrices[id] = dishPrice(DISH_BY_ID[id], g.menu[id] ?? 0);
+    const stars: Partial<Record<DishId, number>> = {};
+    for (const id of dishes) {
+      dishPrices[id] = dishPrice(DISH_BY_ID[id], g.menu[id] ?? 0);
+      stars[id] = dishStars(g.menu[id] ?? 0);
+    }
     return {
       seats: seatsFor(b),
       stoves: stovesFor(b),
       params: branchParams(b, g.menu, g.activeBranch, incomeBonus(g), eventMods(g.activeDisasters, g.activeBranch, Date.now())),
       dishes,
       dishPrices,
+      dishStars: stars,
       branch: g.activeBranch,
     };
   }
@@ -178,7 +197,9 @@ export class RestaurantScene extends Phaser.Scene {
     const b = this.activeBranch(g);
     const branchKey = g.activeBranch;
     const events = g.activeDisasters.filter((e) => e.branchId === branchKey).map((e) => `${e.type}@${e.endsAt}`);
-    const layoutKey = JSON.stringify([b.lots, b.facilities, b.chefs, b.waiters, g.menu, g.profile?.name, events]);
+    // the rating changes arrivals, so the sim takes new params when it moves by a tenth of a star
+    const rating = Math.round(branchRating(b.reviews) * 10);
+    const layoutKey = JSON.stringify([b.lots, b.facilities, b.chefs, b.waiters, g.menu, g.profile?.name, events, rating]);
     if (!force && branchKey === this.branchKey && layoutKey === this.layoutKey) return;
 
     const branchChanged = force || branchKey !== this.branchKey;
@@ -209,6 +230,7 @@ export class RestaurantScene extends Phaser.Scene {
       this.rushOn = false;
       this.clearTips();
       setLocation(branchKey);
+      this.resumeSim(g);
     } else {
       this.sim.setConfig(this.simConfig(g));
       // Hiring and menu changes have their own sounds in the HUD; this is for rooms and land.
@@ -400,43 +422,7 @@ export class RestaurantScene extends Phaser.Scene {
       useTycoon.getState().tickSystems();
     }
 
-    let paid = 0;
-    let guests = 0;
-    let vipGuests = 0;
-    for (const e of events) {
-      if (e.type === "paid") {
-        paid += e.amount;
-        guests += 1;
-        if (e.vip) vipGuests += 1;
-        this.coinPop(e.x, e.y, e.amount);
-        playSfx(e.vip ? "cashier" : "coin", this.sfxAt(e.x, e.y));
-        this.maybeTip(e.x, e.y, e.amount, e.vip ?? false);
-      } else if (e.type === "ordered") {
-        const guest = this.sim.agents.get(e.guestId);
-        playSfx("order", guest ? this.sfxAt(guest.x, guest.y) : {});
-
-        // Track order statistics
-        const state = useTycoon.getState().game;
-        const hour = new Date().getHours();
-        const updated = recordOrderByHour(recordDishSale(state, e.dish), hour);
-        useTycoon.setState({ game: updated });
-        useTycoon.getState().recordPlay({ sell: 1, dish: e.dish });
-      } else if (e.type === "rush-start") {
-        playSfx("rush");
-        setRushMode(true);
-        this.rushOn = true;
-        emit("rush", { rush: { id: e.id, endsIn: e.endsIn } });
-      } else if (e.type === "rush-end") {
-        playSfx("rushEnd");
-        setRushMode(false);
-        this.rushOn = false;
-        emit("rush", { rush: null });
-      }
-    }
-    if (paid > 0 || guests > 0) {
-      useTycoon.getState().earn(paid, guests, { vip: vipGuests, rush: this.rushOn ? guests : 0 });
-      emit("earned", { amount: paid });
-    }
+    this.applySimEvents(events);
 
     this.bgTimer += dt;
     if (this.bgTimer >= 1) {
@@ -490,6 +476,77 @@ export class RestaurantScene extends Phaser.Scene {
       playSfx("flock", opts);
     } else {
       playSfx("shutter", { ...opts, gain: opts.gain * 0.6 });
+    }
+  }
+
+  /**
+   * After a reload: put back the guests, orders and rush that were on screen, then play
+   * the seconds the reload took (state/resume.ts). Only once, for the branch it was taken in.
+   */
+  private resumeSim(g: GameState): void {
+    const kept = takeResumeSim(g.activeBranch);
+    if (!kept || !g.branches[g.activeBranch]) return;
+    try {
+      if (!this.sim.restore(kept.sim.snapshot)) return;
+    } catch (err) {
+      console.warn("[resume] restaurant snapshot unusable, starting fresh", err);
+      this.sim = new RestaurantSim(this.simConfig(g));
+      return;
+    }
+    const rush = this.sim.rush;
+    if (rush) {
+      setRushMode(true);
+      this.rushOn = true;
+      emit("rush", { rush: { id: rush.id, endsIn: rush.endsIn } });
+    }
+    this.applySimEvents(this.sim.fastForward(kept.elapsedSec));
+  }
+
+  /** Sim events into money, missions, reviews, sounds and pops (each frame, and restored time). */
+  private applySimEvents(events: readonly SimEvent[]): void {
+    let paid = 0;
+    let guests = 0;
+    let vipGuests = 0;
+    const reviews: number[] = [];
+    for (const e of events) {
+      if (e.type === "paid") {
+        paid += e.amount;
+        guests += 1;
+        if (e.vip) vipGuests += 1;
+        if (e.review) reviews.push(e.review);
+        this.coinPop(e.x, e.y, e.amount);
+        playSfx(e.vip ? "cashier" : "coin", this.sfxAt(e.x, e.y));
+        this.maybeTip(e.x, e.y, e.amount, e.vip ?? false);
+      } else if (e.type === "ordered") {
+        const guest = this.sim.agents.get(e.guestId);
+        playSfx("order", guest ? this.sfxAt(guest.x, guest.y) : {});
+
+        // Track order statistics
+        const state = useTycoon.getState().game;
+        const hour = new Date().getHours();
+        const updated = recordOrderByHour(recordDishSale(state, e.dish), hour);
+        useTycoon.setState({ game: updated });
+        useTycoon.getState().recordPlay({ sell: 1, dish: e.dish });
+      } else if (e.type === "walkout") {
+        reviews.push(1);
+        this.walkoutPop(e.x, e.y);
+        playSfx("deny", this.sfxAt(e.x, e.y));
+      } else if (e.type === "rush-start") {
+        playSfx("rush");
+        setRushMode(true);
+        this.rushOn = true;
+        emit("rush", { rush: { id: e.id, endsIn: e.endsIn } });
+      } else if (e.type === "rush-end") {
+        playSfx("rushEnd");
+        setRushMode(false);
+        this.rushOn = false;
+        emit("rush", { rush: null });
+      }
+    }
+    if (reviews.length > 0) useTycoon.getState().recordReviews(reviews);
+    if (paid > 0 || guests > 0) {
+      useTycoon.getState().earn(paid, guests, { vip: vipGuests, rush: this.rushOn ? guests : 0 });
+      emit("earned", { amount: paid });
     }
   }
 
@@ -585,7 +642,8 @@ export class RestaurantScene extends Phaser.Scene {
 
   private iconFor(a: Agent): string | null {
     if (a.kind === "guest" && a.dish) {
-      if (a.guestState === "waiting") return `💭${DISH_BY_ID[a.dish].icon}`;
+      if (a.guestState === "waiting") return `${patienceFace(a)}${DISH_BY_ID[a.dish].icon}`;
+      if (a.guestState === "leaving" && a.walkedOut) return "💢";
       if (a.guestState === "eating") return DISH_BY_ID[a.dish].icon;
     }
     if (a.kind === "waiter" && a.carrying) return DISH_BY_ID[a.carrying].icon;
@@ -654,6 +712,24 @@ export class RestaurantScene extends Phaser.Scene {
   private clearTips(): void {
     for (const t of this.tips) t.node.destroy();
     this.tips = [];
+  }
+
+  /** A guest gave up waiting: a short red cue over where they sat. */
+  private walkoutPop(gx: number, gy: number): void {
+    const s = toScreen(gx, gy);
+    const txt = this.add
+      .text(s.x, s.y - 70, S().ui.walkoutPop, {
+        fontFamily: '"Plus Jakarta Sans", system-ui, sans-serif',
+        fontSize: "15px",
+        fontStyle: "bold",
+        color: "#ffffff",
+        backgroundColor: "#c2412d",
+        padding: { x: 6, y: 3 },
+      })
+      .setOrigin(0.5, 0.5)
+      .setResolution(2)
+      .setDepth(5_000_001);
+    this.tweens.add({ targets: txt, y: "-=36", alpha: { from: 1, to: 0 }, delay: 500, duration: 1300, ease: "Cubic.easeOut", onComplete: () => txt.destroy() });
   }
 
   private coinPop(gx: number, gy: number, amount: number): void {

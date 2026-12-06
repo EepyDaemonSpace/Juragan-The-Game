@@ -14,7 +14,7 @@ function fullState(): GameState {
     customersServed: 321,
     activeBranch: "kemang",
     branches: {
-      kemang: { lots: 2, facilities: { kitchen: 3, dining: 4, vip: 1 }, chefs: 3, waiters: 2, satisfaction: 72.5, satisfactionLastUpdated: NOW - 10 },
+      kemang: { lots: 2, facilities: { kitchen: 3, dining: 4, vip: 1 }, chefs: 3, waiters: 2, reviews: [5, 4, 1, 5] },
     },
     menu: { es_teh: 6, nasi_goreng: 4, kopi_susu: 1 },
     claimedGoals: ["build_kitchen", "build_dining"],
@@ -81,8 +81,12 @@ describe("save round trip", () => {
     expect(s.nextEventCheckAt).toBe(NOW);
   });
 
-  it("a bad satisfaction value is clamped, not trusted", () => {
-    const raw = { branches: { kemang: { lots: 1, satisfaction: 400 } } };
-    expect(parseState(raw, NOW).branches.kemang?.satisfaction).toBe(100);
+  it("keeps only whole 1–5 star reviews, newest 50, and drops the old satisfaction field", () => {
+    const raw = { branches: { kemang: { lots: 1, satisfaction: 72, reviews: [0, 6, 2.5, "5", 3, ...Array(60).fill(4), 5] } } };
+    const b = parseState(raw, NOW).branches.kemang;
+    expect(b?.reviews).toHaveLength(50);
+    expect(b?.reviews?.at(-1)).toBe(5);
+    expect(b?.reviews?.every((r) => Number.isInteger(r) && r >= 1 && r <= 5)).toBe(true);
+    expect(b && "satisfaction" in b).toBe(false);
   });
 });

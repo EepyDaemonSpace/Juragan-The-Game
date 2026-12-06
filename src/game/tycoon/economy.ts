@@ -7,6 +7,7 @@
  */
 
 import { starMult } from "./progression";
+import { branchRating, ratingFactor } from "./rating";
 import { ambienceMult, type BranchLook } from "./designCatalog";
 import {
   BRANCH_BY_ID,
@@ -33,10 +34,8 @@ export interface BranchState {
   readonly waiters: number;
   /** The player's own look and layout for this branch (designCatalog.ts). */
   readonly look?: BranchLook;
-  /** Customer satisfaction 0–100% (affects price multiplier). */
-  readonly satisfaction?: number;
-  /** Timestamp of last satisfaction update (for decay/refresh logic). */
-  readonly satisfactionLastUpdated?: number;
+  /** Newest guest reviews, 1–5★ (rating.ts); the branch rating and its pull on arrivals come from these. */
+  readonly reviews?: readonly number[];
 }
 
 export type MenuState = Readonly<Partial<Record<DishId, number>>>;
@@ -178,7 +177,9 @@ export function branchParams(b: BranchState, menu: MenuState, branch: BranchId, 
   const billboardMult = has4 ? 1 + 0.5 * Math.log2(level(b, "billboard") + 1) : 1;
   const interiorArrivalsMult = 1 + 0.12 * Math.log2(level(b, "interior") + 1);
 
-  const arrivalsPerMin = BASE_ARRIVALS_PER_MIN * parkingMult * billboardMult * interiorArrivalsMult * mods.arrivals;
+  // a well-rated warung draws more guests, a badly rated one fewer (gameplay-loop.md §5.2)
+  const ratingMult = ratingFactor(branchRating(b.reviews));
+  const arrivalsPerMin = BASE_ARRIVALS_PER_MIN * parkingMult * billboardMult * interiorArrivalsMult * ratingMult * mods.arrivals;
 
   const staffSpeed = has4 ? 1 + 0.35 * Math.log2(level(b, "staffroom") + 1) : 1;
   const cookSpeed = (1 + 0.4 * Math.log2(level(b, "tools") + 1)) * staffSpeed * mods.cookSpeed;
@@ -256,13 +257,7 @@ export function ratePerMin(b: BranchState, menu: MenuState, branch: BranchId, bo
   if (t.served <= 0) return 0;
   const vipShare = p.seats.total > 0 ? p.seats.vip / p.seats.total : 0;
   const avgBill = p.avgPrice * p.priceMult * (1 + vipShare * (VIP_PRICE_MULT - 1));
-
-  // Apply satisfaction multiplier (from satisfaction.ts)
-  // Default to 100% satisfaction if not set (no penalty for new players)
-  const satisfaction = b.satisfaction ?? 100;
-  const satisfactionMult = satisfaction >= 65 ? 1.0 : 0.95 - ((65 - satisfaction) / 65) * 0.15;
-
-  return t.served * avgBill * satisfactionMult;
+  return t.served * avgBill;
 }
 
 export function offlineCapHours(b: BranchState): number {

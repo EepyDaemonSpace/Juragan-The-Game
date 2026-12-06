@@ -28,6 +28,7 @@ import {
   initialState,
   openBranch,
   homeBranch,
+  recordReviews,
   switchBranch,
   upgradeDish,
   type ActionResult,
@@ -39,6 +40,7 @@ import { applySignature, applyStyle, buyStyle, deleteSignature, moveDecor, moveS
 import type { DecorId, DesignRoom, GridPt, StyleKind, TableRoom } from "@game/tycoon/designCatalog";
 import { eventMods, type DisasterEvent } from "@game/tycoon/disasters";
 import { advanceSystems } from "@game/tycoon/systems";
+import { readResume, writeResume } from "./resume";
 import { claimMission, recordPlay, rerollMission, type MissionMetric, type PlayProgress } from "@game/tycoon/missions";
 
 export interface OfflineReport {
@@ -74,12 +76,14 @@ interface StoreShape {
   earn: (amount: number, guests: number, extra?: PlayProgress) => void;
   /** Play progress that isn't money: dishes sold. */
   recordPlay: (p: PlayProgress) => void;
+  /** Guest reviews from the branch on screen (1★ for each walk-out). */
+  recordReviews: (stars: readonly number[]) => void;
   earnTip: (amount: number) => void;
   /** Background branches earn their estimated rate while you watch another. */
   tickBackground: (dtSec: number) => void;
   /** Update play time statistics. */
   tickPlayTime: (dtSec: number) => void;
-  /** Advance satisfaction and events: one state transition (gameplay-loop.md §0.1 B). */
+  /** Advance events and daily missions: one state transition (gameplay-loop.md §0.1 B). */
   tickSystems: () => void;
   claimOffline: () => void;
   claimDaily: () => boolean;
@@ -158,6 +162,12 @@ export const useTycoon = create<StoreShape>((set, get) => {
 
     earn(amount, guests, extra = {}) {
       set({ game: settle(recordPlay(earn(get().game, amount, guests), { ...extra, serve: guests, earn: amount })) });
+    },
+
+    recordReviews(stars) {
+      const g = get().game;
+      const next = recordReviews(g, g.activeBranch, stars);
+      if (next !== g) set({ game: next });
     },
 
     recordPlay(p) {
@@ -244,7 +254,11 @@ export async function persistTycoon(forceCloud = false): Promise<boolean> {
 }
 
 export async function hydrateTycoon(): Promise<void> {
-  const local = await loadTycoon();
+  const stored = await loadTycoon();
+  // a reload a moment ago kept a newer state than the last autosave (state/resume.ts)
+  const resume = readResume();
+  const kept = resume ? parseState(resume.game) : null;
+  const local = kept && (!stored || kept.lastOnlineAt > stored.lastOnlineAt) ? kept : stored;
   // a signed-in player may have played more recently on another device
   const online = await pullTycoonCloud();
   const saved = online && (!local || online.playedAt > local.lastOnlineAt) ? parseState(online.state) : local;
@@ -270,5 +284,9 @@ export function startAutosave(): void {
   window.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") void persistTycoon();
   });
-  window.addEventListener("pagehide", () => void persistTycoon());
+  window.addEventListener("pagehide", () => {
+    // synchronous, so a reload can't cut it off the way it can the async save below
+    writeResume({ ...useTycoon.getState().game, lastOnlineAt: Date.now() });
+    void persistTycoon();
+  });
 }

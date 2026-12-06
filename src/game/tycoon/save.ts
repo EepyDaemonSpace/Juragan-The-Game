@@ -31,16 +31,18 @@ import {
 import { validDecor } from "./layout";
 import { DisasterType, type DisasterEvent } from "./disasters";
 import { parseMissionDay } from "./missions";
+import { RATING } from "./rating";
 
 const SAVE_KEY = "warung-mimpi:tycoon:v1";
 /**
  * Save format version (design/gdd/gameplay-loop.md §0.1 E).
  * v2: dropped dynamic difficulty (`globalProgression`) and `lastDisasterCheck`; added
- * `eventCooldownUntil` and `nextEventCheckAt`; keeps branch satisfaction and events.
+ * `eventCooldownUntil` and `nextEventCheckAt`; keeps branch satisfaction (until v4) and events.
  * v3: added `missions` (today's Misi Harian with targets, progress and claimed flags).
+ * v4: branch `satisfaction` replaced by `reviews` (the last guest reviews; rating.ts).
  * Older saves parse through the same validators: missing fields take their defaults.
  */
-export const TYCOON_SAVE_VERSION = 3;
+export const TYCOON_SAVE_VERSION = 4;
 
 interface SaveFile {
   readonly version: number;
@@ -68,16 +70,18 @@ function parseBranch(raw: unknown): BranchState | undefined {
     facilities,
     chefs: Math.floor(num(raw.chefs, 0, 0, 100)),
     waiters: Math.floor(num(raw.waiters, 0, 0, 100)),
-    ...(typeof raw.satisfaction === "number" && Number.isFinite(raw.satisfaction) ? { satisfaction: num(raw.satisfaction, 100, 0, 100) } : {}),
-    ...(typeof raw.satisfactionLastUpdated === "number" && Number.isFinite(raw.satisfactionLastUpdated)
-      ? { satisfactionLastUpdated: raw.satisfactionLastUpdated }
-      : {}),
+    ...(Array.isArray(raw.reviews) ? { reviews: parseReviews(raw.reviews) } : {}),
   };
   const look = parseLook(raw.look);
   if (!look) return base;
   // positions are re-checked against the layout rules; anything that no longer fits is dropped
   const withLook: BranchState = { ...base, look };
   return { ...withLook, look: { ...look, decor: validDecor(withLook) ?? [] } };
+}
+
+/** Whole stars 1–5, newest last, at most `RATING.window`. */
+function parseReviews(raw: readonly unknown[]): number[] {
+  return raw.filter((v): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 5).slice(-RATING.window);
 }
 
 /** Keeps only known style ids and well-formed positions; null when there is nothing to keep. */

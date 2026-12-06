@@ -7,14 +7,10 @@
 import { BRANCHES } from "./data";
 import { EVENT_CHECK_MS, EVENT_COOLDOWN_MS, checkStaffBurnout, cooldownKey, isEventActive, type DisasterEvent } from "./disasters";
 import { rollMissionDay } from "./missions";
-import { updateBranchSatisfaction } from "./satisfaction";
 import type { GameState } from "./state";
 
 /** Seconds of simulated time between system ticks (`SAT_TICK_SEC`, §12.6). */
 export const SYSTEM_TICK_SEC = 5;
-
-/** Placeholder wait until the sim reports real waits (§13 Phase 0b, JUR-005). */
-const ASSUMED_WAIT_SEC = 30;
 
 export interface SystemsResult {
   readonly state: GameState;
@@ -25,15 +21,6 @@ export interface SystemsResult {
 export function advanceSystems(s: GameState, now: number, rand: () => number): SystemsResult {
   // a new Misi Harian set at local midnight (only when the date changed)
   let g = rollMissionDay(s, now);
-
-  // satisfaction of the branch on screen (all branches with real metrics: Phase 0b)
-  const here = g.branches[g.activeBranch];
-  if (here) {
-    const next = updateBranchSatisfaction(here, g.menu, ASSUMED_WAIT_SEC);
-    if (Math.abs((here.satisfaction ?? 100) - next) > 1) {
-      g = { ...g, branches: { ...g.branches, [g.activeBranch]: { ...here, satisfaction: next, satisfactionLastUpdated: now } } };
-    }
-  }
 
   // ended events leave, and start their cooldown
   const ended = g.activeDisasters.filter((e) => !isEventActive(e, now));

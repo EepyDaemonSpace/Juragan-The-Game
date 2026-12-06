@@ -50,6 +50,7 @@ import { GOALS, nextGoal, type GoalId } from "@game/tycoon/goals";
 import { MISSION_METRICS, allDoneBonus, missionDone, type Mission, type MissionMetric } from "@game/tycoon/missions";
 import { branchCount, cityUnlocked, incomeBonus, isVisiting, totalIncomePerMin, type Failure, type GameState } from "@game/tycoon/state";
 import { BURNOUT, eventMods, isEventActive } from "@game/tycoon/disasters";
+import { branchRating } from "@game/tycoon/rating";
 import { SHOP_BY_ID, SHOP_ITEMS, canBuy, itemCash, type ShopItem, type ShopItemId } from "@game/tycoon/shop";
 import { paymentProvider, priceLabel } from "@game/tycoon/payments";
 import { DAILY_MINUTES, REP_MAX, STAR_LEVELS, dailyGift, dailyStatus, dishStars, nextStarLevel, repBonus, repLevel, repProgress, repTitleIndex } from "@game/tycoon/progression";
@@ -453,7 +454,7 @@ export class Hud {
     this.brand.title = s.mapButton;
     this.brand.innerHTML = `
       <img class="hud-brand__mark" src="/assets/brand/juragan-logo.png" alt="" width="40" height="40" />
-      <span class="hud-brand__text"><b data-warung-name>Juragan</b><small>${icon("pin")}<span data-branch></span></small></span>`;
+      <span class="hud-brand__text"><span class="hud-brand__name"><b data-warung-name>Juragan</b><span class="hud-rating" data-rating hidden></span></span><small>${icon("pin")}<span data-branch></span></small></span>`;
     const tool = (action: string, name: IconName, label: string): string =>
       `<button type="button" class="hud-tool" data-action="${action}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${icon(name)}</button>`;
     this.stats.innerHTML = `
@@ -615,6 +616,16 @@ export class Hud {
     setText(this.top.querySelector("[data-branch]"), `${def.name}, ${CITY_BY_ID[def.city].name}`);
     setText(this.top.querySelector("[data-money]"), formatMoney(g.money));
     setText(this.top.querySelector("[data-warung-name]"), g.profile?.name ?? "Juragan");
+    const ratingChip = this.top.querySelector<HTMLElement>("[data-rating]");
+    const here = g.branches[g.activeBranch];
+    if (ratingChip) {
+      ratingChip.hidden = !here;
+      if (here) {
+        const r = branchRating(here.reviews).toFixed(1);
+        setText(ratingChip, fmt(s.ui.ratingChip, { r }));
+        ratingChip.title = fmt(s.ui.ratingAbout, { r, n: here.reviews?.length ?? 0 });
+      }
+    }
     setText(this.top.querySelector("[data-rate]"), formatMoney(totalRate(g)))
 
     // reputation and today's gift

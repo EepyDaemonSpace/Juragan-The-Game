@@ -40,6 +40,7 @@ import { checkName, isGender, type Profile } from "./profile";
 import { dailyGift, dailyStatus, dayKey, levelUpGift, repBonus, repLevel, type DailyState } from "./progression";
 import { recordTip } from "./statistics";
 import { eventMods, type DisasterEvent } from "./disasters";
+import { addReviews } from "./rating";
 import type { SpotIssue } from "./layout";
 import type { Signature } from "./designCatalog";
 import type { MissionDay } from "./missions";
@@ -295,6 +296,13 @@ export function earn(s: GameState, amount: number, guests: number): GameState {
     lifetimeEarned: s.lifetimeEarned + Math.max(0, amount),
     customersServed: s.customersServed + guests,
   };
+}
+
+/** New guest reviews for a branch (rating.ts); a branch the player doesn't own keeps none. */
+export function recordReviews(s: GameState, branchId: BranchId, stars: readonly number[]): GameState {
+  const b = s.branches[branchId];
+  if (!b || stars.length === 0) return s;
+  return { ...s, branches: { ...s.branches, [branchId]: { ...b, reviews: addReviews(b.reviews, stars) } } };
 }
 
 /** Earn money from a tip bubble (also records to statistics). */
