@@ -1,94 +1,139 @@
 import { describe, expect, it } from "vitest";
-import { BURNOUT, DisasterType, EVENT_CHECK_MS, EVENT_COOLDOWN_MS, checkStaffBurnout, eventMods, type DisasterEvent } from "@game/tycoon/disasters";
-import { branchParams, emptyBranch, ratePerMin, type BranchState } from "@game/tycoon/economy";
-import { advanceSystems } from "@game/tycoon/systems";
+import { BURNOUT, DisasterType, FATIGUE, breakSpeed, eventMods, nextFatigue, startBurnout, treatCost, type DisasterEvent } from "@game/tycoon/disasters";
+import { branchParams, ratePerMin, type BranchState } from "@game/tycoon/economy";
+import { canRestBreak, restBreak, treatTeam } from "@game/tycoon/staffCare";
+import { SYSTEM_TICK_SEC, advanceSystems } from "@game/tycoon/systems";
 import { computeOffline, initialState, totalIncomePerMin, type GameState } from "@game/tycoon/state";
 
-const staffed: BranchState = { lots: 1, facilities: { kitchen: 2, dining: 4 }, chefs: 2, waiters: 2 };
-const always = () => 0;
+const fullKitchen: BranchState = { lots: 1, facilities: { kitchen: 6, dining: 4 }, chefs: 6, waiters: 4 };
 const never = () => 0.999;
 
-function game(now = 0): GameState {
-  return { ...initialState(now), money: 1_000_000, branches: { kemang: staffed } };
+function game(now = 0, b: BranchState = fullKitchen): GameState {
+  return { ...initialState(now), money: 1_000_000, branches: { kemang: b } };
 }
 
-function burnout(now: number, branchId: DisasterEvent["branchId"] = "kemang"): DisasterEvent {
-  return { type: DisasterType.STAFF_BURNOUT, branchId, triggeredAt: now, endsAt: now + BURNOUT.durationMs };
+/** Runs systems ticks for `minutes` with the live kitchen at `load`. */
+function run(g: GameState, minutes: number, load: number, from = 0) {
+  let state = g;
+  const started: DisasterEvent[] = [];
+  const warnings: number[] = [];
+  for (let t = 0; t < minutes * 60; t += SYSTEM_TICK_SEC) {
+    const r = advanceSystems(state, from + t * 1000, never, { branch: "kemang", load });
+    state = r.state;
+    started.push(...r.started);
+    warnings.push(...r.warnings.map((w) => w.level));
+  }
+  return { state, started, warnings };
 }
 
-describe("staff burnout", () => {
-  it("never strikes a branch with no staff", () => {
-    expect(checkStaffBurnout(emptyBranch(), "kemang", 0, always)).toBeNull();
+describe("kitchen fatigue", () => {
+  it("never fills in a quiet kitchen, so an empty warung can't burn out", () => {
+    for (const load of [0, 0.15, 0.4, 0.59]) {
+      const r = run(game(), 60, load);
+      expect(r.started).toEqual([]);
+      expect(r.state.kitchenFatigue.kemang ?? 0).toBe(0);
+    }
   });
 
-  it("strikes when the roll is under staff × chance, and lasts its duration", () => {
-    const e = checkStaffBurnout(staffed, "kemang", 1_000, always);
-    expect(e).toEqual({ type: DisasterType.STAFF_BURNOUT, branchId: "kemang", triggeredAt: 1_000, endsAt: 1_000 + BURNOUT.durationMs });
-    expect(checkStaffBurnout(staffed, "kemang", 1_000, never)).toBeNull();
+  it("a flat-out kitchen burns out after 2.5 minutes, warning at 70 and 90 first", () => {
+    const r = run(game(), 2.5 + SYSTEM_TICK_SEC / 60, 1);
+    expect(r.warnings).toEqual([70, 90]);
+    expect(r.started).toHaveLength(1);
+    expect(r.started[0]?.type).toBe(DisasterType.STAFF_BURNOUT);
+    expect(run(game(), 2.4, 1).started).toEqual([]);
   });
 
-  it("slows cooking only in its own branch and only while active", () => {
-    const events = [burnout(0)];
-    expect(eventMods(events, "kemang", 10).cookSpeed).toBeCloseTo(BURNOUT.cookSpeedMult);
-    expect(eventMods(events, "monas", 10).cookSpeed).toBe(1);
-    expect(eventMods(events, "kemang", BURNOUT.durationMs).cookSpeed).toBe(1);
+  it("fills at half speed at load 0.8 and drains when the rush is over", () => {
+    expect(nextFatigue(0, 0.8, 60)).toBeCloseTo(FATIGUE.fillPerMin / 2);
+    expect(nextFatigue(50, 0.2, 60)).toBeCloseTo(50 - FATIGUE.drainPerMin);
+    expect(nextFatigue(50, 0.5, 60)).toBeCloseTo(50 - FATIGUE.drainPerMin / 2);
   });
 
-  it("reaches the cooking speed the sim, background income and the flow chart use", () => {
-    const g = game();
-    const calm = branchParams(staffed, g.menu, "kemang", 1);
-    const tired = branchParams(staffed, g.menu, "kemang", 1, eventMods([burnout(0)], "kemang", 10));
-    expect(tired.cookSpeed).toBeCloseTo(calm.cookSpeed * BURNOUT.cookSpeedMult);
-    expect(ratePerMin(staffed, g.menu, "kemang", 1, eventMods([burnout(0)], "kemang", 10))).toBeLessThanOrEqual(ratePerMin(staffed, g.menu, "kemang", 1));
+  it("a staff room slows filling and speeds draining", () => {
+    expect(nextFatigue(0, 1, 60, 2)).toBeLessThan(nextFatigue(0, 1, 60, 0));
+    expect(nextFatigue(50, 0, 60, 2)).toBeLessThan(nextFatigue(50, 0, 60, 0));
+  });
+
+  it("a branch with no chefs never fills", () => {
+    const r = run(game(0, { ...fullKitchen, chefs: 0 }), 10, 1);
+    expect(r.started).toEqual([]);
+  });
+
+  it("when a burnout ends the meter drops to its after-burnout level", () => {
+    const burnt = { ...game(), activeDisasters: [startBurnout("kemang", 0)], kitchenFatigue: { kemang: 100 } };
+    const after = advanceSystems(burnt, BURNOUT.durationMs, never, { branch: "kemang", load: 0 }).state;
+    expect(after.activeDisasters).toEqual([]);
+    // the same tick then rests one tick's worth
+    expect(after.kitchenFatigue.kemang).toBeCloseTo(FATIGUE.afterBurnout - (FATIGUE.drainPerMin * SYSTEM_TICK_SEC) / 60);
   });
 });
 
-describe("systems tick", () => {
-  it("a fresh game never starts an event on its first minutes when the dice say no", () => {
-    let g = initialState(0);
-    for (let t = 0; t <= 10 * 60_000; t += 5_000) g = advanceSystems(g, t, never).state;
-    expect(g.activeDisasters).toEqual([]);
+describe("answering fatigue and burnout", () => {
+  it("a rotating break is offered from 70% fatigue, ends a burnout, and slows the kitchen only by one resting chef", () => {
+    expect(canRestBreak({ ...game(), kitchenFatigue: { kemang: 50 } }, "kemang", 0)).toBe(false);
+    const tired = { ...game(), kitchenFatigue: { kemang: 75 } };
+    expect(canRestBreak(tired, "kemang", 0)).toBe(true);
+
+    const burnt = { ...game(), activeDisasters: [startBurnout("kemang", 0)], kitchenFatigue: { kemang: 100 } };
+    const r = restBreak(burnt, "kemang", 1_000);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.state.activeDisasters.map((e) => e.type)).toEqual([DisasterType.STAFF_BREAK]);
+    expect(r.state.kitchenFatigue.kemang).toBe(100 - FATIGUE.breakRelief);
+    expect(eventMods(r.state.activeDisasters, "kemang", 2_000).cookSpeed).toBeCloseTo(5 / 6);
+    expect(eventMods(r.state.activeDisasters, "kemang", 1_000 + FATIGUE.breakMs).cookSpeed).toBe(1);
+    expect(restBreak(r.state, "kemang", 2_000)).toMatchObject({ ok: false, reason: "onBreak" });
   });
 
-  it("starts at most one event per branch, and only once per check interval", () => {
-    const first = advanceSystems(game(0), 0, always);
-    expect(first.started).toHaveLength(1);
-    expect(first.state.nextEventCheckAt).toBe(EVENT_CHECK_MS);
-    // the same moment again, and a later tick inside the interval: nothing new
-    expect(advanceSystems(first.state, 0, always).started).toEqual([]);
-    expect(advanceSystems(first.state, EVENT_CHECK_MS - 1, always).started).toEqual([]);
-    // next interval, still active: no second event in the branch
-    expect(advanceSystems(first.state, EVENT_CHECK_MS, always).state.activeDisasters).toHaveLength(1);
+  it("a lone chef's break halves cooking rather than stopping it", () => {
+    expect(breakSpeed(1)).toBe(FATIGUE.breakSpeedFloor);
+    expect(breakSpeed(4)).toBeCloseTo(0.75);
   });
 
-  it("an ended event leaves and can't return until its cooldown passes", () => {
-    let g = advanceSystems(game(0), 0, always).state;
-    const end = BURNOUT.durationMs;
-    g = advanceSystems(g, end, always).state;
-    expect(g.activeDisasters).toEqual([]);
-    expect(Object.values(g.eventCooldownUntil)).toEqual([end + EVENT_COOLDOWN_MS]);
-    g = advanceSystems({ ...g, nextEventCheckAt: end + 1 }, end + 1, always).state;
-    expect(g.activeDisasters).toEqual([]);
-    const after = advanceSystems({ ...g, nextEventCheckAt: end + EVENT_COOLDOWN_MS }, end + EVENT_COOLDOWN_MS, always);
-    expect(after.started).toHaveLength(1);
+  it("treating the team halves the time left once, for its price, and clears the meter when it ends", () => {
+    const burnt = { ...game(), activeDisasters: [startBurnout("kemang", 0)], kitchenFatigue: { kemang: 100 } };
+    const r = treatTeam(burnt, "kemang", 60_000, 50_000);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.state.money).toBe(burnt.money - treatCost(50_000));
+    expect(r.state.activeDisasters[0]?.endsAt).toBe(60_000 + 60_000);
+    expect(treatTeam(r.state, "kemang", 61_000, 50_000)).toMatchObject({ ok: false, reason: "treated" });
+    const ended = advanceSystems(r.state, 120_000, never, { branch: "kemang", load: 0 }).state;
+    expect(ended.kitchenFatigue.kemang).toBe(0);
   });
 
-  it("changes nothing else: money, menu, branches and stats come through untouched", () => {
-    const before = { ...game(0), money: 123_456, customersServed: 77 };
-    const after = advanceSystems(before, 0, always).state;
-    expect(after.money).toBe(123_456);
-    expect(after.customersServed).toBe(77);
-    expect(after.menu).toBe(before.menu);
-    expect(after.stats).toBe(before.stats);
+  it("treating needs money and a burnout", () => {
+    expect(treatTeam(game(), "kemang", 0, 50_000)).toMatchObject({ ok: false, reason: "notTired" });
+    const broke = { ...game(), money: 0, activeDisasters: [startBurnout("kemang", 0)] };
+    expect(treatTeam(broke, "kemang", 1, 50_000)).toMatchObject({ ok: false, reason: "noMoney" });
   });
 });
 
 describe("events and income", () => {
+  it("burnout slows cooking in its own branch only, through the shared params", () => {
+    const events = [startBurnout("kemang", 0)];
+    expect(eventMods(events, "kemang", 10).cookSpeed).toBeCloseTo(BURNOUT.cookSpeedMult);
+    expect(eventMods(events, "monas", 10).cookSpeed).toBe(1);
+    const g = game();
+    const calm = branchParams(fullKitchen, g.menu, "kemang", 1);
+    const tired = branchParams(fullKitchen, g.menu, "kemang", 1, eventMods(events, "kemang", 10));
+    expect(tired.cookSpeed).toBeCloseTo(calm.cookSpeed * BURNOUT.cookSpeedMult);
+    expect(ratePerMin(fullKitchen, g.menu, "kemang", 1, eventMods(events, "kemang", 10))).toBeLessThanOrEqual(ratePerMin(fullKitchen, g.menu, "kemang", 1));
+  });
+
   it("the live rate includes events; reward sizing and offline earnings do not", () => {
-    const g = { ...game(0), activeDisasters: [burnout(0)] };
+    const g = { ...game(0), activeDisasters: [startBurnout("kemang", 0)] };
     expect(totalIncomePerMin(g, 10)).toBeLessThanOrEqual(totalIncomePerMin(g));
     const away = { ...g, lastOnlineAt: 0 };
     const calm = { ...away, activeDisasters: [] };
     expect(computeOffline(away, 3_600_000).amount).toBe(computeOffline(calm, 3_600_000).amount);
+  });
+
+  it("changes nothing else: money, menu and stats come through untouched", () => {
+    const before = { ...game(0), money: 123_456, customersServed: 77 };
+    const after = advanceSystems(before, 0, never, { branch: "kemang", load: 1 }).state;
+    expect(after.money).toBe(123_456);
+    expect(after.menu).toBe(before.menu);
+    expect(after.stats).toBe(before.stats);
   });
 });

@@ -190,6 +190,17 @@ interface Strings {
     readonly eventBurnoutTitle: string;
     readonly eventBurnoutEffect: string;
     readonly eventBurnoutFix: string;
+    readonly eventBurnoutFixFull: string;
+    readonly eventBurnoutTight: string;
+    readonly eventBurnoutLoose: string;
+    readonly eventBreakTitle: string;
+    readonly eventBreakFix: string;
+    readonly fatigueTitle: string;
+    readonly fatigueFix: string;
+    readonly fatigueWarn: string;
+    readonly fatigueLabel: string;
+    readonly actionBreak: string;
+    readonly actionTreat: string;
     readonly eventLeft: string;
     readonly eventStarted: string;
     readonly localSaveFailed: string;
@@ -521,7 +532,18 @@ const id: Strings = {
     tapToOpen: "ketuk untuk membuka cabang",
     eventBurnoutTitle: "Staf kelelahan",
     eventBurnoutEffect: "Masak {pct}% lebih lambat",
-    eventBurnoutFix: "Tambah koki agar beban terbagi, atau tunggu sampai pulih.",
+    eventBurnoutFix: "Istirahatkan bergantian, traktir tim, atau tambah koki.",
+    eventBurnoutFixFull: "Dapur sudah penuh: istirahatkan bergantian atau traktir tim.",
+    eventBurnoutTight: "Dapur jadi hambatan sekarang.",
+    eventBurnoutLoose: "Dapur masih longgar: efeknya kecil.",
+    eventBreakTitle: "Koki istirahat bergantian",
+    eventBreakFix: "Kelelahan sudah turun; dapur kembali normal setelah istirahat.",
+    fatigueTitle: "Koki mulai lelah · {pct}%",
+    fatigueFix: "Dapur sibuk terus. Beri istirahat sebelum mereka kelelahan.",
+    fatigueWarn: "Koki di {branch} mulai lelah ({pct}%)",
+    fatigueLabel: "Lelah dapur",
+    actionBreak: "Istirahat 30 dtk",
+    actionTreat: "Traktir tim · {cost}",
     eventLeft: "sisa {time}",
     eventStarted: "{title} di {branch}!",
     localSaveFailed: "Gagal menyimpan di perangkat ini. Kami coba lagi otomatis.",
@@ -644,6 +666,9 @@ const id: Strings = {
     badSpot: "Tidak bisa ditaruh di situ",
     noItem: "Barang itu tidak ada",
     rerollUsed: "Ganti misi sudah dipakai hari ini",
+    notTired: "Koki belum lelah",
+    onBreak: "Koki sedang istirahat",
+    treated: "Tim sudah ditraktir",
   },
   missing: {
     kitchen: "Bangun dapur",
@@ -1008,7 +1033,18 @@ const en: Strings = {
     tapToOpen: "tap to open a branch",
     eventBurnoutTitle: "Staff burnout",
     eventBurnoutEffect: "Cooking {pct}% slower",
-    eventBurnoutFix: "Hire another chef to share the load, or wait it out.",
+    eventBurnoutFix: "Rotate breaks, treat the team, or hire another chef.",
+    eventBurnoutFixFull: "The kitchen is full: rotate breaks or treat the team.",
+    eventBurnoutTight: "The kitchen is the bottleneck right now.",
+    eventBurnoutLoose: "The kitchen has room to spare: little effect for now.",
+    eventBreakTitle: "Chefs taking turns to rest",
+    eventBreakFix: "Fatigue is already down; the kitchen is back to normal after the break.",
+    fatigueTitle: "Chefs getting tired · {pct}%",
+    fatigueFix: "The kitchen has been flat out. Give them a break before they burn out.",
+    fatigueWarn: "Chefs at {branch} are getting tired ({pct}%)",
+    fatigueLabel: "Kitchen fatigue",
+    actionBreak: "Break 30s",
+    actionTreat: "Treat the team · {cost}",
     eventLeft: "{time} left",
     eventStarted: "{title} at {branch}!",
     localSaveFailed: "Couldn't save on this device. Retrying automatically.",
@@ -1131,6 +1167,9 @@ const en: Strings = {
     badSpot: "It can't go there",
     noItem: "That item doesn't exist",
     rerollUsed: "Today's swap is already used",
+    notTired: "The chefs aren't tired yet",
+    onBreak: "The chefs are already on a break",
+    treated: "The team has already been treated",
   },
   missing: {
     kitchen: "Build a kitchen",

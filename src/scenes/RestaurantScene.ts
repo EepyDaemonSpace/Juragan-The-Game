@@ -124,6 +124,9 @@ export class RestaurantScene extends Phaser.Scene {
   private bgTimer = 0;
   // starts full so the first frame ticks systems (today's missions appear at once)
   private systemsTimer = SYSTEM_TICK_SEC;
+  /** Chef time and busy (cooking) chef time since the last systems tick: the kitchen load (§10.3.1). */
+  private chefSec = 0;
+  private busyChefSec = 0;
   /** A rush is running in this sim (guests served now count for rush missions). */
   private rushOn = false;
   /** The rush on screen as a challenge (gameplay-loop.md §10.2.1); null outside rushes. */
@@ -460,9 +463,18 @@ export class RestaurantScene extends Phaser.Scene {
     const dt = this.sim.advancedSec;
 
     this.systemsTimer += dt;
+    for (const a of this.sim.agents.values()) {
+      if (a.kind !== "chef") continue;
+      this.chefSec += dt;
+      if (a.cooking) this.busyChefSec += dt;
+    }
     if (this.systemsTimer >= SYSTEM_TICK_SEC) {
       this.systemsTimer = 0;
-      useTycoon.getState().tickSystems();
+      const branch = useTycoon.getState().game.activeBranch;
+      const load = this.chefSec > 0 ? this.busyChefSec / this.chefSec : 0;
+      this.chefSec = 0;
+      this.busyChefSec = 0;
+      useTycoon.getState().tickSystems({ branch, load });
     }
 
     if (this.challenge) this.setChallenge(tickChallenge(this.challenge, dt));

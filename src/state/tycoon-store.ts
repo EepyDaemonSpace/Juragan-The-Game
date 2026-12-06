@@ -41,7 +41,8 @@ import { updatePlayTime } from "@game/tycoon/statistics";
 import { applySignature, applyStyle, buyStyle, deleteSignature, moveDecor, moveStove, moveTable, placeDecor, removeDecor, resetLayout, saveSignature } from "@game/tycoon/design";
 import type { DecorId, DesignRoom, GridPt, StyleKind, TableRoom } from "@game/tycoon/designCatalog";
 import { eventMods, type DisasterEvent } from "@game/tycoon/disasters";
-import { advanceSystems } from "@game/tycoon/systems";
+import { advanceSystems, type FatigueWarning, type LiveLoad } from "@game/tycoon/systems";
+import { restBreak, treatTeam } from "@game/tycoon/staffCare";
 import { readResume, writeResume } from "./resume";
 import { applyChallengeResult, payStake, type ChallengeResult } from "@game/tycoon/rushChallenge";
 import { claimMission, recordPlay, rerollMission, type MissionMetric, type PlayProgress } from "@game/tycoon/missions";
@@ -95,7 +96,11 @@ interface StoreShape {
   /** Update play time statistics. */
   tickPlayTime: (dtSec: number) => void;
   /** Advance events and daily missions: one state transition (gameplay-loop.md §0.1 B). */
-  tickSystems: () => void;
+  tickSystems: (live?: LiveLoad) => void;
+  /** Rotate breaks in the branch on screen: one chef rests 30 s, fatigue falls, a burnout ends (§10.3.1). */
+  restBreak: () => boolean;
+  /** Treat the team in the branch on screen: a burnout's remaining time halves, for a price. */
+  treatTeam: () => boolean;
   claimOffline: () => void;
   claimDaily: () => boolean;
   /** Apply a purchase the payment provider confirmed; returns the in-game money it gave. */
@@ -219,14 +224,23 @@ export const useTycoon = create<StoreShape>((set, get) => {
       set({ game: updatePlayTime(get().game, dtSec) });
     },
 
-    tickSystems() {
+    tickSystems(live) {
       const started: DisasterEvent[] = [];
+      const warnings: FatigueWarning[] = [];
       set((st) => {
-        const r = advanceSystems(st.game, Date.now(), Math.random);
+        const r = advanceSystems(st.game, Date.now(), Math.random, live);
         started.push(...r.started);
+        warnings.push(...r.warnings);
         return r.state === st.game ? st : { game: r.state };
       });
       for (const e of started) emit("disaster", { type: e.type, branchId: e.branchId, endsAt: e.endsAt });
+      for (const w of warnings) emit("fatigue", { branchId: w.branchId, level: w.level });
+    },
+    restBreak: () => apply(restBreak(get().game, get().game.activeBranch, Date.now())),
+    treatTeam() {
+      const g = get().game;
+      const b = g.branches[g.activeBranch];
+      return apply(treatTeam(g, g.activeBranch, Date.now(), b ? ratePerMin(b, g.menu, g.activeBranch, incomeBonus(g)) : 0));
     },
 
     claimOffline() {

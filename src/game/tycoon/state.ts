@@ -100,6 +100,8 @@ export interface GameState {
   readonly worldMinutes: number;
   /** The current game day's counters for the day summary. */
   readonly dayStats: DayStats;
+  /** Kitchen fatigue 0–100 per branch; burnout when full (disasters.ts, §10.3.1). */
+  readonly kitchenFatigue: Readonly<Partial<Record<BranchId, number>>>;
 }
 
 export type ReasonCode =
@@ -125,7 +127,10 @@ export type ReasonCode =
   | "styleLocked"
   | "badSpot"
   | "noItem"
-  | "rerollUsed";
+  | "rerollUsed"
+  | "notTired"
+  | "onBreak"
+  | "treated";
 
 export interface Failure {
   readonly ok: false;
@@ -174,6 +179,7 @@ export function initialState(now: number = Date.now()): GameState {
     missions: null,
     worldMinutes: CLOCK.startMinutes,
     dayStats: emptyDayStats(1),
+    kitchenFatigue: {},
   };
 }
 
