@@ -14,6 +14,10 @@ import {
   countServingsAvailable,
   consumeIngredients,
   recommendReorder,
+  getBranchStock,
+  updateBranchStock,
+  getStockOutPolicy,
+  isDishHabis,
   type StockBatch,
   type IngredientId,
 } from "@game/tycoon/ingredients";
@@ -549,5 +553,168 @@ describe("recommendReorder (§9 lines 3170-3171)", () => {
     // Beras needs ~12.25 kg × 12000 Rp/kg ≈ 147,000 Rp
     expect(beras?.estimatedCost).toBeGreaterThan(140_000);
     expect(beras?.estimatedCost).toBeLessThan(160_000);
+  });
+});
+
+describe("Branch integration (§9 T2 MVP)", () => {
+  describe("getBranchStock", () => {
+    it("returns stock array from branch", () => {
+      const branch = {
+        stock: [
+          { ingredientId: "beras" as const, quantity: 10, quality: 1.0, receivedDay: 1, expiresDay: 91, storageType: "kering" as const, unitCost: 12_000 },
+        ],
+      };
+
+      const stock = getBranchStock(branch);
+      expect(stock).toHaveLength(1);
+      expect(stock[0].ingredientId).toBe("beras");
+    });
+
+    it("returns empty array when no stock", () => {
+      const branch = {};
+      expect(getBranchStock(branch)).toEqual([]);
+    });
+
+    it("returns a copy, not the original array", () => {
+      const original: StockBatch[] = [
+        { ingredientId: "beras", quantity: 10, quality: 1.0, receivedDay: 1, expiresDay: 91, storageType: "kering", unitCost: 12_000 },
+      ];
+      const branch = { stock: original };
+
+      const stock = getBranchStock(branch);
+      stock.push({ ingredientId: "telur", quantity: 20, quality: 1.0, receivedDay: 1, expiresDay: 22, storageType: "dingin", unitCost: 2_500 });
+
+      expect(branch.stock).toHaveLength(1); // original unchanged
+    });
+  });
+
+  describe("updateBranchStock", () => {
+    it("returns new branch with updated stock", () => {
+      const branch = {
+        lots: 1,
+        stock: [
+          { ingredientId: "beras" as const, quantity: 10, quality: 1.0, receivedDay: 1, expiresDay: 91, storageType: "kering" as const, unitCost: 12_000 },
+        ],
+      };
+
+      const newBatches: StockBatch[] = [
+        { ingredientId: "telur", quantity: 20, quality: 1.0, receivedDay: 1, expiresDay: 22, storageType: "dingin", unitCost: 2_500 },
+      ];
+
+      const updated = updateBranchStock(branch, newBatches);
+
+      expect(updated.stock).toHaveLength(1);
+      expect(updated.stock?.[0].ingredientId).toBe("telur");
+      expect(updated.lots).toBe(1); // other fields preserved
+    });
+
+    it("does not mutate original branch", () => {
+      const branch = {
+        lots: 1,
+        stock: [
+          { ingredientId: "beras" as const, quantity: 10, quality: 1.0, receivedDay: 1, expiresDay: 91, storageType: "kering" as const, unitCost: 12_000 },
+        ],
+      };
+
+      const newBatches: StockBatch[] = [];
+      updateBranchStock(branch, newBatches);
+
+      expect(branch.stock).toHaveLength(1); // unchanged
+    });
+  });
+
+  describe("getStockOutPolicy", () => {
+    it("returns dish-specific policy", () => {
+      const branch = {
+        stockOutPolicy: {
+          nasi_goreng: "emergency_buy" as const,
+        },
+      };
+
+      expect(getStockOutPolicy(branch, "nasi_goreng")).toBe("emergency_buy");
+    });
+
+    it("returns default stop_selling when not set", () => {
+      const branch = {};
+      expect(getStockOutPolicy(branch, "nasi_goreng")).toBe("stop_selling");
+    });
+
+    it("returns default for dish not in policy map", () => {
+      const branch = {
+        stockOutPolicy: {
+          nasi_goreng: "emergency_buy" as const,
+        },
+      };
+
+      expect(getStockOutPolicy(branch, "es_teh")).toBe("stop_selling");
+    });
+  });
+
+  describe("isDishHabis (§9 honest Habis)", () => {
+    it("returns true when stop_selling and ingredients insufficient", () => {
+      const branch = {
+        stock: [
+          { ingredientId: "beras" as const, quantity: 0.1, quality: 1.0, receivedDay: 1, expiresDay: 91, storageType: "kering" as const, unitCost: 12_000 },
+        ],
+        stockOutPolicy: {
+          nasi_goreng: "stop_selling" as const,
+        },
+      };
+
+      // Nasi Goreng needs 0.15 beras, only 0.1 available
+      expect(isDishHabis("nasi_goreng", branch, 1)).toBe(true);
+    });
+
+    it("returns false when ingredients sufficient", () => {
+      const branch = {
+        stock: [
+          { ingredientId: "beras" as const, quantity: 10, quality: 1.0, receivedDay: 1, expiresDay: 91, storageType: "kering" as const, unitCost: 12_000 },
+          { ingredientId: "telur" as const, quantity: 50, quality: 1.0, receivedDay: 1, expiresDay: 22, storageType: "dingin" as const, unitCost: 2_500 },
+          { ingredientId: "minyak" as const, quantity: 2, quality: 1.0, receivedDay: 1, expiresDay: 181, storageType: "kering" as const, unitCost: 15_000 },
+          { ingredientId: "bumbu" as const, quantity: 5, quality: 1.0, receivedDay: 1, expiresDay: 61, storageType: "kering" as const, unitCost: 8_000 },
+        ],
+        stockOutPolicy: {
+          nasi_goreng: "stop_selling" as const,
+        },
+      };
+
+      expect(isDishHabis("nasi_goreng", branch, 1)).toBe(false);
+    });
+
+    it("returns false when policy is not stop_selling", () => {
+      const branch = {
+        stock: [
+          { ingredientId: "beras" as const, quantity: 0.1, quality: 1.0, receivedDay: 1, expiresDay: 91, storageType: "kering" as const, unitCost: 12_000 },
+        ],
+        stockOutPolicy: {
+          nasi_goreng: "emergency_buy" as const,
+        },
+      };
+
+      // Insufficient stock, but emergency buy policy means no Habis
+      expect(isDishHabis("nasi_goreng", branch, 1)).toBe(false);
+    });
+
+    it("returns false for dishes with no ingredients", () => {
+      const branch = {
+        stock: [],
+        stockOutPolicy: {
+          kopi_susu: "stop_selling" as const,
+        },
+      };
+
+      expect(isDishHabis("kopi_susu", branch, 1)).toBe(false);
+    });
+
+    it("uses default stop_selling policy when not specified", () => {
+      const branch = {
+        stock: [
+          { ingredientId: "beras" as const, quantity: 0.05, quality: 1.0, receivedDay: 1, expiresDay: 91, storageType: "kering" as const, unitCost: 12_000 },
+        ],
+      };
+
+      // No policy specified = default stop_selling, insufficient stock = Habis
+      expect(isDishHabis("nasi_goreng", branch, 1)).toBe(true);
+    });
   });
 });

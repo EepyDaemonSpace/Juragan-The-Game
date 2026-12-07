@@ -446,3 +446,49 @@ export function recommendReorder(
 
   return recommendations;
 }
+
+// ------------------------------------------------------------ branch integration
+
+/**
+ * Get stock batches from branch state (§9 T2 MVP integration).
+ */
+export function getBranchStock(branch: { readonly stock?: readonly StockBatch[] }): StockBatch[] {
+  return branch.stock ? [...branch.stock] : [];
+}
+
+/**
+ * Update branch stock after consumption (§9).
+ * Returns new branch state with updated stock.
+ */
+export function updateBranchStock<T extends { readonly stock?: readonly StockBatch[] }>(
+  branch: T,
+  newBatches: readonly StockBatch[],
+): T {
+  return { ...branch, stock: newBatches };
+}
+
+/**
+ * Get stock-out policy for a dish (§9).
+ */
+export function getStockOutPolicy(
+  branch: { readonly stockOutPolicy?: Readonly<Partial<Record<DishId, StockOutPolicy>>> },
+  dishId: DishId,
+): StockOutPolicy {
+  return branch.stockOutPolicy?.[dishId] ?? "stop_selling";
+}
+
+/**
+ * Check if a dish should show "Habis" (sold out) on the menu (§9 honest Habis).
+ * Returns true if stock-out policy is "stop_selling" and ingredients are insufficient.
+ */
+export function isDishHabis(
+  dishId: DishId,
+  branch: { readonly stock?: readonly StockBatch[]; readonly stockOutPolicy?: Readonly<Partial<Record<DishId, StockOutPolicy>>> },
+  currentDay: number,
+): boolean {
+  const policy = getStockOutPolicy(branch, dishId);
+  if (policy !== "stop_selling") return false;
+
+  const batches = getBranchStock(branch);
+  return !canMakeDish(dishId, batches, currentDay);
+}

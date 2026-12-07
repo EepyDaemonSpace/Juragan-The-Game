@@ -25,6 +25,7 @@ import {
   type LotNumber,
   type StaffRole,
 } from "./data";
+import type { StockBatch, StockOutPolicy } from "./ingredients";
 
 export interface BranchState {
   /** Number of lots owned, 1..4. Lots are bought in order. */
@@ -42,6 +43,10 @@ export interface BranchState {
   readonly paused?: boolean;
   /** Each dish's price tier at this branch (§5.4); a dish not listed is Normal. */
   readonly priceTiers?: Readonly<Partial<Record<DishId, PriceTier>>>;
+  /** Ingredient stock batches (§9 T2 MVP); empty array = no stock tracking yet. */
+  readonly stock?: readonly StockBatch[];
+  /** Stock-out policy per dish (§9); default "stop_selling". */
+  readonly stockOutPolicy?: Readonly<Partial<Record<DishId, StockOutPolicy>>>;
 }
 
 /** A dish's price tier (gameplay-loop.md §5.4), chosen per branch. */
