@@ -94,7 +94,7 @@ import { art } from "./art";
 import { DesignPanel } from "./designPanel";
 import { boardAbout, boardBody, boardTabs, loadBoard, type BoardData } from "./leaderboard";
 import { statisticsBody } from "./statistics";
-import { AlertQueue, alertText, type Tone } from "./alerts";
+import { AlertQueue, alertText, bannerToShow, type Tone } from "./alerts";
 import { COACH_IDS, getSeen, markSeen, resetSeen, type CoachId } from "./coach";
 import { financeBody, liveParts, todayNet } from "./finance";
 import type { BoardType } from "@sb/leaderboards";
@@ -855,6 +855,7 @@ export class Hud {
 
     this.renderEvent(g);
     this.renderClock(g);
+    this.arrangeBanners();
 
     const mapOpen = this.map.getAttribute("aria-hidden") === "false";
     this.root.classList.toggle("has-panel", this.panel.getAttribute("aria-hidden") === "false");
@@ -892,6 +893,17 @@ export class Hud {
    * time left, or a fatigue warning. Says honestly whether the kitchen is the bottleneck and
    * offers only the responses that can be used now (never "hire" when chefs are at the cap).
    */
+  /**
+   * One banner at a time (§3.7 U6): a rush first (it runs on a timer), then an event, then
+   * the closed-for-the-night card. A waiting banner keeps its content and returns when the
+   * one ahead of it clears.
+   */
+  private arrangeBanners(): void {
+    const order = [this.rushBanner, this.eventBanner, this.dayBanner];
+    const show = bannerToShow(order.map((b) => !b.hidden));
+    order.forEach((b, i) => b.classList.toggle("is-waiting", !b.hidden && i !== show));
+  }
+
   private renderEvent(g: GameState): void {
     const now = Date.now();
     const s = S().ui;
@@ -2028,6 +2040,7 @@ export class Hud {
   private renderRush(): void {
     const r = this.rush;
     this.rushBanner.hidden = !r;
+    this.arrangeBanners();
     if (!r) return;
     const c = this.challenge;
     const ui = S().ui;

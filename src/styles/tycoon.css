@@ -5584,3 +5584,8 @@ body {
 .hud-day__flow.is-still li {
   animation: none;
 }
+
+/* one banner at a time (§3.7 U6): the others wait out of sight */
+.hud-top__center > .is-waiting {
+  display: none;
+}

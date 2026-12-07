@@ -70,3 +70,11 @@ export class AlertQueue {
 export function alertText(a: Alert): string {
   return a.count > 1 ? `${a.text} ×${a.count}` : a.text;
 }
+
+/**
+ * One banner at a time (§3.7 U6): of the banners that want to show, ordered most urgent
+ * first, the index of the one that does; -1 when none. The rest wait their turn.
+ */
+export function bannerToShow(wants: readonly boolean[]): number {
+  return wants.indexOf(true);
+}

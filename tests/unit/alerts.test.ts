@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AlertQueue, MAX_WAITING, alertText } from "../../src/ui/alerts";
+import { AlertQueue, MAX_WAITING, alertText, bannerToShow } from "../../src/ui/alerts";
 
 describe("one alert queue (GDD §3.7 U6)", () => {
   it("shows one toast at a time and the next when it goes", () => {
@@ -33,5 +33,15 @@ describe("one alert queue (GDD §3.7 U6)", () => {
     expect(q.backlog).toBe(MAX_WAITING);
     expect(q.done()?.text).toBe("rugi");
     expect(q.done()?.text).toBe("c");
+  });
+});
+
+describe("one banner at a time (GDD §3.7 U6)", () => {
+  it("shows the most urgent banner that wants to show, and none when none does", () => {
+    // order: rush, event, closed for the night
+    expect(bannerToShow([true, true, false])).toBe(0);
+    expect(bannerToShow([false, true, true])).toBe(1);
+    expect(bannerToShow([false, false, true])).toBe(2);
+    expect(bannerToShow([false, false, false])).toBe(-1);
   });
 });
