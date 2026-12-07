@@ -6,7 +6,7 @@
 
 import Phaser from "phaser";
 import { BRANCHES, DISH_BY_ID, LOTS, RUSH_TIMING, type DishId } from "@game/tycoon/data";
-import { branchParams, dishPrice, emptyBranch, unlockedDishes, type BranchState } from "@game/tycoon/economy";
+import { branchParams, dishPrice, emptyBranch, tierPrice, tierSatisfaction, unlockedDishes, type BranchState } from "@game/tycoon/economy";
 import { formatMoney } from "@game/tycoon/format";
 import { LOT_RECTS, ROOMS, pointInRect, seatsFor, stovesFor } from "@game/tycoon/layout";
 import { RestaurantSim, type Agent, type SimConfig, type SimEvent } from "@game/tycoon/sim";
@@ -214,9 +214,12 @@ export class RestaurantScene extends Phaser.Scene {
     const dishes = unlockedDishes(g.menu);
     const dishPrices: Partial<Record<DishId, number>> = {};
     const stars: Partial<Record<DishId, number>> = {};
+    const mood: Partial<Record<DishId, number>> = {};
     for (const id of dishes) {
-      dishPrices[id] = dishPrice(DISH_BY_ID[id], g.menu[id] ?? 0);
+      // the branch's price tier for the dish (§5.4)
+      dishPrices[id] = dishPrice(DISH_BY_ID[id], g.menu[id] ?? 0) * tierPrice(b, id);
       stars[id] = dishStars(g.menu[id] ?? 0);
+      mood[id] = tierSatisfaction(b, id, stars[id] ?? 0);
     }
     return {
       seats: seatsFor(b),
@@ -225,6 +228,7 @@ export class RestaurantScene extends Phaser.Scene {
       dishes,
       dishPrices,
       dishStars: stars,
+      dishPriceMood: mood,
       branch: g.activeBranch,
       scheduledRushes: true,
     };
@@ -242,7 +246,7 @@ export class RestaurantScene extends Phaser.Scene {
     const events = g.activeDisasters.filter((e) => e.branchId === branchKey).map((e) => `${e.type}@${e.endsAt}`);
     // the rating changes arrivals, so the sim takes new params when it moves by a tenth of a star
     const rating = Math.round(branchRating(b.reviews) * 10);
-    const layoutKey = JSON.stringify([b.lots, b.facilities, b.chefs, b.waiters, g.menu, g.profile?.name, events, rating, phaseAt(g.worldMinutes)]);
+    const layoutKey = JSON.stringify([b.lots, b.facilities, b.chefs, b.waiters, b.priceTiers, b.paused, g.menu, g.profile?.name, events, rating, phaseAt(g.worldMinutes)]);
     if (!force && branchKey === this.branchKey && layoutKey === this.layoutKey) return;
 
     const branchChanged = force || branchKey !== this.branchKey;

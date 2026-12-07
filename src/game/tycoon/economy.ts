@@ -40,6 +40,40 @@ export interface BranchState {
   readonly homeKitchen?: boolean;
   /** Closed for now by the player (§7.2 recovery): no guests and no wages; rent and upkeep continue. */
   readonly paused?: boolean;
+  /** Each dish's price tier at this branch (§5.4); a dish not listed is Normal. */
+  readonly priceTiers?: Readonly<Partial<Record<DishId, PriceTier>>>;
+}
+
+/** A dish's price tier (gameplay-loop.md §5.4), chosen per branch. */
+export type PriceTier = "murah" | "normal" | "mahal";
+
+/**
+ * Tuning (§5.4): the price multiplier and the satisfaction a guest gets from the price.
+ * Ingredients cost the same at any tier, so Mahal earns more per plate and Murah less;
+ * guests answer through the budget (fewer above it) and their reviews.
+ */
+export const PRICE_TIERS: Readonly<Record<PriceTier, { readonly price: number; readonly satisfaction: number }>> = {
+  murah: { price: 0.8, satisfaction: 5 },
+  normal: { price: 1, satisfaction: 0 },
+  mahal: { price: 1.25, satisfaction: -5 },
+};
+
+/** Stars at which a dish is good enough that Mahal no longer disappoints guests (§5.5). */
+export const MAHAL_OK_STARS = 3;
+
+export function tierOf(b: BranchState, dish: DishId): PriceTier {
+  return b.priceTiers?.[dish] ?? "normal";
+}
+
+/** The price multiplier a dish sells at in this branch. */
+export function tierPrice(b: BranchState, dish: DishId): number {
+  return PRICE_TIERS[tierOf(b, dish)].price;
+}
+
+/** What the dish's price adds to or takes from a guest's satisfaction (Mahal is fine at 3★+). */
+export function tierSatisfaction(b: BranchState, dish: DishId, stars: number): number {
+  const t = tierOf(b, dish);
+  return t === "mahal" && stars >= MAHAL_OK_STARS ? 0 : PRICE_TIERS[t].satisfaction;
 }
 
 export type MenuState = Readonly<Partial<Record<DishId, number>>>;
@@ -207,7 +241,7 @@ export function branchParams(b: BranchState, menu: MenuState, branch: BranchId, 
   const avgPrice =
     weightSum === 0
       ? 0
-      : dishes.reduce((s, d) => s + dishPrice(d, menu[d.id] ?? 0) * localPriceMult(branch, d.id) * dishWeight(branch, d.id), 0) /
+      : dishes.reduce((s, d) => s + dishPrice(d, menu[d.id] ?? 0) * tierPrice(b, d.id) * localPriceMult(branch, d.id) * dishWeight(branch, d.id), 0) /
         weightSum;
   // cook time weighted like dish choice, so the estimate matches the sim's menu mix (A2-008)
   const avgCookSec = weightSum === 0 ? 0 : dishes.reduce((s, d) => s + d.cookSec * dishWeight(branch, d.id), 0) / weightSum;

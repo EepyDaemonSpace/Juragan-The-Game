@@ -45,11 +45,15 @@ import {
   staffCap,
   throughput,
   type BranchState,
+  PRICE_TIERS,
+  tierOf,
+  tierPrice,
+  type PriceTier,
 } from "@game/tycoon/economy";
 import { formatHours, formatMoney } from "@game/tycoon/format";
 import { GOALS, nextGoal, type GoalId } from "@game/tycoon/goals";
 import { MISSION_METRICS, allDoneBonus, missionDone, type Mission, type MissionMetric } from "@game/tycoon/missions";
-import { branchCount, buyFacility, buyNextLot, cityUnlocked, hire, isVisiting, eraOf, fixedCostsPerDay, netIncomePerMin, upgradeDish, workingReserve, type Failure, type GameState } from "@game/tycoon/state";
+import { branchCount, buyFacility, buyNextLot, cityUnlocked, hire, isVisiting, eraOf, fixedCostsPerDay, netIncomePerMin, setPriceTier, upgradeDish, workingReserve, type Failure, type GameState } from "@game/tycoon/state";
 import { DisasterType, FATIGUE, eventMods, isEventActive, treatCost } from "@game/tycoon/disasters";
 import { canRestBreak } from "@game/tycoon/staffCare";
 import { branchRating } from "@game/tycoon/rating";
@@ -63,6 +67,7 @@ import { persistTycoon, useTycoon, type OfflineReport } from "@state/tycoon-stor
 import { COSTS, type OfflineBranch } from "@game/tycoon/ledger";
 import { biggestCosts, lowCash, recoveryPlan, sellValue, type RecoveryAction } from "@game/tycoon/recovery";
 import { limiter, preview, type Preview } from "@game/tycoon/explain";
+import { chainDayNet } from "@game/tycoon/estimate";
 import { DEFAULT_START, START_MODES, startSetup, type StartModeId } from "@game/tycoon/startModes";
 import { emit, on, type UiTab } from "./bus";
 import { cityMapSvg } from "./cityMaps";
@@ -1049,6 +1054,11 @@ export class Hud {
           this.toast(fmt(s.hired, { name: S().staff[id as StaffRole].name.toLowerCase() }), "good");
         }
         break;
+      case "tier": {
+        const [dish, tier] = id.split(":") as [DishId, PriceTier];
+        if (store.setPriceTier(dish, tier)) playSfx("click");
+        break;
+      }
       case "finance":
         this.showFinance();
         break;
@@ -1422,12 +1432,26 @@ export class Hud {
       const c = this.cardShell(d.id, d.name, "", d.id);
       c.btn.dataset.action = "dish";
       c.btn.dataset.id = d.id;
+      // the branch's price tier for this dish (§5.4): free to change, any time
+      const tiers = el("div", "hud-tiers");
+      tiers.setAttribute("role", "group");
+      const tierButtons = (["murah", "normal", "mahal"] as const).map((t) => {
+        const tb = el("button", "hud-tiers__btn", "");
+        tb.dataset.action = "tier";
+        tb.dataset.id = `${d.id}:${t}`;
+        tiers.append(tb);
+        return [t, tb] as const;
+      });
+      const tierProfit = el("small", "hud-tiers__profit", "");
+      const main = c.node.querySelector(".hud-card__main");
+      main?.append(tiers, tierProfit);
       this.addCard({
         node: c.node,
         refresh: (g) => {
           const lvl = g.menu[d.id] ?? 0;
           const local = localPriceMult(g.activeBranch, d.id);
           const mult = branchParams(branchOf(g), g.menu, g.activeBranch).priceMult * local;
+          const sellMult = mult * tierPrice(branchOf(g), d.id);
           c.node.classList.toggle("is-locked", lvl === 0);
           c.node.classList.toggle("is-local", local > 1);
           const badge = local > 1 ? ` · ${fmt(s.ui.localBadge, { pct })}` : "";
@@ -1439,13 +1463,29 @@ export class Hud {
           setText(
             c.desc,
             (lvl === 0
-              ? fmt(s.ui.sellsFor, { price: formatMoney(d.basePrice * mult), sec: d.cookSec })
-              : fmt(s.ui.sellsForHere, { price: formatMoney(dishPrice(d, lvl) * mult), next: formatMoney(dishPrice(d, lvl + 1) * mult) })) + starNote,
+              ? fmt(s.ui.sellsFor, { price: formatMoney(d.basePrice * sellMult), sec: d.cookSec })
+              : fmt(s.ui.sellsForHere, { price: formatMoney(dishPrice(d, lvl) * sellMult), next: formatMoney(dishPrice(d, lvl + 1) * sellMult) })) + starNote,
           );
           c.bar.style.width = `${(lvl / DISH_MAX_LEVEL) * 100}%`;
           if (lvl >= DISH_MAX_LEVEL) priceButton(c.btn, { label: s.ui.mastered, money: g.money, disabled: true });
           else priceButton(c.btn, { label: lvl === 0 ? s.ui.unlock : s.ui.improve, cost: dishUpgradeCost(d, lvl), money: g.money });
           this.showPreview(c.preview, g, "dish", d.id, lvl < DISH_MAX_LEVEL);
+          const here = branchOf(g);
+          tiers.hidden = tierProfit.hidden = lvl === 0 || !g.branches[g.activeBranch];
+          if (!tiers.hidden) {
+            const x = S().explain;
+            tiers.setAttribute("aria-label", fmt(x.tierGroup, { dish: d.name }));
+            const current = tierOf(here, d.id);
+            const nets = this.tierNets(g, d.id);
+            for (const [t, tb] of tierButtons) {
+              setText(tb, `${x.tiers[t]} · ${formatMoney(dishPrice(d, lvl) * mult * PRICE_TIERS[t].price)}`);
+              tb.classList.toggle("is-active", t === current);
+              tb.setAttribute("aria-pressed", String(t === current));
+            }
+            const best = (["murah", "normal", "mahal"] as const).reduce((a, b) => (nets[b] > nets[a] ? b : a));
+            const show = (t: "murah" | "normal" | "mahal") => (t === best ? `<b>${formatMoney(nets[t])}</b>` : formatMoney(nets[t]));
+            tierProfit.innerHTML = fmt(escapeHtml(x.tierProfit), { murah: show("murah"), normal: show("normal"), mahal: show("mahal") });
+          }
         },
       });
     }
@@ -2328,6 +2368,24 @@ export class Hud {
       },
     });
   }
+
+  /** The chain's profit per day with this dish at each price tier at the branch on screen (§5.4). */
+  private tierNets(g: GameState, dish: DishId): Record<PriceTier, number> {
+    const b = g.branches[g.activeBranch];
+    const key = JSON.stringify(["tiers", dish, g.activeBranch, b, g.menu]);
+    const cached = this.tierCache.get(key);
+    if (cached) return cached;
+    const out = { murah: 0, normal: 0, mahal: 0 } as Record<PriceTier, number>;
+    for (const t of ["murah", "normal", "mahal"] as const) {
+      const r = setPriceTier(g, g.activeBranch, dish, t);
+      out[t] = r.ok ? Math.round(chainDayNet(r.state).kept) : 0;
+    }
+    if (this.tierCache.size > 300) this.tierCache.clear();
+    this.tierCache.set(key, out);
+    return out;
+  }
+
+  private readonly tierCache = new Map<string, Record<PriceTier, number>>();
 
   /** Before → after for buying one more of something on the branch on screen (§3.6 "four questions"). */
   private showPreview(node: HTMLElement, g: GameState, kind: "facility" | "hire" | "dish" | "lot", id: string, available: boolean): void {

@@ -37,12 +37,15 @@ export const RATING = {
   arrivalSlope: 0.25,
 } as const;
 
-/** Satisfaction 0–100 of a guest who waited `waitSec` against `patienceSec`, for a dish with `dishStars`. */
-export function guestSatisfaction(waitSec: number, patienceSec: number, dishStars: number): number {
+/**
+ * Satisfaction 0–100 of a guest who waited `waitSec` against `patienceSec`, for a dish with
+ * `dishStars`, at a price that adds `priceDelta` (§5.4 tiers: Murah +5, Mahal −5).
+ */
+export function guestSatisfaction(waitSec: number, patienceSec: number, dishStars: number, priceDelta = 0): number {
   const ratio = patienceSec > 0 ? waitSec / patienceSec : 1;
   const waitLoss = GUESTS.waitPenalty * Math.min(1, Math.max(0, ratio - GUESTS.freeWaitShare));
   const quality = GUESTS.starWeight * (dishStars - GUESTS.starPivot);
-  return Math.min(100, Math.max(0, 100 - waitLoss + quality));
+  return Math.min(100, Math.max(0, 100 - waitLoss + quality + priceDelta));
 }
 
 /** 1–5★ from satisfaction. */

@@ -376,6 +376,9 @@ interface Strings {
     readonly preview: string;
     readonly previewNeck: string;
     readonly necks: Readonly<Record<"arrivals" | "seating" | "kitchen" | "service" | "closed", string>>;
+    readonly tiers: Readonly<Record<"murah" | "normal" | "mahal", string>>;
+    readonly tierProfit: string;
+    readonly tierGroup: string;
     readonly forecastTitle: string;
     readonly forecastLine: string;
     readonly forecastHint: string;
@@ -497,7 +500,7 @@ const id: Strings = {
     done: "Selesai",
     ready: "Siap!",
     reward: "Hadiah {amount}",
-    menuNote: "Resep berlaku di semua cabang. Tiap level menaikkan harga 8%; bintang menaikkan kualitas dan anggaran tamu.",
+    menuNote: "Resep berlaku di semua cabang. Tiap level menaikkan harga 8%; bintang menaikkan kualitas dan anggaran tamu. Harga Murah, Normal atau Mahal dipilih per cabang: bahan tetap sama, tamu menilai harganya.",
     budgetLine: "Tagihan rata-rata {bill} · anggaran tamu {budget}",
     budgetOver: "Harga di atas anggaran tamu: {pct}% tamu urung datang. Naikkan rating atau suasana, atau jangan naikkan harga dulu.",
     sellsFor: "Harga {price} · masak {sec} dtk",
@@ -953,6 +956,9 @@ const id: Strings = {
     preview: "Sesudahnya: tamu/hari {g0} → {g1} · laba/hari {delta}",
     previewNeck: "hambatan {from} → {to}",
     necks: { arrivals: "tamu datang", seating: "kursi", kitchen: "dapur", service: "pelayan", closed: "tutup" },
+    tiers: { murah: "Murah", normal: "Normal", mahal: "Mahal" },
+    tierProfit: "Laba/hari di cabang ini: Murah {murah} · Normal {normal} · Mahal {mahal}",
+    tierGroup: "Harga {dish}",
     forecastTitle: "Biaya 7 hari ke depan",
     forecastLine: "Biaya tetap {fixed} + cicilan {installments} = {total}",
     forecastHint: "Bahan, lembur dan kebersihan ikut jumlah tamu dan dipotong dari penjualan.",
@@ -1114,7 +1120,7 @@ const en: Strings = {
     done: "Done",
     ready: "Ready!",
     reward: "Reward {amount}",
-    menuNote: "Recipes are shared by every branch. Each level raises the price by 8%; stars raise quality and what guests will spend.",
+    menuNote: "Recipes are shared by every branch. Each level raises the price by 8%; stars raise quality and what guests will spend. Cheap, Normal or Premium pricing is set per branch: ingredients cost the same, guests judge the price.",
     budgetLine: "Average bill {bill} · guests' budget {budget}",
     budgetOver: "Prices are above the guests' budget: {pct}% of guests stay away. Raise the rating or the ambience, or hold prices for now.",
     sellsFor: "Sells for {price} · cooks in {sec}s",
@@ -1570,6 +1576,9 @@ const en: Strings = {
     preview: "After: guests/day {g0} → {g1} · profit/day {delta}",
     previewNeck: "bottleneck {from} → {to}",
     necks: { arrivals: "arrivals", seating: "seats", kitchen: "kitchen", service: "service", closed: "closed" },
+    tiers: { murah: "Cheap", normal: "Normal", mahal: "Premium" },
+    tierProfit: "Profit/day at this branch: Cheap {murah} · Normal {normal} · Premium {mahal}",
+    tierGroup: "{dish} price",
     forecastTitle: "Costs for the next 7 days",
     forecastLine: "Fixed costs {fixed} + installments {installments} = {total}",
     forecastHint: "Ingredients, overtime and cleaning follow guests and come off sales.",

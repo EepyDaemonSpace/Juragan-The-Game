@@ -5,7 +5,7 @@
 
 import { create } from "zustand";
 import { BRANCHES, type BranchId, type DishId, type FacilityId, type StaffRole } from "@game/tycoon/data";
-import { branchParams, ratePerMin, throughput } from "@game/tycoon/economy";
+import { branchParams, ratePerMin, throughput, type PriceTier } from "@game/tycoon/economy";
 import { cogsPerMin, recordTake } from "@game/tycoon/ledger";
 import { loadTycoon, parseState, writeTycoon } from "@game/tycoon/save";
 import { pullTycoonCloud, pushTycoonCloud } from "@sb/tycoonCloud";
@@ -33,6 +33,7 @@ import {
   dismiss,
   initialState,
   repayLoan,
+  setPriceTier,
   updateRecovery,
   openBranch,
   homeBranch,
@@ -77,6 +78,8 @@ interface StoreShape {
   hire: (role: StaffRole) => boolean;
   /** Repays the family loan in full, if the cash covers it. */
   repayLoan: () => boolean;
+  /** Sets a dish's price tier at the branch on screen (§5.4). */
+  setPriceTier: (dish: DishId, tier: PriceTier) => boolean;
   /** Sells one level of a facility at the branch on screen for half its price (§7.2). */
   sellFacility: (id: FacilityId) => boolean;
   /** Closes a branch for now, or opens it again (§7.2). */
@@ -188,6 +191,7 @@ export const useTycoon = create<StoreShape>((set, get) => {
     dismiss: (role) => apply(dismiss(get().game, get().game.activeBranch, role)),
     repayLoan: () => apply(repayLoan(get().game)),
     sellFacility: (id) => apply(sellFacility(get().game, get().game.activeBranch, id)),
+    setPriceTier: (dish, tier) => apply(setPriceTier(get().game, get().game.activeBranch, dish, tier)),
     setPaused: (branch, paused) => apply(setPaused(get().game, branch, paused)),
     recover: (action) => apply(applyRecoveryAction(get().game, action)),
     upgradeDish: (id) => {
