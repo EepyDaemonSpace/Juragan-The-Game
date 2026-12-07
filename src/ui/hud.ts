@@ -214,6 +214,35 @@ function closeButton(action: string, label: string): string {
   return `<button type="button" class="hud-panel__close" data-action="${action}" aria-label="${escapeHtml(label)}">${icon("close")}</button>`;
 }
 
+/** What a dialog in the one panel pattern holds (§3.7 U8b). `title`, `sub`, `body` and `foot` are HTML. */
+interface DialogSpec {
+  readonly cls: string;
+  readonly id: string;
+  readonly icon: IconName;
+  readonly title: string;
+  /** One short line under the title; longer hints go in the body as a .hud-dlg__note. */
+  readonly sub?: string;
+  readonly body: string;
+  readonly foot?: string;
+}
+
+/**
+ * The one panel pattern (§3.7 U8b): a fixed header (icon, title, one short line, ✕) that
+ * never scrolls away, a scrolling body of section cards, and an optional fixed footer for
+ * the main action. The ✕ also marks the dialog as one a tap outside may close.
+ */
+function dialog(d: DialogSpec): string {
+  return `<div class="hud-modal__card hud-dlg ${d.cls}" role="dialog" aria-modal="true" aria-labelledby="${d.id}">
+      <header class="hud-dlg__head">
+        <span class="hud-dlg__icon">${icon(d.icon)}</span>
+        <div class="hud-dlg__titles"><h2 id="${d.id}">${d.title}</h2>${d.sub ? `<p>${d.sub}</p>` : ""}</div>
+        ${closeButton("modal-close", S().ui.closePanel)}
+      </header>
+      <div class="hud-dlg__body">${d.body}</div>
+      ${d.foot ? `<footer class="hud-dlg__foot">${d.foot}</footer>` : ""}
+    </div>`;
+}
+
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, html?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -394,10 +423,33 @@ export class Hud {
     this.renderChrome();
     this.watchLayout();
     this.watchLayers();
-    // a tap anywhere outside the ☰ menu shuts it
+    // a tap outside closes what's open (§3.7 U8b): the ☰ menu, a dialog with a ✕, the side panel
+    let downOnBackdrop = false;
+    let worldDown: { x: number; y: number } | null = null;
     document.addEventListener("pointerdown", (e) => {
+      const target = e.target as Node;
       const more = this.top.querySelector<HTMLDetailsElement>("details.hud-more");
-      if (more?.open && !more.contains(e.target as Node)) more.open = false;
+      if (more?.open && !more.contains(target)) more.open = false;
+      downOnBackdrop = target === this.modal;
+      worldDown = this.root.contains(target) ? null : { x: e.clientX, y: e.clientY };
+    });
+    // a tap on the world (outside every HUD element) closes the side panel; a drag pans the
+    // camera and leaves it open, and renovating needs those taps
+    document.addEventListener("pointerup", (e) => {
+      const tap = worldDown && Math.hypot(e.clientX - worldDown.x, e.clientY - worldDown.y) < 8;
+      worldDown = null;
+      if (!tap || !this.tab || this.tab === "design") return;
+      // the same tap may open a panel in the world (a plot for sale): leave that one open
+      const opened = this.opened;
+      window.setTimeout(() => {
+        if (this.opened === opened && this.tab && this.modal.getAttribute("aria-hidden") !== "false") this.open(null);
+      }, 60);
+    });
+    this.modal.addEventListener("click", (e) => {
+      // pressed and released on the backdrop itself, so a drag out of the card doesn't close it
+      if (e.target !== this.modal || !downOnBackdrop || !this.modal.querySelector("[data-action=modal-close]")) return;
+      playSfx("close");
+      this.modal.setAttribute("aria-hidden", "true");
     });
 
     this.root.addEventListener("click", (e) => this.onClick(e));
@@ -1201,6 +1253,7 @@ export class Hud {
   }
 
   private openPanel(tab: UiTab | null, focus?: string): void {
+    this.opened++;
     if (tab === "branches") {
       this.toggleMap(true);
       return;
@@ -1969,10 +2022,23 @@ export class Hud {
 
   // --------------------------------------------------------------- toasts
 
+  /** Counts panel opens, so a world tap that opened one doesn't also close it. */
+  private opened = 0;
+
   /** Shuts the ☰ menu (§3.7 U7). */
   private closeMore(): void {
     const more = this.top.querySelector<HTMLDetailsElement>("details.hud-more");
     if (more) more.open = false;
+  }
+
+  /** Shows a dialog in the one panel pattern; redrawing the same dialog keeps where its body was scrolled. */
+  private renderDialog(d: DialogSpec): void {
+    const open = this.modal.getAttribute("aria-hidden") === "false";
+    const was = open && this.modal.querySelector(`[aria-labelledby="${d.id}"]`) ? (this.modal.querySelector(".hud-dlg__body")?.scrollTop ?? 0) : 0;
+    this.modal.innerHTML = dialog(d);
+    const body = this.modal.querySelector(".hud-dlg__body");
+    if (body && was) body.scrollTop = was;
+    this.modal.setAttribute("aria-hidden", "false");
   }
 
   /** A toast through the one alert queue (§3.7 U6): one on screen, repeats merge as "×N", problems first. */
@@ -2045,10 +2111,12 @@ export class Hud {
          </button>
          ${acc.cloud ? "" : `<p class="hud-settings__note">${escapeHtml(s.cloudOff)}</p>`}`;
     const p = g.profile;
-    this.modal.innerHTML = `
-      <div class="hud-modal__card hud-settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-        ${closeButton("modal-close", s.closePanel)}
-        <h2 id="settings-title">${icon("settings")}${escapeHtml(s.settingsTitle)}</h2>
+    this.renderDialog({
+      cls: "hud-settings",
+      id: "settings-title",
+      icon: "settings",
+      title: escapeHtml(s.settingsTitle),
+      body: `
         <section><h3>${escapeHtml(s.accountSection)}</h3>${accountBody}</section>
         <section>
           <h3>${escapeHtml(s.profileSection)}</h3>
@@ -2079,9 +2147,8 @@ export class Hud {
           <button type="button" class="btn btn--ghost" data-action="sound" aria-pressed="${sound}">${icon(sound ? "sound" : "soundOff")}${escapeHtml(sound ? s.soundOn : s.soundOff)}</button>
           <button type="button" class="btn btn--ghost" data-action="music" aria-pressed="${music}">${icon(music ? "music" : "musicOff")}${escapeHtml(music ? s.musicOn : s.musicOff)}</button>
           <div class="hud-volume">${volumeRows}</div>
-        </section>
-      </div>`;
-    this.modal.setAttribute("aria-hidden", "false");
+        </section>`,
+    });
   }
 
   private async googleLogin(btn: HTMLButtonElement): Promise<void> {
@@ -2224,16 +2291,13 @@ export class Hud {
         ${action}
       </li>`;
     }).join("");
-    this.modal.innerHTML = `
-      <div class="hud-modal__card hud-shop" role="dialog" aria-modal="true" aria-labelledby="shop-title">
-        ${closeButton("modal-close", s.closePanel)}
-        <div class="hud-modal__icon">${icon("shop")}</div>
-        <h2 id="shop-title">${escapeHtml(s.shopTitle)}</h2>
-        <p>${escapeHtml(s.shopHint)}</p>
-        ${banner}
-        <ul class="hud-shop__items">${items}</ul>
-      </div>`;
-    this.modal.setAttribute("aria-hidden", "false");
+    this.renderDialog({
+      cls: "hud-shop",
+      id: "shop-title",
+      icon: "shop",
+      title: escapeHtml(s.shopTitle),
+      body: `<p class="hud-dlg__note">${escapeHtml(s.shopHint)}</p>${banner}<ul class="hud-shop__items">${items}</ul>`,
+    });
   }
 
   private async buy(id: ShopItemId): Promise<void> {
@@ -2297,20 +2361,16 @@ export class Hud {
     }).join("");
     // tomorrow is the next day of this week, or day 1 of a new one after day 7
     const next = st.day + 1 < DAILY_DAYS ? st.day + 2 : 1;
-    this.modal.innerHTML = `
-      <div class="hud-modal__card hud-daily" role="dialog" aria-modal="true" aria-labelledby="daily-title">
-        ${closeButton("modal-close", s.closePanel)}
-        <div class="hud-modal__icon">${icon("gift")}</div>
-        <h2 id="daily-title">${escapeHtml(s.dailyTitle)}</h2>
-        <p>${escapeHtml(s.dailyHint)}</p>
-        <ol class="hud-daily__days">${cards}</ol>
-        ${
-          st.available
-            ? `<button type="button" class="btn btn--gold" data-action="claim-daily">${escapeHtml(s.dailyClaim)} · ${escapeHtml(formatMoney(week[st.day] ?? 0))}</button>`
-            : `<button type="button" class="btn btn--ghost" disabled>${escapeHtml(s.dailyDone)}</button><p class="hud-daily__back">${escapeHtml(fmt(s.dailyBack, { n: next }))}</p>`
-        }
-      </div>`;
-    this.modal.setAttribute("aria-hidden", "false");
+    this.renderDialog({
+      cls: "hud-daily",
+      id: "daily-title",
+      icon: "gift",
+      title: escapeHtml(s.dailyTitle),
+      body: `<p class="hud-dlg__note">${escapeHtml(s.dailyHint)}</p><ol class="hud-daily__days">${cards}</ol>`,
+      foot: st.available
+        ? `<button type="button" class="btn btn--gold" data-action="claim-daily">${escapeHtml(s.dailyClaim)} · ${escapeHtml(formatMoney(week[st.day] ?? 0))}</button>`
+        : `<button type="button" class="btn btn--ghost" disabled>${escapeHtml(s.dailyDone)}</button><p class="hud-daily__back">${escapeHtml(fmt(s.dailyBack, { n: next }))}</p>`,
+    });
   }
 
   // ------------------------------------------------------------ clock and calendar
@@ -2349,7 +2409,6 @@ export class Hud {
 
   /** The calendar panel: today, the day's phases, this week's rushes here, and the month. */
   private showCalendar(): void {
-    const s = S().ui;
     const c = S().calendar;
     const g = useTycoon.getState().game;
     const t = gameTime(g.worldMinutes);
@@ -2387,23 +2446,24 @@ export class Hud {
     }).join("");
     const heads = c.weekdayShort.map((d) => `<li>${escapeHtml(d)}</li>`).join("");
 
-    this.modal.innerHTML = `
-      <div class="hud-modal__card hud-calendar" role="dialog" aria-modal="true" aria-labelledby="cal-title">
-        ${closeButton("modal-close", s.closePanel)}
-        <div class="hud-modal__icon">${icon("clock")}</div>
-        <h2 id="cal-title">${escapeHtml(fmt(c.date, { weekday: c.weekday[t.weekday] ?? "", date: t.date, month: c.month[t.month] ?? "", year: t.year }))}</h2>
-        <p class="hud-cal__sub">${escapeHtml(fmt(c.dayN, { n: t.day }))} · ${escapeHtml(c.season[t.season])} · ${escapeHtml(c.phase[t.phase])}</p>
-        <h3>${escapeHtml(c.timeline)}</h3>
-        <div class="hud-cal__line"><ol>${segs}</ol><i class="hud-cal__now" style="left:${nowPct}%" title="${escapeHtml(c.now)}"></i></div>
-        <h3>${escapeHtml(c.thisWeek)}</h3>
-        ${daily.length ? `<p class="hud-cal__daily">${escapeHtml(fmt(c.everyDay, { list: daily.join(" · ") }))}</p>` : ""}
-        <ol class="hud-cal__week">${week}</ol>
-        <h3>${escapeHtml(fmt(c.monthTitle, { month: c.month[t.month] ?? "", year: t.year }))}</h3>
-        <ol class="hud-cal__grid hud-cal__grid--head">${heads}</ol>
-        <ol class="hud-cal__grid">${cells}</ol>
-        <p class="hud-cal__about">${escapeHtml(c.about)}</p>
-      </div>`;
-    this.modal.setAttribute("aria-hidden", "false");
+    const night = t.phase === "malam" || t.phase === "larut" || t.phase === "tutup";
+    this.renderDialog({
+      cls: "hud-calendar",
+      id: "cal-title",
+      icon: night ? "moon" : "sun",
+      title: escapeHtml(fmt(c.date, { weekday: c.weekday[t.weekday] ?? "", date: t.date, month: c.month[t.month] ?? "", year: t.year })),
+      sub: `${escapeHtml(fmt(c.dayN, { n: t.day }))} · ${escapeHtml(c.season[t.season])} · ${escapeHtml(c.phase[t.phase])}`,
+      body: `
+        <section><h3>${escapeHtml(c.timeline)}</h3>
+          <div class="hud-cal__line"><ol>${segs}</ol><i class="hud-cal__now" style="left:${nowPct}%" title="${escapeHtml(c.now)}"></i></div></section>
+        <section><h3>${escapeHtml(c.thisWeek)}</h3>
+          ${daily.length ? `<p class="hud-cal__daily">${escapeHtml(fmt(c.everyDay, { list: daily.join(" · ") }))}</p>` : ""}
+          <ol class="hud-cal__week">${week}</ol></section>
+        <section><h3>${escapeHtml(fmt(c.monthTitle, { month: c.month[t.month] ?? "", year: t.year }))}</h3>
+          <ol class="hud-cal__grid hud-cal__grid--head">${heads}</ol>
+          <ol class="hud-cal__grid">${cells}</ol></section>
+        <p class="hud-cal__about">${escapeHtml(c.about)}</p>`,
+    });
   }
 
   /** Welcome back: what each open branch netted while the player was away (§7.6). */
@@ -2462,17 +2522,17 @@ export class Hud {
         ? `<div class="hud-board__guest"><p>${escapeHtml(s.board.guest)}</p>
              <button type="button" class="btn hud-google" data-action="google-login"><span class="hud-google__g" aria-hidden="true">G</span>${escapeHtml(s.ui.loginGoogle)}</button></div>`
         : "";
-    this.modal.innerHTML = `
-      <div class="hud-modal__card hud-board" role="dialog" aria-modal="true" aria-labelledby="board-title">
-        ${closeButton("modal-close", s.ui.closePanel)}
-        <div class="hud-modal__icon">${icon("trophy")}</div>
-        <h2 id="board-title">${escapeHtml(s.ui.leaderboardTitle)}</h2>
+    this.renderDialog({
+      cls: "hud-board",
+      id: "board-title",
+      icon: "trophy",
+      title: escapeHtml(s.ui.leaderboardTitle),
+      body: `
         <div class="hud-lang hud-board__tabs" role="group" aria-label="${escapeHtml(s.ui.leaderboardTitle)}">${boardTabs(this.board)}</div>
-        <p class="hud-board__about">${boardAbout(this.board)}</p>
+        <p class="hud-dlg__note">${boardAbout(this.board)}</p>
         <div class="hud-board__body" aria-live="polite" aria-busy="${loading}">${boardBody(this.board, this.boardData)}</div>
-        ${guest}
-      </div>`;
-    this.modal.setAttribute("aria-hidden", "false");
+        ${guest}`,
+    });
   }
 
   /** Purchase previews by state, so a card isn't recomputed on every refresh (§3.6). */
@@ -2620,14 +2680,14 @@ export class Hud {
     const g = useTycoon.getState().game;
     this.financePlan = recoveryPlan(g);
     const detailsOpen = Boolean(this.modal.querySelector<HTMLDetailsElement>(".hud-fin__details")?.open);
-    this.modal.innerHTML = `
-      <div class="hud-modal__card hud-finance${g.recovery ? " is-recovery" : ""}" role="dialog" aria-modal="true" aria-labelledby="finance-title">
-        ${closeButton("modal-close", S().ui.closePanel)}
-        <h2 id="finance-title">${escapeHtml(S().finance.money.title)}</h2>
-        ${financeBody(g, this.financePlan, detailsOpen)}
-      </div>`;
+    this.renderDialog({
+      cls: `hud-finance${g.recovery ? " is-recovery" : ""}`,
+      id: "finance-title",
+      icon: "coin",
+      title: escapeHtml(S().finance.money.title),
+      body: financeBody(g, this.financePlan, detailsOpen),
+    });
     this.financeLive = liveParts(g);
-    this.modal.setAttribute("aria-hidden", "false");
   }
 
   /** While Keuangan is open, today's profit, the bar and the chips stay live; the parts with buttons refresh on the next action or reopen. */
@@ -2651,14 +2711,13 @@ export class Hud {
 
   private showStatistics(): void {
     const s = S();
-    this.modal.innerHTML = `
-      <div class="hud-modal__card hud-stats" role="dialog" aria-modal="true" aria-labelledby="stats-title">
-        ${closeButton("modal-close", s.ui.closePanel)}
-        <div class="hud-modal__icon">${icon("chart")}</div>
-        <h2 id="stats-title">${escapeHtml(s.ui.statisticsTitle)}</h2>
-        <p>${escapeHtml(s.stats.hint)}</p>
-        ${statisticsBody(useTycoon.getState().game)}
-      </div>`;
-    this.modal.setAttribute("aria-hidden", "false");
+    this.renderDialog({
+      cls: "hud-stats",
+      id: "stats-title",
+      icon: "chart",
+      title: escapeHtml(s.ui.statisticsTitle),
+      sub: escapeHtml(s.stats.hint),
+      body: statisticsBody(useTycoon.getState().game),
+    });
   }
 }
