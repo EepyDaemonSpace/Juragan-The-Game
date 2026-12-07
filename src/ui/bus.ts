@@ -1,12 +1,12 @@
 /** Tiny typed event bus between the Phaser scene and the DOM HUD. */
 
 import type { DayStatement } from "@game/tycoon/ledger";
-import type { BranchId, DishId, FacilityId, RushId } from "@game/tycoon/data";
+import type { BranchId, DishId, FacilityId, LotNumber, RushId, StaffRole } from "@game/tycoon/data";
 import type { DecorId, TableRoom } from "@game/tycoon/designCatalog";
 import type { DisasterType } from "@game/tycoon/disasters";
 import type { ChallengeResult, ChallengeTier, RushChallenge } from "@game/tycoon/rushChallenge";
 
-export type UiTab = "build" | "staff" | "menu" | "land" | "design" | "branches" | "goals";
+export type UiTab = "build" | "staff" | "menu" | "design" | "branches" | "goals";
 
 /** What a tap on the restaurant does while renovating. */
 export type DesignTool =
@@ -21,7 +21,16 @@ export type DesignPick =
   | { readonly kind: "stove"; readonly index: number }
   | { readonly kind: "decor"; readonly index: number };
 
+/** Where a purchase's effect pops up in the restaurant (§3.7 U9). */
+export type PopSpot =
+  | { readonly kind: "facility"; readonly id: FacilityId }
+  | { readonly kind: "staff"; readonly role: StaffRole }
+  | { readonly kind: "lot"; readonly n: LotNumber }
+  | { readonly kind: "kitchen" };
+
 export interface BusEvents {
+  /** A purchase landed: its effect floats up over the room it changed (§3.7 U9). */
+  "effect-pop": { text: string; at: PopSpot };
   /** Renovation mode on/off: the restaurant pauses service while it is on. */
   "design-mode": { on: boolean };
   /** The HUD chose what tapping the restaurant does. */
@@ -30,7 +39,8 @@ export interface BusEvents {
   "design-pick": { pick: DesignPick | null };
   /** The HUD asks the scene to drop the current pick (e.g. after removing it). */
   "design-clear": Record<string, never>;
-  open: { tab: UiTab; focus?: FacilityId };
+  /** Open a dock tab; `focus` is a card to scroll to and flash (its data-card id). */
+  open: { tab: UiTab; focus?: string };
   earned: { amount: number };
   /** A crowd rush started (`rush` set) or ended / the branch changed (`rush` null). */
   rush: { rush: { id: RushId; endsIn: number } | null };

@@ -83,6 +83,15 @@ export function setPaused(s: GameState, branchId: BranchId, paused: boolean): Ac
   return { ok: true, state: settle(withBranch(s, branchId, next, 0)) };
 }
 
+/**
+ * Whether closing this branch would close the last one open (§7.2, §14 T1-8): all income
+ * stops while rent and upkeep go on, so the finance sheet asks first.
+ */
+export function isLastOpen(s: GameState, branchId: BranchId): boolean {
+  const open = BRANCHES.filter((d) => s.branches[d.id] && !s.branches[d.id]?.paused).map((d) => d.id);
+  return open.length === 1 && open[0] === branchId;
+}
+
 /** The rescue loan on offer now: what it pays out and what it costs in total. */
 export function rescueOffer(s: GameState): { amount: number; total: number; installment: number } {
   const need = Math.max(0, -s.money) + RESCUE.cushionDays * fixedCostsPerDay(s);

@@ -99,11 +99,17 @@ function moveLabel(a: RecoveryAction): string {
 }
 
 /** Each owned branch with its close-for-now / open-again switch. */
-function branchSwitches(g: GameState): string {
+function branchSwitches(g: GameState, confirm: BranchId | null): string {
   const f = S().finance;
   const items = BRANCHES.filter((d) => g.branches[d.id])
     .map((d) => {
       const paused = Boolean(g.branches[d.id]?.paused);
+      // the last open branch: a second tap, after saying what closing it costs (§14 T1-8)
+      if (confirm === d.id && !paused) {
+        return `<li class="hud-finance__confirm" role="alert"><p>⚠ ${escapeHtml(fmt(f.lastOpenWarn, { name: d.name }))}</p>
+          <span><button type="button" class="btn btn--ghost" data-action="pause-cancel">${escapeHtml(S().ui.cancel)}</button>
+          <button type="button" class="btn" data-action="pause-branch" data-id="${d.id}" data-confirm="1">${escapeHtml(f.lastOpenConfirm)}</button></span></li>`;
+      }
       return `<li><span>${escapeHtml(d.name)}${paused ? ` <small>· ${escapeHtml(f.closedNow)}</small>` : ""}</span>
         <button type="button" class="btn btn--ghost" data-action="${paused ? "reopen-branch" : "pause-branch"}" data-id="${d.id}">${escapeHtml(paused ? f.reopen : f.pause)}</button></li>`;
     })
@@ -117,7 +123,7 @@ function needsAttention(g: GameState): boolean {
 }
 
 /** Low cash or recovery: where cash stands, what's locked, the suggested moves as buttons, and the branch switches. */
-function warning(g: GameState, plan: readonly RecoveryAction[]): string {
+function warning(g: GameState, plan: readonly RecoveryAction[], confirm: BranchId | null): string {
   const f = S().finance;
   const fixed = fixedCostsPerDay(g);
   const days = fixed > 0 ? Math.max(0, g.money / fixed) : 0;
@@ -131,7 +137,7 @@ function warning(g: GameState, plan: readonly RecoveryAction[]): string {
       <p class="hud-finance__status">${escapeHtml(fmt(f.status, { cash: formatMoney(g.money), fixed: formatMoney(fixed), days: days.toLocaleString(lang() === "id" ? "id-ID" : "en-US", { maximumFractionDigits: 1 }) }))}</p>
       <p>${escapeHtml(note)}</p>
       <h4>${escapeHtml(f.plan)}</h4>${moves}
-      ${branchSwitches(g)}
+      ${branchSwitches(g, confirm)}
     </section>`;
 }
 
@@ -181,7 +187,7 @@ function branchNets(st: DayStatement): string {
 }
 
 /** Everything behind "Rincian": the statement, the biggest daily costs, the forecast note and (when calm) the branch switches. */
-function details(g: GameState, open: boolean): string {
+function details(g: GameState, open: boolean, confirm: BranchId | null): string {
   const f = S().finance;
   const costs = biggestCosts(g)
     .map((c) => `<li><span>${escapeHtml(S().books[c.line])}</span><b>−${money(c.amount)}</b></li>`)
@@ -191,7 +197,7 @@ function details(g: GameState, open: boolean): string {
       ${statement(g)}
       ${costs ? `<h4>${escapeHtml(f.biggest)}</h4><ul class="hud-finance__list">${costs}</ul>` : ""}
       <p class="hud-stats__empty">${escapeHtml(S().explain.forecastHint)}</p>
-      ${needsAttention(g) ? "" : branchSwitches(g)}
+      ${needsAttention(g) ? "" : branchSwitches(g, confirm)}
     </details>`;
 }
 
@@ -205,7 +211,7 @@ export function liveParts(g: GameState): string {
  * buttons (`data-id` = index) know which move they are; `detailsOpen` keeps "Rincian" open
  * across a re-render.
  */
-export function financeBody(g: GameState, plan: readonly RecoveryAction[], detailsOpen = false): string {
+export function financeBody(g: GameState, plan: readonly RecoveryAction[], detailsOpen = false, confirmPause: BranchId | null = null): string {
   const m = S().finance.money;
   const now = todayNet(g);
   const prev = g.lastStatement
@@ -217,8 +223,8 @@ export function financeBody(g: GameState, plan: readonly RecoveryAction[], detai
       <b class="hud-fin__big ${tone(now)}" data-fin-today>${money(now)}</b>
       ${prev}
     </section>
-    ${needsAttention(g) ? warning(g, plan) : ""}
+    ${needsAttention(g) ? warning(g, plan, confirmPause) : ""}
     <div data-fin-live>${liveParts(g)}</div>
     ${week(g)}
-    ${details(g, detailsOpen)}`;
+    ${details(g, detailsOpen || (confirmPause !== null && !needsAttention(g)), confirmPause)}`;
 }

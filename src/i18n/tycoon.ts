@@ -24,7 +24,8 @@ interface Strings {
     readonly build: string;
     readonly staff: string;
     readonly menu: string;
-    readonly land: string;
+    /** The ☰ button for Peringkat, Statistik and Pengaturan (§3.7 U7). */
+    readonly moreMenu: string;
     readonly map: string;
     readonly goals: string;
     readonly perMin: string;
@@ -37,6 +38,10 @@ interface Strings {
     readonly claimReward: string;
     readonly closePanel: string;
     readonly lvl: string;
+    /** The ribbon on the purchase card that fixes today's limit (§3.7 U3). */
+    readonly saran: string;
+    /** The ⓘ toggle that opens a purchase card's details. */
+    readonly moreInfo: string;
     readonly locked: string;
     readonly owned: string;
     readonly forSale: string;
@@ -68,7 +73,6 @@ interface Strings {
     /** "{dish}" and "{pct}" placeholders. */
     readonly localSpecialty: string;
     readonly localBadge: string;
-    readonly landNote: string;
     readonly guestsPerMin: string;
     readonly flowArrivals: string;
     readonly flowSeating: string;
@@ -102,6 +106,27 @@ interface Strings {
     readonly repUp: string;
     readonly repTitles: readonly string[];
     readonly repHint: string;
+    /** The level panel (gameplay-loop.md §8.2.1). */
+    readonly levelTitle: string;
+    readonly levelSub: string;
+    readonly levelPoints: string;
+    readonly levelLeft: string;
+    readonly levelMax: string;
+    readonly earnTitle: string;
+    readonly earnProfit: string;
+    readonly earnToday: string;
+    readonly earnTodayNone: string;
+    readonly earnMissions: string;
+    readonly earnGift: string;
+    readonly earnOffline: string;
+    readonly perksTitle: string;
+    readonly perkTitle: string;
+    readonly perkEra: string;
+    readonly perkReached: string;
+    readonly perkAway: string;
+    readonly perksAll: string;
+    readonly levelNote: string;
+    readonly editProfile: string;
     readonly dailyTitle: string;
     readonly dailyShort: string;
     readonly shopTitle: string;
@@ -342,8 +367,6 @@ interface Strings {
     readonly byBranch: string;
     readonly closedProfit: string;
     readonly closedLoss: string;
-    readonly bannerProfit: string;
-    readonly bannerLoss: string;
     readonly offlineHint: string;
     readonly offlineLine: string;
     readonly offlineCosts: string;
@@ -356,6 +379,18 @@ interface Strings {
     readonly loanRepaid: string;
     readonly reserveWarn: string;
   };
+  /** First-time coach marks and the Panduan dialog (gameplay-loop.md §3.7 U8a). */
+  readonly coach: {
+    readonly tips: Readonly<Record<"build" | "staff" | "menu" | "goals" | "finance" | "level", string>>;
+    readonly ok: string;
+    readonly skipAll: string;
+    readonly guide: string;
+    readonly guideHint: string;
+    readonly glossaryTitle: string;
+    readonly glossary: readonly { readonly term: string; readonly def: string }[];
+    readonly replay: string;
+    readonly replayDone: string;
+  };
   readonly explain: {
     readonly limitPrice: string;
     readonly limitArrivals: string;
@@ -364,11 +399,19 @@ interface Strings {
     readonly limitService: string;
     readonly limitMissing: string;
     readonly limitPaused: string;
+    /** The panel header chip: the limit in two or three words (§3.7 U5). */
+    readonly limitShort: Readonly<Record<"price" | "arrivals" | "seating" | "kitchen" | "service" | "missing" | "paused", string>>;
     readonly preview: string;
     readonly previewNeck: string;
+    /** A purchase card's one effect chip (§3.7 U3). */
+    readonly effectGuests: string;
+    readonly effectProfit: string;
+    readonly effectNone: string;
     readonly necks: Readonly<Record<"arrivals" | "seating" | "kitchen" | "service" | "closed", string>>;
     readonly tiers: Readonly<Record<"murah" | "normal" | "mahal", string>>;
     readonly tierProfit: string;
+    /** The badge on the price tier that earns most (§3.7 U4). */
+    readonly tierBest: string;
     readonly tierGroup: string;
     readonly forecastHint: string;
     readonly estimate: string;
@@ -391,6 +434,9 @@ interface Strings {
     readonly pause: string;
     readonly reopen: string;
     readonly closedNow: string;
+    /** Asked before closing the last open branch (§14 T1-8). */
+    readonly lastOpenWarn: string;
+    readonly lastOpenConfirm: string;
     readonly alertRecovery: string;
     readonly alertLow: string;
     readonly alertPaused: string;
@@ -476,7 +522,7 @@ const id: Strings = {
     build: "Bangun",
     staff: "Staf",
     menu: "Menu",
-    land: "Tanah",
+    moreMenu: "Lainnya",
     map: "Peta",
     goals: "Misi",
     perMin: "/mnt",
@@ -489,6 +535,8 @@ const id: Strings = {
     claimReward: "Ambil {amount}",
     closePanel: "Tutup panel",
     lvl: "Lv {n}/{max}",
+    saran: "Saran",
+    moreInfo: "Detail",
     locked: "🔒",
     owned: "✓ Milik kamu",
     forSale: "Dijual",
@@ -519,7 +567,6 @@ const id: Strings = {
     sellsForHere: "Harga di sini {price} · berikutnya {next}",
     localSpecialty: "Andalan lokal: {dish} +{pct}%",
     localBadge: "Andalan +{pct}%",
-    landNote: "Beli tanah di sebelah untuk membangun fasilitas baru. Lahan dibeli berurutan.",
     guestsPerMin: "Tamu per menit",
     flowArrivals: "Tamu datang",
     flowSeating: "Tempat duduk",
@@ -553,6 +600,26 @@ const id: Strings = {
     repUp: "Level Juragan naik! Lv {n} · {title}",
     repTitles: ["Gerobak", "Warung Kaki Lima", "Warung Kampung", "Rumah Makan", "Restoran Keluarga", "Restoran Kota", "Kuliner Legendaris", "Ikon Nusantara"],
     repHint: "Level Juragan naik dari poin: 1 poin tiap Rp1.000 laba bersih, plus misi. Level membuka fitur baru, tidak menaikkan harga.",
+    levelTitle: "Level Juragan",
+    levelSub: "Lv {n} · {title}",
+    levelPoints: "{pts} / {next} poin",
+    levelLeft: "{n} poin lagi ke Lv {lv}",
+    levelMax: "Level tertinggi: semua gelar sudah terkumpul",
+    earnTitle: "Cara dapat poin",
+    earnProfit: "Laba bersih: 1 poin tiap Rp1.000, dihitung saat warung tutup",
+    earnToday: "Laba hari ini ≈ +{n} poin saat tutup",
+    earnTodayNone: "Hari ini belum untung; rugi tidak mengurangi poin",
+    earnMissions: "Misi Harian: {a} / {b} / {c} poin (Mudah / Sedang / Sulit)",
+    earnGift: "Hadiah harian hari ke-7: +{n} poin",
+    earnOffline: "Laba bersih saat kamu pergi juga dihitung",
+    perksTitle: "Hadiah level",
+    perkTitle: "Gelar baru: {title}",
+    perkEra: "Hadiah misi dan harian naik ke Era {n}",
+    perkReached: "Tercapai",
+    perkAway: "{n} poin lagi",
+    perksAll: "Semua level",
+    levelNote: "Level tidak menaikkan harga dan tidak memberi uang: ia membuka gelar dan hadiah yang lebih besar.",
+    editProfile: "Ubah profil",
     dailyTitle: "Hadiah Harian",
     dailyShort: "Hadiah",
     shopTitle: "Toko Warung",
@@ -934,8 +1001,6 @@ const id: Strings = {
     byBranch: "Laba bersih per cabang",
     closedProfit: "Tutup buku hari ke-{n}: laba bersih {money}",
     closedLoss: "Tutup buku hari ke-{n}: rugi {money}",
-    bannerProfit: "Laba bersih {money}",
-    bannerLoss: "Rugi {money}",
     offlineHint: "Ini laba bersih: penjualan dikurangi bahan, gaji, sewa dan listrik. Tanpa kamu, warung bekerja lebih pelan dan ada batas jamnya.",
     offlineLine: "{time} · efisiensi {pct}%",
     offlineCosts: "Bahan & biaya",
@@ -948,6 +1013,34 @@ const id: Strings = {
     loanRepaid: "Utang keluarga lunas!",
     reserveWarn: "Memakai cadangan modal kerja: sisa kas di bawah biaya 2 hari",
   },
+  coach: {
+    tips: {
+      build: "Ini batas warungmu hari ini. Ketuk untuk langsung ke kartu ★ Saran: pembelian yang paling menambah tamu.",
+      staff: "Bilah merah adalah yang membatasi tamumu. Kalau Pelayanan atau Dapur yang merah, rekrut di kartu bawah.",
+      menu: "Atur harga tiap menu: 🙂 Murah menarik lebih banyak tamu, 🤩 Mahal untung lebih per porsi. Ikuti lencana \"paling untung\".",
+      goals: "Selesaikan misi harian untuk uang dan poin Juragan. Lima misi baru setiap hari.",
+      finance: "Laba hari ini = penjualan dikurangi Bahan, Gaji, Sewa dan lainnya. Hijau untung, merah rugi.",
+      level: "Laba dan misi menaikkan level. Hadiah level berikutnya ada di daftar ini.",
+    },
+    ok: "Oke",
+    skipAll: "Lewati semua",
+    guide: "Panduan",
+    guideHint: "Kata-kata yang sering muncul, dan petunjuk untuk pemain baru.",
+    glossaryTitle: "Kamus",
+    glossary: [
+      { term: "Laba", def: "Uang yang tersisa: penjualan dikurangi semua biaya." },
+      { term: "Bahan", def: "Biaya bahan masakan, dibayar tiap porsi terjual." },
+      { term: "Gaji", def: "Bayaran koki dan pelayan setiap hari." },
+      { term: "Sewa", def: "Biaya tempat setiap hari: lahan dan kursi." },
+      { term: "Lainnya", def: "Listrik, air, gas, perawatan dan kebersihan." },
+      { term: "Tamu/hari", def: "Berapa tamu yang dilayani warungmu dalam sehari." },
+      { term: "Batas", def: "Hal yang paling menahan jumlah tamumu: kursi, dapur, pelayan, tamu datang atau harga." },
+      { term: "★ Saran", def: "Pembelian yang paling menambah tamu hari ini." },
+      { term: "Poin Juragan", def: "Dari laba dan misi; menaikkan level Juragan." },
+    ],
+    replay: "Tampilkan petunjuk lagi",
+    replayDone: "Petunjuk akan muncul lagi di tiap panel",
+  },
   explain: {
     limitPrice: "Harga di atas anggaran tamu ({bill} vs {budget}): {pct}% tamu urung datang. Saran: naikkan rating atau suasana, atau tahan dulu upgrade resep.",
     limitArrivals: "Batasnya tamu yang datang: {n} tamu/mnt. Saran: naikkan rating, interior, parkir atau papan reklame.",
@@ -955,12 +1048,17 @@ const id: Strings = {
     limitKitchen: "Dapur memperlambat: {chefs} koki, rata-rata masak {sec} dtk. Saran: tambah koki, kompor atau alat dapur.",
     limitService: "Pelayan tidak terkejar: {waiters} pelayan untuk {n} tamu/mnt. Saran: rekrut pelayan.",
     limitMissing: "Warung belum buka: masih butuh {what}.",
+    limitShort: { price: "💸 Kemahalan", arrivals: "🚶 Kurang tamu", seating: "🪑 Kursi penuh", kitchen: "🍳 Dapur sibuk", service: "🛎️ Pelayan kewalahan", missing: "🔒 Belum buka", paused: "⏸️ Tutup sementara" },
     limitPaused: "Cabang ini tutup sementara: buka lagi lewat peringatan kas.",
     preview: "Sesudahnya: tamu/hari {g0} → {g1} · laba/hari {delta}",
     previewNeck: "hambatan {from} → {to}",
+    effectGuests: "+{n} tamu/hari",
+    effectProfit: "+{money}/hari",
+    effectNone: "tidak menambah tamu",
     necks: { arrivals: "tamu datang", seating: "kursi", kitchen: "dapur", service: "pelayan", closed: "tutup" },
     tiers: { murah: "Murah", normal: "Normal", mahal: "Mahal" },
     tierProfit: "Laba/hari di cabang ini: Murah {murah} · Normal {normal} · Mahal {mahal}",
+    tierBest: "paling untung",
     tierGroup: "Harga {dish}",
     forecastHint: "Bahan, lembur dan kebersihan ikut jumlah tamu dan dipotong dari penjualan.",
     estimate: "Perkiraan (hari penuh)",
@@ -988,6 +1086,8 @@ const id: Strings = {
     pause: "Tutup sementara",
     reopen: "Buka lagi",
     closedNow: "tutup sementara",
+    lastOpenWarn: "{name} satu-satunya cabang yang buka. Kalau ditutup, semua pemasukan berhenti, tapi sewa dan perawatan tetap dibayar.",
+    lastOpenConfirm: "Ya, tutup",
     alertRecovery: "Mode Pemulihan",
     alertLow: "Kas menipis",
     alertPaused: "Ada cabang tutup",
@@ -1106,7 +1206,7 @@ const en: Strings = {
     build: "Build",
     staff: "Staff",
     menu: "Menu",
-    land: "Land",
+    moreMenu: "More",
     map: "Map",
     goals: "Goals",
     perMin: "/min",
@@ -1119,6 +1219,8 @@ const en: Strings = {
     claimReward: "Claim {amount}",
     closePanel: "Close panel",
     lvl: "Lv {n}/{max}",
+    saran: "Suggested",
+    moreInfo: "Details",
     locked: "🔒",
     owned: "✓ Owned",
     forSale: "For sale",
@@ -1149,7 +1251,6 @@ const en: Strings = {
     sellsForHere: "Sells for {price} here · next {next}",
     localSpecialty: "Local favourite: {dish} +{pct}%",
     localBadge: "Local +{pct}%",
-    landNote: "Buy neighbouring land to make room for new facilities. Lots are bought in order.",
     guestsPerMin: "Guests per minute",
     flowArrivals: "Guests arriving",
     flowSeating: "Seating",
@@ -1183,6 +1284,26 @@ const en: Strings = {
     repUp: "Juragan level up! Lv {n} · {title}",
     repTitles: ["Food Cart", "Street Stall", "Village Warung", "Eatery", "Family Restaurant", "City Restaurant", "Legendary Kitchen", "Icon of the Archipelago"],
     repHint: "Your Juragan level grows from points: 1 point per Rp1,000 of net profit, plus missions. Levels unlock new things; they don't raise prices.",
+    levelTitle: "Juragan level",
+    levelSub: "Lv {n} · {title}",
+    levelPoints: "{pts} / {next} points",
+    levelLeft: "{n} points to Lv {lv}",
+    levelMax: "Top level: every title collected",
+    earnTitle: "How to earn points",
+    earnProfit: "Net profit: 1 point per Rp1,000, counted when the warung closes",
+    earnToday: "Today's profit ≈ +{n} points at closing",
+    earnTodayNone: "No profit yet today; a loss never takes points away",
+    earnMissions: "Daily missions: {a} / {b} / {c} points (Easy / Medium / Hard)",
+    earnGift: "Day-7 daily gift: +{n} points",
+    earnOffline: "Net profit while you're away counts too",
+    perksTitle: "Level rewards",
+    perkTitle: "New title: {title}",
+    perkEra: "Mission and daily rewards rise to Era {n}",
+    perkReached: "Reached",
+    perkAway: "{n} points to go",
+    perksAll: "All levels",
+    levelNote: "Levels never raise prices or pay cash: they bring titles and bigger rewards.",
+    editProfile: "Edit profile",
     dailyTitle: "Daily Gift",
     dailyShort: "Gifts",
     shopTitle: "Warung Shop",
@@ -1564,8 +1685,6 @@ const en: Strings = {
     byBranch: "Net profit by branch",
     closedProfit: "Books closed for day {n}: net profit {money}",
     closedLoss: "Books closed for day {n}: net loss {money}",
-    bannerProfit: "Net profit {money}",
-    bannerLoss: "Net loss {money}",
     offlineHint: "This is net profit: sales minus ingredients, wages, rent and power. Without you the warung runs slower, for a limited number of hours.",
     offlineLine: "{time} · {pct}% efficiency",
     offlineCosts: "Ingredients & costs",
@@ -1578,6 +1697,34 @@ const en: Strings = {
     loanRepaid: "The family loan is paid off!",
     reserveWarn: "Dips into working capital: cash left would cover under 2 days of costs",
   },
+  coach: {
+    tips: {
+      build: "This is what holds your warung back today. Tap it to jump to the ★ Suggested card: the purchase that adds the most guests.",
+      staff: "The red bar is what limits your guests. If Service or Kitchen is red, hire on the cards below.",
+      menu: "Set each dish's price: 🙂 Cheap draws more guests, 🤩 Premium earns more per plate. Follow the \"most profit\" badge.",
+      goals: "Finish daily missions for cash and Juragan points. Five new missions every day.",
+      finance: "Today's profit = sales minus Ingredients, Wages, Rent and other costs. Green is profit, red is a loss.",
+      level: "Profit and missions raise your level. The next level rewards are in this list.",
+    },
+    ok: "OK",
+    skipAll: "Skip all",
+    guide: "Guide",
+    guideHint: "Words you'll see often, and the tips for new players.",
+    glossaryTitle: "Glossary",
+    glossary: [
+      { term: "Profit", def: "What's left: sales minus every cost." },
+      { term: "Ingredients", def: "What the food costs, paid for each plate sold." },
+      { term: "Wages", def: "What cooks and servers are paid each day." },
+      { term: "Rent", def: "The daily cost of the place: land and seats." },
+      { term: "Other", def: "Power, water, gas, upkeep and cleaning." },
+      { term: "Guests/day", def: "How many guests your warung serves in a day." },
+      { term: "Limit", def: "What holds your guests back most: seats, kitchen, servers, arrivals or price." },
+      { term: "★ Suggested", def: "The purchase that adds the most guests today." },
+      { term: "Juragan points", def: "From profit and missions; they raise your Juragan level." },
+    ],
+    replay: "Show the tips again",
+    replayDone: "Tips will show again in each panel",
+  },
   explain: {
     limitPrice: "Prices are above the guests' budget ({bill} vs {budget}): {pct}% of guests stay away. Suggestion: raise the rating or ambience, or hold off on recipe upgrades.",
     limitArrivals: "Arrivals are the limit: {n} guests/min. Suggestion: raise the rating, interior, parking or billboard.",
@@ -1585,12 +1732,17 @@ const en: Strings = {
     limitKitchen: "The kitchen is slowing things down: {chefs} cooks, {sec} s per dish on average. Suggestion: add a cook, a stove or tools.",
     limitService: "Servers can't keep up: {waiters} servers for {n} guests/min. Suggestion: hire a server.",
     limitMissing: "The warung isn't open yet: it still needs {what}.",
+    limitShort: { price: "💸 Too pricey", arrivals: "🚶 Few guests", seating: "🪑 Seats full", kitchen: "🍳 Kitchen busy", service: "🛎️ Servers swamped", missing: "🔒 Not open yet", paused: "⏸️ Closed for now" },
     limitPaused: "This branch is closed for now: reopen it from the cash alert.",
     preview: "After: guests/day {g0} → {g1} · profit/day {delta}",
     previewNeck: "bottleneck {from} → {to}",
+    effectGuests: "+{n} guests/day",
+    effectProfit: "+{money}/day",
+    effectNone: "no extra guests",
     necks: { arrivals: "arrivals", seating: "seats", kitchen: "kitchen", service: "service", closed: "closed" },
     tiers: { murah: "Cheap", normal: "Normal", mahal: "Premium" },
     tierProfit: "Profit/day at this branch: Cheap {murah} · Normal {normal} · Premium {mahal}",
+    tierBest: "most profit",
     tierGroup: "{dish} price",
     forecastHint: "Ingredients, overtime and cleaning follow guests and come off sales.",
     estimate: "Estimate (full day)",
@@ -1618,6 +1770,8 @@ const en: Strings = {
     pause: "Close for now",
     reopen: "Open again",
     closedNow: "closed for now",
+    lastOpenWarn: "{name} is your only open branch. Closing it stops all income, while rent and upkeep still have to be paid.",
+    lastOpenConfirm: "Yes, close it",
     alertRecovery: "Recovery mode",
     alertLow: "Cash running low",
     alertPaused: "A branch is closed",

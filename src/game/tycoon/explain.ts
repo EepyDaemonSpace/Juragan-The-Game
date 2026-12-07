@@ -4,11 +4,11 @@
  * estimate. Pure: the HUD formats these into words.
  */
 import { CLOCK } from "./calendar";
-import type { BranchId } from "./data";
-import { branchParams, missingToOpen, seatCounts, throughput, type MissingCode, type Throughput } from "./economy";
+import { FACILITIES, type BranchId, type DishId, type FacilityId, type StaffRole } from "./data";
+import { branchParams, missingToOpen, seatCounts, throughput, type MissingCode, type PriceTier, type Throughput } from "./economy";
 import { branchDayGuests, chainDayNet } from "./estimate";
 import type { BranchStatement, DayStatement } from "./ledger";
-import { fixedCostsPerDay, type GameState } from "./state";
+import { buyFacility, buyNextLot, fixedCostsPerDay, hire, setPriceTier, type ActionResult, type GameState } from "./state";
 
 type Bottleneck = Throughput["bottleneck"];
 
@@ -68,6 +68,68 @@ export function preview(before: GameState, after: GameState, id: BranchId): Prev
     net: [chainDayNet(before).kept, chainDayNet(after).kept],
     bottleneck: [neck(before, b0), neck(after, b1)],
   };
+}
+
+/** The one effect a purchase card shows (§3.7 U3): guests if it adds any, else profit if it adds some, else nothing. */
+export type Effect = { readonly kind: "guests"; readonly n: number } | { readonly kind: "profit"; readonly money: number } | { readonly kind: "none" };
+
+export function effectOf(p: Preview): Effect {
+  // whole guests at each end, so the chip agrees with the "68 → 71" line behind ⓘ
+  const n = Math.round(p.guests[1]) - Math.round(p.guests[0]);
+  if (n >= 1) return { kind: "guests", n };
+  const money = Math.round(p.net[1] - p.net[0]);
+  return money > 0 ? { kind: "profit", money } : { kind: "none" };
+}
+
+const TIERS: readonly PriceTier[] = ["murah", "normal", "mahal"];
+
+/** The chain's profit per day with this dish at each price tier at one branch (§5.4), whole rupiah. */
+export function tierNets(s: GameState, id: BranchId, dish: DishId): Record<PriceTier, number> {
+  const out: Record<PriceTier, number> = { murah: 0, normal: 0, mahal: 0 };
+  for (const t of TIERS) {
+    const r = setPriceTier(s, id, dish, t);
+    out[t] = r.ok ? Math.round(chainDayNet(r.state).kept) : 0;
+  }
+  return out;
+}
+
+/**
+ * The tier that earns the most (§3.7 U4 "paling untung" badge). On a tie the current tier
+ * keeps it, so the badge never asks for a change that gains nothing; null when every tier
+ * earns the same.
+ */
+export function bestTier(nets: Readonly<Record<PriceTier, number>>, current: PriceTier): PriceTier | null {
+  const top = Math.max(...TIERS.map((t) => nets[t]));
+  if (TIERS.every((t) => nets[t] === top)) return null;
+  return nets[current] === top ? current : (TIERS.find((t) => nets[t] === top) ?? null);
+}
+
+/** A purchase on the Bangun, Staf or Tanah cards. */
+export type Purchase = { readonly kind: "facility"; readonly id: FacilityId } | { readonly kind: "hire"; readonly id: StaffRole } | { readonly kind: "lot" };
+
+/** Makes a purchase on a branch (state.ts rules; fails when it isn't allowed). */
+export function buy(s: GameState, id: BranchId, p: Purchase): ActionResult {
+  return p.kind === "facility" ? buyFacility(s, id, p.id) : p.kind === "hire" ? hire(s, id, p.id) : buyNextLot(s, id);
+}
+
+/**
+ * The "Saran" card (§3.7 U3): the purchase that adds the most guests a day to this branch,
+ * the cheaper one on a tie, whatever the cash (so the player can save for it). Null when
+ * nothing adds a guest.
+ */
+export function suggestion(s: GameState, id: BranchId): Purchase | null {
+  const rich: GameState = { ...s, money: Number.MAX_SAFE_INTEGER, recovery: null };
+  const base = Math.round(branchDayGuests(rich, id));
+  const all: Purchase[] = [...FACILITIES.map((f) => ({ kind: "facility", id: f.id }) as const), { kind: "hire", id: "chef" }, { kind: "hire", id: "waiter" }, { kind: "lot" }];
+  let best: { p: Purchase; gain: number; cost: number } | null = null;
+  for (const p of all) {
+    const r = buy(rich, id, p);
+    if (!r.ok) continue;
+    const gain = Math.round(branchDayGuests(r.state, id)) - base;
+    const cost = rich.money - r.state.money;
+    if (gain >= 1 && (!best || gain > best.gain || (gain === best.gain && cost < best.cost))) best = { p, gain, cost };
+  }
+  return best?.p ?? null;
 }
 
 /** One day of the coming week's fixed costs (§3.6 "Where the money goes"). */

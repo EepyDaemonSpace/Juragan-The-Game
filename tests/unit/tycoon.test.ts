@@ -14,7 +14,7 @@ import { offlineBranch } from "@game/tycoon/ledger";
 import { formatMoney } from "@game/tycoon/format";
 import { GOALS, goalAvailable, nextGoal } from "@game/tycoon/goals";
 import { fmt, lang, stringsFor } from "@i18n/tycoon";
-import { ROOMS, STOVE_SLOTS, TABLE_SLOTS, pointInRect, seatsFor } from "@game/tycoon/layout";
+import { ROOMS, STOVE_SLOTS, TABLE_SLOTS, fullTables, pointInRect, seatsFor } from "@game/tycoon/layout";
 import { parseState } from "@game/tycoon/save";
 import { RestaurantSim, type SimEvent } from "@game/tycoon/sim";
 import {
@@ -545,5 +545,18 @@ describe("speed board clock (JUR-022)", () => {
     expect(s.level10PlaySec).toBe(3_600);
     const later = reputationUp({ ...s, juraganPoints: repThreshold(12), stats: { ...s.stats, playTimeSeconds: 9_999 } });
     expect(later?.state.level10PlaySec).toBe(3_600);
+  });
+});
+
+describe("full tables (GDD §3.7 U5)", () => {
+  it("lists a table only once both of its seats are taken", () => {
+    const seats = seatsFor({ lots: 1, facilities: { kitchen: 1, dining: 2 }, chefs: 1, waiters: 1 });
+    const [a, b, c] = seats;
+    expect(a && b && c).toBeTruthy();
+    if (!a || !b || !c) return;
+    expect(a.table).toEqual(b.table);
+    expect(fullTables(seats, new Set())).toEqual([]);
+    expect(fullTables(seats, new Set([a.id]))).toEqual([]);
+    expect(fullTables(seats, new Set([a.id, b.id, c.id]))).toEqual([a.table]);
   });
 });

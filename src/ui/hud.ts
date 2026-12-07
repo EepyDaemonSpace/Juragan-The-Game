@@ -27,6 +27,7 @@ import {
   type CityId,
   type DishId,
   type FacilityId,
+  type LotNumber,
   type RushId,
   type StaffRole,
 } from "@game/tycoon/data";
@@ -44,15 +45,14 @@ import {
   staffCap,
   throughput,
   type BranchState,
-  PRICE_TIERS,
   tierOf,
   tierPrice,
   type PriceTier,
 } from "@game/tycoon/economy";
 import { formatHours, formatMoney } from "@game/tycoon/format";
 import { GOALS, nextGoal, type GoalId } from "@game/tycoon/goals";
-import { MISSION_METRICS, allDoneBonus, missionDone, type Mission, type MissionMetric } from "@game/tycoon/missions";
-import { branchCount, buyFacility, buyNextLot, cityUnlocked, hire, isVisiting, eraOf, setPriceTier, upgradeDish, workingReserve, type Failure, type GameState } from "@game/tycoon/state";
+import { MISSION_METRICS, allDoneBonus, missionDone, missionPoints, type Mission, type MissionMetric } from "@game/tycoon/missions";
+import { branchCount, buyFacility, buyNextLot, cityUnlocked, hire, isVisiting, eraOf, upgradeDish, workingReserve, type Failure, type GameState } from "@game/tycoon/state";
 import { DisasterType, FATIGUE, eventMods, isEventActive, treatCost } from "@game/tycoon/disasters";
 import { canRestBreak } from "@game/tycoon/staffCare";
 import { branchRating } from "@game/tycoon/rating";
@@ -60,13 +60,30 @@ import { CLOCK, PHASES, WEEKEND, eligibleRushes, gameTime, phaseAt } from "@game
 import { RUSH_CHALLENGE, type ChallengeResult, type RushChallenge } from "@game/tycoon/rushChallenge";
 import { SHOP_BY_ID, SHOP_ITEMS, canBuy, itemCash, type ShopItem, type ShopItemId } from "@game/tycoon/shop";
 import { paymentProvider, priceLabel } from "@game/tycoon/payments";
-import { DAILY_DAYS, REP_MAX, STAR_LEVELS, currentWeek, dailyPoints, dailyStatus, dishStars, nextStarLevel, repLevel, repProgress, repThreshold, repTitleIndex } from "@game/tycoon/progression";
+import {
+  DAILY_DAYS,
+  REP_MAX,
+  REWARDS,
+  STAR_LEVELS,
+  currentWeek,
+  dailyPoints,
+  dailyStatus,
+  dishStars,
+  levelPerks,
+  nextStarLevel,
+  pointsToNext,
+  profitPoints,
+  repLevel,
+  repProgress,
+  repThreshold,
+  repTitleIndex,
+  type LevelPerk,
+} from "@game/tycoon/progression";
 import { S, fmt, lang, onLangChange, setLang } from "@i18n/tycoon";
 import { persistTycoon, useTycoon, type OfflineReport } from "@state/tycoon-store";
-import { COSTS, type OfflineBranch } from "@game/tycoon/ledger";
-import { cashAlert, recoveryPlan, sellValue, type RecoveryAction } from "@game/tycoon/recovery";
-import { limiter, preview, type Preview } from "@game/tycoon/explain";
-import { chainDayNet } from "@game/tycoon/estimate";
+import { COSTS, statementTotal, type OfflineBranch } from "@game/tycoon/ledger";
+import { cashAlert, isLastOpen, recoveryPlan, sellValue, type RecoveryAction } from "@game/tycoon/recovery";
+import { bestTier, effectOf, limiter, preview, suggestion, tierNets, type Preview, type Purchase } from "@game/tycoon/explain";
 import { DEFAULT_START, START_MODES, startSetup, type StartModeId } from "@game/tycoon/startModes";
 import { emit, on, type UiTab } from "./bus";
 import { cityMapSvg } from "./cityMaps";
@@ -77,6 +94,8 @@ import { art } from "./art";
 import { DesignPanel } from "./designPanel";
 import { boardAbout, boardBody, boardTabs, loadBoard, type BoardData } from "./leaderboard";
 import { statisticsBody } from "./statistics";
+import { AlertQueue, alertText, bannerToShow, type Tone } from "./alerts";
+import { COACH_IDS, getSeen, markSeen, resetSeen, type CoachId } from "./coach";
 import { financeBody, liveParts, todayNet } from "./finance";
 import type { BoardType } from "@sb/leaderboards";
 import { TEXT_SCALES, applyTextScale, getTextScale, parseTextScale, setTextScale } from "./textScale";
@@ -97,11 +116,15 @@ const TABS: readonly { id: UiTab; icon: IconName; label: () => string }[] = [
   { id: "build", icon: "build", label: () => S().ui.build },
   { id: "staff", icon: "staff", label: () => S().ui.staff },
   { id: "menu", icon: "menu", label: () => S().ui.menu },
-  { id: "land", icon: "land", label: () => S().ui.land },
   { id: "design", icon: "design", label: () => S().design.title },
   { id: "branches", icon: "map", label: () => S().ui.map },
   { id: "goals", icon: "goals", label: () => S().ui.goals },
 ];
+
+/** The dock's tabs (§3.7 U7): Bangun, Staf, Menu, Peta, Misi; Desain joins once it is released. */
+function dockTabs(): (typeof TABS)[number][] {
+  return TABS.filter((t) => t.id !== "design" || featureReleased("design"));
+}
 
 /** Each goal's card shows the icon of what it asks for. */
 const GOAL_ICON: Readonly<Record<GoalId, IconName>> = {
@@ -210,6 +233,35 @@ function closeButton(action: string, label: string): string {
   return `<button type="button" class="hud-panel__close" data-action="${action}" aria-label="${escapeHtml(label)}">${icon("close")}</button>`;
 }
 
+/** What a dialog in the one panel pattern holds (§3.7 U8b). `title`, `sub`, `body` and `foot` are HTML. */
+interface DialogSpec {
+  readonly cls: string;
+  readonly id: string;
+  readonly icon: IconName;
+  readonly title: string;
+  /** One short line under the title; longer hints go in the body as a .hud-dlg__note. */
+  readonly sub?: string;
+  readonly body: string;
+  readonly foot?: string;
+}
+
+/**
+ * The one panel pattern (§3.7 U8b): a fixed header (icon, title, one short line, ✕) that
+ * never scrolls away, a scrolling body of section cards, and an optional fixed footer for
+ * the main action. The ✕ also marks the dialog as one a tap outside may close.
+ */
+function dialog(d: DialogSpec): string {
+  return `<div class="hud-modal__card hud-dlg ${d.cls}" role="dialog" aria-modal="true" aria-labelledby="${d.id}">
+      <header class="hud-dlg__head">
+        <span class="hud-dlg__icon">${icon(d.icon)}</span>
+        <div class="hud-dlg__titles"><h2 id="${d.id}">${d.title}</h2>${d.sub ? `<p>${d.sub}</p>` : ""}</div>
+        ${closeButton("modal-close", S().ui.closePanel)}
+      </header>
+      <div class="hud-dlg__body">${d.body}</div>
+      ${d.foot ? `<footer class="hud-dlg__foot">${d.foot}</footer>` : ""}
+    </div>`;
+}
+
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, html?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -231,13 +283,26 @@ function branchOf(g: GameState): BranchState {
 
 
 /** Tonight's net result on the closed-for-the-night banner, once the books for `day` are settled. */
-function closedResult(g: GameState, day: number): string {
+/**
+ * The closing card's money (§3.7 U9): sales in, then each cost out, landing on the day's
+ * profit. The lines appear one after another (CSS), so the economy is something you watch.
+ */
+function closedResult(g: GameState, day: number, still: boolean): string {
   const st = g.lastStatement;
   if (!st || st.day !== day) return "";
-  const b = S().books;
-  const text = fmt(st.net >= 0 ? b.bannerProfit : b.bannerLoss, { money: formatMoney(Math.abs(st.net)) });
-  return `<small class="hud-day__net${st.net < 0 ? " is-loss" : ""}">${escapeHtml(text)}</small>`;
+  const t = statementTotal(st);
+  const parts = S().finance.money.parts;
+  const line = (cls: string, label: string, text: string): string => `<li class="${cls}"><span>${escapeHtml(label)}</span><b>${escapeHtml(text)}</b></li>`;
+  const out = (label: string, n: number): string => (n > 0 ? line("is-out", label, `−${formatMoney(n)}`) : "");
+  return `<ol class="hud-day__flow${still ? " is-still" : ""}">
+    ${line("is-in", S().books.gross, `+${formatMoney(t.gross + t.tips)}`)}
+    ${out(parts.cogs, t.cogs)}${out(parts.wages, t.wages)}${out(parts.rent, t.rent)}${out(parts.other, t.utilities + t.maintenance + t.cleaning)}
+    ${line(`is-net ${st.net < 0 ? "is-loss" : "is-profit"}`, parts.net, formatMoney(st.net))}
+  </ol>`;
 }
+
+/** The price tier switch's faces (§3.7 U4): shape and words, not colour alone. */
+const TIER_EMOJI: Readonly<Record<PriceTier, string>> = { murah: "🙂", normal: "😊", mahal: "🤩" };
 
 /** A starting mode's cash and loan, as its card shows them. */
 function startLine(id: StartModeId, debt: boolean): string {
@@ -387,6 +452,37 @@ export class Hud {
     this.renderChrome();
     this.watchLayout();
     this.watchLayers();
+    // the first-time tip follows its target as panels scroll or the window resizes (§3.7 U8a)
+    document.addEventListener("scroll", () => this.placeCoach(), { capture: true, passive: true });
+    window.addEventListener("resize", () => this.placeCoach());
+    // a tap outside closes what's open (§3.7 U8b): the ☰ menu, a dialog with a ✕, the side panel
+    let downOnBackdrop = false;
+    let worldDown: { x: number; y: number } | null = null;
+    document.addEventListener("pointerdown", (e) => {
+      const target = e.target as Node;
+      const more = this.top.querySelector<HTMLDetailsElement>("details.hud-more");
+      if (more?.open && !more.contains(target)) more.open = false;
+      downOnBackdrop = target === this.modal;
+      worldDown = this.root.contains(target) ? null : { x: e.clientX, y: e.clientY };
+    });
+    // a tap on the world (outside every HUD element) closes the side panel; a drag pans the
+    // camera and leaves it open, and renovating needs those taps
+    document.addEventListener("pointerup", (e) => {
+      const tap = worldDown && Math.hypot(e.clientX - worldDown.x, e.clientY - worldDown.y) < 8;
+      worldDown = null;
+      if (!tap || !this.tab || this.tab === "design") return;
+      // the same tap may open a panel in the world (a plot for sale): leave that one open
+      const opened = this.opened;
+      window.setTimeout(() => {
+        if (this.opened === opened && this.tab && this.modal.getAttribute("aria-hidden") !== "false") this.open(null);
+      }, 60);
+    });
+    this.modal.addEventListener("click", (e) => {
+      // pressed and released on the backdrop itself, so a drag out of the card doesn't close it
+      if (e.target !== this.modal || !downOnBackdrop || !this.modal.querySelector("[data-action=modal-close]")) return;
+      playSfx("close");
+      this.modal.setAttribute("aria-hidden", "true");
+    });
 
     this.root.addEventListener("click", (e) => this.onClick(e));
     this.root.addEventListener("focusin", (e) => {
@@ -557,9 +653,17 @@ export class Hud {
         <span class="hud-clock__text"><b data-clock-time></b><small><span data-clock-wd></span><span class="hud-clock__phase" data-clock-phase></span></small></span>
       </button>
       <div class="hud-tools">
-        ${tool("leaderboard", "trophy", s.leaderboardTitle)}
-        ${tool("statistics", "chart", s.statisticsTitle)}
-        ${tool("settings", "settings", s.settingsTitle)}
+        <button type="button" class="hud-tool hud-tool--gift" data-action="daily" aria-label="${escapeHtml(s.dailyTitle)}" title="${escapeHtml(s.dailyTitle)}">${icon("gift")}<i class="hud-gift__dot" data-gift-dot></i></button>
+        ${tool("shop", "shop", s.shopTitle)}
+        <details class="hud-more">
+          <summary class="hud-tool" aria-label="${escapeHtml(s.moreMenu)}" title="${escapeHtml(s.moreMenu)}"><span aria-hidden="true">☰</span></summary>
+          <div class="hud-more__menu">
+            <button type="button" data-action="leaderboard">${icon("trophy")}<span>${escapeHtml(s.leaderboardTitle)}</span></button>
+            <button type="button" data-action="statistics">${icon("chart")}<span>${escapeHtml(s.statisticsTitle)}</span></button>
+            <button type="button" data-action="settings">${icon("settings")}<span>${escapeHtml(s.settingsTitle)}</span></button>
+            <button type="button" data-action="guide">${icon("star")}<span>${escapeHtml(S().coach.guide)}</span></button>
+          </div>
+        </details>
       </div>`;
     this.visit.innerHTML = `
       <div class="hud-visit__text"><b>${icon("pin")}<span data-visit-title></span></b><small data-visit-note></small></div>
@@ -588,23 +692,11 @@ export class Hud {
       }
       return b;
     };
-    const gift = el("button", "hud-dock__btn hud-dock__gift", `<span>${icon("gift")}<i class="hud-gift__dot" data-gift-dot></i></span><small>${escapeHtml(s.dailyShort)}</small>`);
-    gift.type = "button";
-    gift.dataset.action = "daily";
-    tintTab(gift, "gift");
-    gift.setAttribute("aria-label", s.dailyTitle);
-    const shop = el("button", "hud-dock__btn hud-dock__shop", `<span>${icon("shop")}</span><small>${escapeHtml(s.shopShort)}</small>`);
-    shop.type = "button";
-    shop.dataset.action = "shop";
-    tintTab(shop, "shop");
-    shop.setAttribute("aria-label", s.shopTitle);
-    // Two groups: running the warung (left rail on phones) and the world and
-    // rewards (right rail). On wider screens both flow as one bar, same order.
+    // Two groups: running the warung (left rail on phones) and the world (right rail).
+    // On wider screens both flow as one bar, same order. Hadiah and Toko sit in the top tools (§3.7 U7).
     const manage = el("div", "hud-dock__group hud-dock__group--manage");
     const world = el("div", "hud-dock__group hud-dock__group--world");
-    TABS.forEach((t, i) => (WORLD_TABS.has(t.id) ? world : manage).append(tabButton(t, i)));
-    // tabs | rewards: a thin divider keeps the two apart in the single bar
-    world.append(el("span", "hud-dock__sep"), gift, shop);
+    dockTabs().forEach((t, i) => (WORLD_TABS.has(t.id) ? world : manage).append(tabButton(t, i)));
     this.dock.replaceChildren(manage, world);
     this.panel.querySelector(".hud-panel__close")?.setAttribute("aria-label", s.closePanel);
   }
@@ -643,10 +735,10 @@ export class Hud {
       this.moveInDock(e);
       return;
     }
-    // 1–7 open the dock tabs (keyboard players), unless typing or a dialog is up
+    // 1–5 open the dock tabs (keyboard players), unless typing or a dialog is up
     const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
-    if (!layer && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && /^[1-7]$/.test(e.key)) {
-      const t = TABS[Number(e.key) - 1];
+    if (!layer && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && /^[1-9]$/.test(e.key)) {
+      const t = dockTabs()[Number(e.key) - 1];
       if (t) {
         e.preventDefault();
         if (t.id === "branches") this.toggleMap();
@@ -655,6 +747,16 @@ export class Hud {
       return;
     }
     if (e.key !== "Escape") return;
+    if (this.coachEl) {
+      this.endCoach(true);
+      return;
+    }
+    const more = this.top.querySelector<HTMLDetailsElement>("details.hud-more");
+    if (more?.open) {
+      more.open = false;
+      more.querySelector("summary")?.focus();
+      return;
+    }
     if (this.modal.getAttribute("aria-hidden") === "false") {
       // The first-play profile form has no close button and must be filled in.
       if (this.modal.querySelector("[data-action=modal-close]")) this.modal.setAttribute("aria-hidden", "true");
@@ -706,6 +808,7 @@ export class Hud {
     reserveNow = workingReserve(g);
     this.renderCash(g);
     this.refreshFinance(g);
+    this.placeCoach();
 
     setText(this.top.querySelector("[data-branch]"), `${def.name}, ${CITY_BY_ID[def.city].name}`);
     setText(this.top.querySelector("[data-money]"), formatMoney(g.money));
@@ -730,7 +833,7 @@ export class Hud {
     setText(this.rep.querySelector("[data-rep-bonus]"), lv >= REP_MAX ? fmt(s.ui.repPointsMax, { pts }) : fmt(s.ui.repPoints, { pts, next }));
     const bar = this.rep.querySelector<HTMLElement>("[data-rep-bar]");
     if (bar) bar.style.width = `${(lv >= REP_MAX ? 1 : repProgress(g.juraganPoints)) * 100}%`;
-    const dot = this.dock.querySelector<HTMLElement>("[data-gift-dot]");
+    const dot = this.top.querySelector<HTMLElement>("[data-gift-dot]");
     if (dot) dot.hidden = !dailyStatus(g.daily, Date.now()).available;
 
     const visiting = isVisiting(g);
@@ -752,6 +855,7 @@ export class Hud {
 
     this.renderEvent(g);
     this.renderClock(g);
+    this.arrangeBanners();
 
     const mapOpen = this.map.getAttribute("aria-hidden") === "false";
     this.root.classList.toggle("has-panel", this.panel.getAttribute("aria-hidden") === "false");
@@ -789,6 +893,17 @@ export class Hud {
    * time left, or a fatigue warning. Says honestly whether the kitchen is the bottleneck and
    * offers only the responses that can be used now (never "hire" when chefs are at the cap).
    */
+  /**
+   * One banner at a time (§3.7 U6): a rush first (it runs on a timer), then an event, then
+   * the closed-for-the-night card. A waiting banner keeps its content and returns when the
+   * one ahead of it clears.
+   */
+  private arrangeBanners(): void {
+    const order = [this.rushBanner, this.eventBanner, this.dayBanner];
+    const show = bannerToShow(order.map((b) => !b.hidden));
+    order.forEach((b, i) => b.classList.toggle("is-waiting", !b.hidden && i !== show));
+  }
+
   private renderEvent(g: GameState): void {
     const now = Date.now();
     const s = S().ui;
@@ -932,6 +1047,7 @@ export class Hud {
       return;
     }
     const id = target.dataset.id ?? "";
+    this.closeMore();
     switch (target.dataset.action) {
       case "close":
         this.open(null);
@@ -1010,6 +1126,18 @@ export class Hud {
         this.open(level(b, "kitchen") > 0 && level(b, "dining") > 0 ? "staff" : "build");
         break;
       }
+      case "limit":
+        this.goToSaran(target);
+        break;
+      case "guide":
+        playSfx("open");
+        this.showGuide();
+        break;
+      case "coach-reset":
+        resetSeen();
+        this.toast(S().coach.replayDone, "good");
+        this.modal.setAttribute("aria-hidden", "true");
+        break;
       case "claim-goal":
         if (store.claimGoal(id)) {
           playSfx("goal");
@@ -1045,16 +1173,24 @@ export class Hud {
         if (metric && store.rerollMission(metric)) playSfx("click");
         break;
       }
-      case "facility":
+      case "facility": {
+        const gain = this.gainText("facility", id);
         // the scene plays the build sound when the room changes
-        if (store.buyFacility(id as FacilityId)) this.toast(fmt(s.upgraded, { name: S().facility[id as FacilityId].name }), "good");
+        if (store.buyFacility(id as FacilityId)) {
+          this.toast(fmt(s.upgraded, { name: S().facility[id as FacilityId].name }), "good");
+          if (gain) emit("effect-pop", { text: gain, at: { kind: "facility", id: id as FacilityId } });
+        }
         break;
-      case "hire":
+      }
+      case "hire": {
+        const gain = this.gainText("hire", id);
         if (store.hire(id as StaffRole)) {
           playSfx("hire");
           this.toast(fmt(s.hired, { name: S().staff[id as StaffRole].name.toLowerCase() }), "good");
+          if (gain) emit("effect-pop", { text: gain, at: { kind: "staff", role: id as StaffRole } });
         }
         break;
+      }
       case "tier": {
         const [dish, tier] = id.split(":") as [DishId, PriceTier];
         if (store.setPriceTier(dish, tier)) playSfx("click");
@@ -1072,8 +1208,21 @@ export class Hud {
         break;
       }
       case "pause-branch":
-      case "reopen-branch":
-        if (store.setPaused(id as BranchId, target.dataset.action === "pause-branch")) this.showFinance();
+      case "reopen-branch": {
+        const pausing = target.dataset.action === "pause-branch";
+        // closing the last open branch stops all income: ask once, inline (§14 T1-8)
+        if (pausing && isLastOpen(store.game, id as BranchId) && target.dataset.confirm !== "1") {
+          this.pauseConfirm = id as BranchId;
+          this.showFinance();
+          break;
+        }
+        this.pauseConfirm = null;
+        if (store.setPaused(id as BranchId, pausing)) this.showFinance();
+        break;
+      }
+      case "pause-cancel":
+        this.pauseConfirm = null;
+        this.showFinance();
         break;
       case "sell": {
         const fid = id as FacilityId;
@@ -1092,15 +1241,24 @@ export class Hud {
       case "dismiss":
         if (store.dismiss(id as StaffRole)) this.toast(fmt(s.dismissed, { name: S().staff[id as StaffRole].name.toLowerCase() }), "info");
         break;
-      case "dish":
+      case "dish": {
+        const gain = this.gainText("dish", id);
         if (store.upgradeDish(id as DishId)) {
           playSfx("upgrade");
           this.toast(fmt(s.dishImproved, { name: DISHES.find((d) => d.id === id)?.name ?? "" }), "good");
+          if (gain) emit("effect-pop", { text: gain, at: { kind: "kitchen" } });
         }
         break;
-      case "lot":
-        if (store.buyLot()) this.toast(s.landBought, "good");
+      }
+      case "lot": {
+        const n = Math.min(4, (branchOf(store.game).lots ?? 1) + 1) as LotNumber;
+        const gain = this.gainText("lot", String(n));
+        if (store.buyLot()) {
+          this.toast(s.landBought, "good");
+          if (gain) emit("effect-pop", { text: gain, at: { kind: "lot", n } });
+        }
         break;
+      }
       case "branch-open":
         if (store.openBranch(id as BranchId)) {
           playSfx("fanfare");
@@ -1156,7 +1314,7 @@ export class Hud {
         break;
       case "rep-info":
         playSfx("open");
-        this.showProfile(false);
+        this.showLevel();
         break;
       case "claim-offline":
         playSfx("tip");
@@ -1173,7 +1331,7 @@ export class Hud {
 
   // ----------------------------------------------------------------- panel
 
-  open(tab: UiTab | null, focus?: FacilityId): void {
+  open(tab: UiTab | null, focus?: string): void {
     this.opening = true;
     try {
       this.openPanel(tab, focus);
@@ -1183,7 +1341,8 @@ export class Hud {
     if (tab) this.refresh();
   }
 
-  private openPanel(tab: UiTab | null, focus?: FacilityId): void {
+  private openPanel(tab: UiTab | null, focus?: string): void {
+    this.opened++;
     if (tab === "branches") {
       this.toggleMap(true);
       return;
@@ -1229,10 +1388,6 @@ export class Hud {
       case "menu":
         this.menuTab();
         break;
-      case "land":
-        if (visitingHere) this.visitPanel();
-        else this.landTab();
-        break;
       case "goals":
         this.goalsTab();
         break;
@@ -1242,6 +1397,7 @@ export class Hud {
         break;
     }
     this.refresh();
+    if (tab === "build" || tab === "staff" || tab === "menu" || tab === "goals") this.coach(tab);
 
     if (focus) {
       const card = this.panelBody.querySelector<HTMLElement>(`[data-card="${focus}"]`);
@@ -1289,20 +1445,93 @@ export class Hud {
     };
   }
 
+  /**
+   * A purchase card on Bangun, Staf or Tanah (§3.7 U3): icon, name, level pips, one effect
+   * chip and the price button. The blurb, the before → after line and secondary links sit
+   * behind ⓘ; a gold "Saran" ribbon marks the purchase that adds the most guests today.
+   */
+  private purchaseShell(iconName: IconName, title: string, desc: string, cardId: string) {
+    const ui = S().ui;
+    const node = el("article", "hud-card hud-card--buy");
+    node.dataset.card = cardId;
+    node.innerHTML = `
+      ${badge(iconName, "hud-card__icon")}
+      <div class="hud-card__main">
+        <div class="hud-card__title">${escapeHtml(title)}<span class="hud-card__saran" hidden>★ ${escapeHtml(ui.saran)}</span><span class="hud-card__meta" hidden></span></div>
+        <div class="hud-card__row"><span class="hud-card__pips" role="img"></span><span class="hud-card__effect" hidden></span></div>
+        <details class="hud-card__more">
+          <summary><span aria-hidden="true">ⓘ</span> ${escapeHtml(ui.moreInfo)}</summary>
+          <p>${escapeHtml(desc)}</p>
+          <small class="hud-card__preview" hidden></small>
+        </details>
+      </div>
+      <button type="button" class="btn"></button>`;
+    return {
+      node,
+      meta: node.querySelector(".hud-card__meta") as HTMLElement,
+      pips: node.querySelector(".hud-card__pips") as HTMLElement,
+      effect: node.querySelector(".hud-card__effect") as HTMLElement,
+      saran: node.querySelector(".hud-card__saran") as HTMLElement,
+      more: node.querySelector(".hud-card__more") as HTMLElement,
+      desc: node.querySelector(".hud-card__more p") as HTMLElement,
+      preview: node.querySelector(".hud-card__preview") as HTMLElement,
+      btn: node.querySelector("button.btn") as HTMLButtonElement,
+    };
+  }
+
+  /** Level pips: filled up to `n` of `max`, named for screen readers; hidden when `max` is 0. */
+  private static pips(node: HTMLElement, n: number, max: number, label: string): void {
+    node.hidden = max <= 0;
+    node.setAttribute("aria-label", label);
+    const html = Array.from({ length: max }, (_, i) => `<i${i < n ? ' class="is-on"' : ""}></i>`).join("");
+    if (node.innerHTML !== html) node.innerHTML = html;
+  }
+
+  /** The card's one effect chip from its preview (§3.7 U3); hidden when there is nothing to buy. */
+  private static effect(node: HTMLElement, p: Preview | null): void {
+    node.hidden = !p;
+    if (!p) return;
+    const x = S().explain;
+    const e = effectOf(p);
+    setText(node, e.kind === "guests" ? fmt(x.effectGuests, { n: e.n }) : e.kind === "profit" ? fmt(x.effectProfit, { money: formatMoney(e.money) }) : x.effectNone);
+    node.classList.toggle("is-none", e.kind === "none");
+  }
+
+  /** The suggested purchase for the branch on screen, worked out once per change of that branch. */
+  private saranFor(g: GameState): Purchase | null {
+    const key = JSON.stringify([g.activeBranch, g.branches[g.activeBranch], g.menu]);
+    if (key !== this.saranKey) {
+      this.saranKey = key;
+      this.saranValue = suggestion(g, g.activeBranch);
+    }
+    return this.saranValue;
+  }
+
+  private saranKey = "";
+  private saranValue: Purchase | null = null;
+
+  /** Shows the "Saran" ribbon when this card's purchase is today's suggestion. */
+  private markSaran(c: { node: HTMLElement; saran: HTMLElement }, g: GameState, p: Purchase): void {
+    const on = JSON.stringify(this.saranFor(g)) === JSON.stringify(p);
+    c.saran.hidden = !on;
+    c.node.classList.toggle("is-saran", on);
+  }
+
   private buildTab(): void {
     const s = S();
     this.limiterLine();
     for (const lot of LOTS) {
       const sec = this.section(s.lot[lot.number], lot.number === 1 ? s.ui.yourFirstBuilding : fmt(s.ui.lotN, { n: lot.number }));
+      if (lot.number > 1) this.lotCard(lot.number, sec);
       for (const f of FACILITIES.filter((x) => x.lot === lot.number)) {
-        const c = this.cardShell(f.id, s.facility[f.id].name, s.facility[f.id].blurb, f.id);
+        const c = this.purchaseShell(f.id, s.facility[f.id].name, s.facility[f.id].blurb, f.id);
         c.btn.dataset.action = "facility";
         c.btn.dataset.id = f.id;
         // selling a level back is always allowed, for half its price (§7.2)
         const sell = el("button", "hud-card__reroll", "");
         sell.dataset.action = "sell";
         sell.dataset.id = f.id;
-        c.node.querySelector(".hud-card__main")?.append(sell);
+        c.more.append(sell);
         this.addCard(
           {
             node: c.node,
@@ -1311,14 +1540,16 @@ export class Hud {
               const lvl = level(b, f.id);
               const locked = b.lots < f.lot;
               c.node.classList.toggle("is-locked", locked);
-              setText(c.meta, locked ? s.ui.locked : fmt(s.ui.lvl, { n: lvl, max: f.maxLevel }));
-              c.bar.style.width = `${(lvl / f.maxLevel) * 100}%`;
+              c.meta.hidden = !locked;
+              setText(c.meta, s.ui.locked);
+              Hud.pips(c.pips, lvl, locked ? 0 : f.maxLevel, fmt(s.ui.lvl, { n: lvl, max: f.maxLevel }));
               sell.hidden = lvl === 0;
               if (lvl > 0) setText(sell, fmt(S().finance.sell, { money: formatMoney(sellValue(f.id, lvl, g.activeBranch)) }));
               if (locked) priceButton(c.btn, { label: fmt(s.ui.needs, { what: s.lot[lot.number] }), money: g.money, disabled: true });
               else if (lvl >= f.maxLevel) priceButton(c.btn, { label: s.ui.max, money: g.money, disabled: true });
               else priceButton(c.btn, { label: lvl === 0 ? s.ui.buildBtn : s.ui.upgradeBtn, cost: facilityCost(f.id, lvl, g.activeBranch), money: g.money });
-              this.showPreview(c.preview, g, "facility", f.id, !locked && lvl < f.maxLevel);
+              Hud.effect(c.effect, this.showPreview(c.preview, g, "facility", f.id, !locked && lvl < f.maxLevel));
+              this.markSaran(c, g, { kind: "facility", id: f.id });
             },
           },
           sec,
@@ -1376,14 +1607,16 @@ export class Hud {
 
     for (const role of ["chef", "waiter"] as const) {
       const def = STAFF[role];
-      const c = this.cardShell(role, s.staff[role].name, s.staff[role].desc, role);
+      const c = this.purchaseShell(role, s.staff[role].name, s.staff[role].desc, role);
       c.btn.dataset.action = "hire";
       c.btn.dataset.id = role;
+      const team = el("p", "hud-card__team", "");
+      c.preview.before(team);
       // wages are a daily cost (§7), so an overstaffed warung can cut back
       const cut = el("button", "hud-card__reroll", escapeHtml(s.ui.dismiss));
       cut.dataset.action = "dismiss";
       cut.dataset.id = role;
-      c.node.querySelector(".hud-card__main")?.append(cut);
+      c.more.append(cut);
       this.addCard({
         node: c.node,
         refresh: (g) => {
@@ -1391,13 +1624,14 @@ export class Hud {
           const count = role === "chef" ? b.chefs : b.waiters;
           const cap = staffCap(role, b);
           const wage = Math.round(COSTS.wagePerDay[role] * BRANCH_BY_ID[g.activeBranch].mult);
-          setText(c.meta, `${count}/${cap} · ${fmt(s.ui.wagePerDay, { money: formatMoney(wage) })}`);
+          setText(team, `${count}/${cap} · ${fmt(s.ui.wagePerDay, { money: formatMoney(wage) })}`);
           cut.hidden = count <= 1;
-          c.bar.style.width = `${(count / Math.max(1, def.max)) * 100}%`;
+          Hud.pips(c.pips, count, def.max, `${count}/${def.max}`);
           if (count >= def.max) priceButton(c.btn, { label: s.ui.fullTeam, money: g.money, disabled: true });
           else if (count >= cap) priceButton(c.btn, { label: s.ui.addStoveFirst, money: g.money, disabled: true });
           else priceButton(c.btn, { label: s.ui.hire, cost: hireCost(role, count, g.activeBranch), money: g.money });
-          this.showPreview(c.preview, g, "hire", role, count < cap && count < def.max);
+          Hud.effect(c.effect, this.showPreview(c.preview, g, "hire", role, count < cap && count < def.max));
+          this.markSaran(c, g, { kind: "hire", id: role });
         },
       });
     }
@@ -1432,9 +1666,15 @@ export class Hud {
       },
     });
     for (const d of DISHES) {
-      const c = this.cardShell(d.id, d.name, "", d.id);
+      // §3.7 U4: stars, the one price it sells for here, the tier switch; the rest behind ⓘ
+      const c = this.purchaseShell(d.id, d.name, "", d.id);
       c.btn.dataset.action = "dish";
       c.btn.dataset.id = d.id;
+      c.pips.hidden = true;
+      const stars = el("span", "hud-card__stars", "");
+      stars.setAttribute("role", "img");
+      const price = el("b", "hud-card__price", "");
+      c.pips.after(stars, price);
       // the branch's price tier for this dish (§5.4): free to change, any time
       const tiers = el("div", "hud-tiers");
       tiers.setAttribute("role", "group");
@@ -1445,9 +1685,9 @@ export class Hud {
         tiers.append(tb);
         return [t, tb] as const;
       });
+      c.more.before(tiers);
       const tierProfit = el("small", "hud-tiers__profit", "");
-      const main = c.node.querySelector(".hud-card__main");
-      main?.append(tiers, tierProfit);
+      c.preview.after(tierProfit);
       this.addCard({
         node: c.node,
         refresh: (g) => {
@@ -1457,19 +1697,22 @@ export class Hud {
           const sellMult = mult * tierPrice(branchOf(g), d.id);
           c.node.classList.toggle("is-locked", lvl === 0);
           c.node.classList.toggle("is-local", local > 1);
-          const badge = local > 1 ? ` · ${fmt(s.ui.localBadge, { pct })}` : "";
-          const stars = dishStars(lvl);
-          const starRow = lvl === 0 ? "" : ` ${"★".repeat(stars)}${"☆".repeat(STAR_LEVELS.length - stars)}`;
-          setText(c.meta, (lvl === 0 ? s.ui.locked : `Lv ${lvl}`) + starRow + badge);
+          const badge = local > 1 ? fmt(s.ui.localBadge, { pct }) : "";
+          c.meta.hidden = lvl > 0 && !badge;
+          setText(c.meta, lvl === 0 ? s.ui.locked : badge);
+          const n = dishStars(lvl);
+          stars.hidden = lvl === 0;
+          setText(stars, `${"★".repeat(n)}${"☆".repeat(STAR_LEVELS.length - n)}`);
+          stars.setAttribute("aria-label", `${n}/${STAR_LEVELS.length} ★`);
+          setText(price, formatMoney((lvl === 0 ? d.basePrice : dishPrice(d, lvl)) * sellMult));
           const nextStar = nextStarLevel(lvl);
           const starNote = lvl === 0 ? "" : ` · ${nextStar === null ? s.ui.allStars : fmt(s.ui.nextStar, { n: nextStar })}`;
           setText(
             c.desc,
-            (lvl === 0
+            lvl === 0
               ? fmt(s.ui.sellsFor, { price: formatMoney(d.basePrice * sellMult), sec: d.cookSec })
-              : fmt(s.ui.sellsForHere, { price: formatMoney(dishPrice(d, lvl) * sellMult), next: formatMoney(dishPrice(d, lvl + 1) * sellMult) })) + starNote,
+              : `${fmt(s.ui.lvl, { n: lvl, max: DISH_MAX_LEVEL })} · ${fmt(s.ui.sellsForHere, { price: formatMoney(dishPrice(d, lvl) * sellMult), next: formatMoney(dishPrice(d, lvl + 1) * sellMult) })}${starNote}`,
           );
-          c.bar.style.width = `${(lvl / DISH_MAX_LEVEL) * 100}%`;
           if (lvl >= DISH_MAX_LEVEL) priceButton(c.btn, { label: s.ui.mastered, money: g.money, disabled: true });
           else priceButton(c.btn, { label: lvl === 0 ? s.ui.unlock : s.ui.improve, cost: dishUpgradeCost(d, lvl), money: g.money });
           this.showPreview(c.preview, g, "dish", d.id, lvl < DISH_MAX_LEVEL);
@@ -1480,44 +1723,48 @@ export class Hud {
             tiers.setAttribute("aria-label", fmt(x.tierGroup, { dish: d.name }));
             const current = tierOf(here, d.id);
             const nets = this.tierNets(g, d.id);
+            const best = bestTier(nets, current);
             for (const [t, tb] of tierButtons) {
-              setText(tb, `${x.tiers[t]} · ${formatMoney(dishPrice(d, lvl) * mult * PRICE_TIERS[t].price)}`);
+              const html = `<span aria-hidden="true">${TIER_EMOJI[t]}</span> ${escapeHtml(x.tiers[t])}${t === best ? `<small class="hud-tiers__best">${escapeHtml(x.tierBest)}</small>` : ""}`;
+              if (tb.innerHTML !== html) tb.innerHTML = html;
               tb.classList.toggle("is-active", t === current);
+              tb.classList.toggle("is-best", t === best);
               tb.setAttribute("aria-pressed", String(t === current));
             }
-            const best = (["murah", "normal", "mahal"] as const).reduce((a, b) => (nets[b] > nets[a] ? b : a));
-            const show = (t: "murah" | "normal" | "mahal") => (t === best ? `<b>${formatMoney(nets[t])}</b>` : formatMoney(nets[t]));
-            tierProfit.innerHTML = fmt(escapeHtml(x.tierProfit), { murah: show("murah"), normal: show("normal"), mahal: show("mahal") });
+            tierProfit.innerHTML = fmt(escapeHtml(x.tierProfit), { murah: formatMoney(nets.murah), normal: formatMoney(nets.normal), mahal: formatMoney(nets.mahal) });
           }
         },
       });
     }
   }
 
-  private landTab(): void {
+  /** A lot's purchase at the head of its Bangun section (§3.7 U7: Tanah folded into Bangun); gone once owned. */
+  private lotCard(n: LotNumber, sec: HTMLElement): void {
     const s = S();
-    this.panelBody.append(el("p", "hud-note", escapeHtml(s.ui.landNote)));
-    for (const lot of LOTS) {
-      const unlocks = FACILITIES.filter((f) => f.lot === lot.number).map((f) => s.facility[f.id].name).join(" · ");
-      const c = this.cardShell(`lot${lot.number}`, `${lot.number}. ${s.lot[lot.number]}`, unlocks, `lot${lot.number}`);
-      c.btn.dataset.action = "lot";
-      this.addCard({
+    const unlocks = FACILITIES.filter((f) => f.lot === n).map((f) => s.facility[f.id].name).join(" · ");
+    const c = this.purchaseShell(`lot${n}`, s.lot[n], unlocks, `lot${n}`);
+    c.btn.dataset.action = "lot";
+    c.meta.hidden = false;
+    Hud.pips(c.pips, 0, 0, "");
+    this.addCard(
+      {
         node: c.node,
         refresh: (g) => {
           const b = branchOf(g);
-          const owned = b.lots >= lot.number;
-          const next = lot.number === b.lots + 1;
-          c.node.classList.toggle("is-locked", !owned && !next);
-          c.node.classList.toggle("is-owned", owned);
-          setText(c.meta, owned ? s.ui.owned : next ? s.ui.forSale : s.ui.locked);
-          c.bar.style.width = owned ? "100%" : "0%";
-          if (owned) priceButton(c.btn, { label: s.ui.owned, money: g.money, disabled: true });
-          else if (!next) priceButton(c.btn, { label: fmt(s.ui.buyLotFirst, { n: lot.number - 1 }), money: g.money, disabled: true });
-          else priceButton(c.btn, { label: s.ui.buyLand, cost: lotCost(lot.number, g.activeBranch), money: g.money });
-          this.showPreview(c.preview, g, "lot", String(lot.number), next);
+          const owned = b.lots >= n;
+          const next = n === b.lots + 1;
+          c.node.hidden = owned;
+          c.node.classList.toggle("is-locked", !next);
+          setText(c.meta, next ? s.ui.forSale : s.ui.locked);
+          if (!next) priceButton(c.btn, { label: fmt(s.ui.buyLotFirst, { n: n - 1 }), money: g.money, disabled: true });
+          else priceButton(c.btn, { label: s.ui.buyLand, cost: lotCost(n, g.activeBranch), money: g.money });
+          Hud.effect(c.effect, this.showPreview(c.preview, g, "lot", String(n), next && !owned));
+          if (next) this.markSaran(c, g, { kind: "lot" });
+          else c.saran.hidden = true;
         },
-      });
-    }
+      },
+      sec,
+    );
   }
 
   /** The Design menu isn't ready yet: a friendly teaser instead of an empty panel. */
@@ -1806,6 +2053,7 @@ export class Hud {
   private renderRush(): void {
     const r = this.rush;
     this.rushBanner.hidden = !r;
+    this.arrangeBanners();
     if (!r) return;
     const c = this.challenge;
     const ui = S().ui;
@@ -1865,13 +2113,206 @@ export class Hud {
 
   // --------------------------------------------------------------- toasts
 
-  toast(text: string, kind: "good" | "error" | "info"): void {
-    const t = el("div", `hud-toast hud-toast--${kind}`);
-    t.textContent = text;
-    this.toasts.append(t);
-    window.setTimeout(() => t.classList.add("is-out"), 2200);
-    window.setTimeout(() => t.remove(), 2600);
-    while (this.toasts.children.length > 4) this.toasts.firstElementChild?.remove();
+  /** Counts panel opens, so a world tap that opened one doesn't also close it. */
+  private opened = 0;
+
+  /** Shuts the ☰ menu (§3.7 U7). */
+  private closeMore(): void {
+    const more = this.top.querySelector<HTMLDetailsElement>("details.hud-more");
+    if (more) more.open = false;
+  }
+
+  /**
+   * Level Juragan (§8.2.1): the level and points left, how to earn points (with today's),
+   * the next perks on a short track and the rest behind "Semua level"; profile editing in the footer.
+   */
+  private showLevel(): void {
+    const u = S().ui;
+    const g = useTycoon.getState().game;
+    const pts = g.juraganPoints;
+    const lv = repLevel(pts);
+    const n = (v: number): string => Math.ceil(v).toLocaleString(lang() === "id" ? "id-ID" : "en-US");
+    const title = u.repTitles[repTitleIndex(lv)] ?? "";
+    const progress = lv >= REP_MAX
+      ? `<p class="hud-lvl__left">${escapeHtml(u.levelMax)}</p>`
+      : `<p class="hud-lvl__pts">${escapeHtml(fmt(u.levelPoints, { pts: n(Math.floor(pts)), next: n(repThreshold(lv + 1)) }))}</p>
+         <p class="hud-lvl__left">${escapeHtml(fmt(u.levelLeft, { n: n(pointsToNext(pts)), lv: lv + 1 }))}</p>`;
+    const today = Math.floor(profitPoints(todayNet(g)));
+    const earn = [
+      u.earnProfit,
+      today > 0 ? fmt(u.earnToday, { n: n(today) }) : u.earnTodayNone,
+      fmt(u.earnMissions, { a: missionPoints("mudah"), b: missionPoints("sedang"), c: missionPoints("sulit") }),
+      fmt(u.earnGift, { n: REWARDS.dailyPoints7 }),
+      u.earnOffline,
+    ]
+      .map((t, i) => `<li${i === 1 && today > 0 ? ' class="is-today"' : ""}>${escapeHtml(t)}</li>`)
+      .join("");
+    const perkText = (p: LevelPerk): string => (p.kind === "title" ? fmt(u.perkTitle, { title: u.repTitles[p.title] ?? "" }) : fmt(u.perkEra, { n: p.era }));
+    const row = (p: LevelPerk): string => {
+      const reached = p.level <= lv;
+      return `<li class="hud-lvl__perk${reached ? " is-reached" : ""}"><b>Lv ${p.level}</b><span>${escapeHtml(perkText(p))}</span><small>${escapeHtml(
+        reached ? u.perkReached : fmt(u.perkAway, { n: n(repThreshold(p.level) - pts) }),
+      )}</small></li>`;
+    };
+    const perks = levelPerks();
+    const last = [...perks].reverse().find((p) => p.level <= lv);
+    const track = [...(last ? [last] : []), ...perks.filter((p) => p.level > lv).slice(0, 3)].map(row).join("");
+    this.renderDialog({
+      cls: "hud-level",
+      id: "level-title",
+      icon: "trophy",
+      title: escapeHtml(u.levelTitle),
+      sub: escapeHtml(fmt(u.levelSub, { n: lv, title })),
+      body: `
+        <section class="hud-lvl__hero">
+          <span class="hud-lvl__badge" aria-hidden="true">${lv}</span>
+          <div><b>${escapeHtml(title)}</b>
+            <div class="hud-lvl__bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(repProgress(pts) * 100)}" aria-label="${escapeHtml(u.levelTitle)}"><i style="width:${(lv >= REP_MAX ? 1 : repProgress(pts)) * 100}%"></i></div>
+            ${progress}</div>
+        </section>
+        <section><h3>${escapeHtml(u.earnTitle)}</h3><ul class="hud-lvl__earn">${earn}</ul></section>
+        <section><h3>${escapeHtml(u.perksTitle)}</h3><ol class="hud-lvl__track">${track}</ol>
+          <details class="hud-lvl__all"><summary>${escapeHtml(u.perksAll)}</summary><ol class="hud-lvl__track">${perks.map(row).join("")}</ol></details></section>
+        <p class="hud-dlg__note">${escapeHtml(u.levelNote)}</p>`,
+      foot: `<button type="button" class="btn btn--ghost" data-action="edit-profile">${icon("user")}${escapeHtml(u.editProfile)}</button>`,
+    });
+    this.coach("level");
+  }
+
+  /** Panduan (§3.7 U8a): the glossary the panels' words follow, and a way to see the tips again. */
+  private showGuide(): void {
+    const c = S().coach;
+    const terms = c.glossary.map((t) => `<div><dt>${escapeHtml(t.term)}</dt><dd>${escapeHtml(t.def)}</dd></div>`).join("");
+    this.renderDialog({
+      cls: "hud-guide",
+      id: "guide-title",
+      icon: "star",
+      title: escapeHtml(c.guide),
+      body: `<p class="hud-dlg__note">${escapeHtml(c.guideHint)}</p><section><h3>${escapeHtml(c.glossaryTitle)}</h3><dl class="hud-guide__terms">${terms}</dl></section>`,
+      foot: `<button type="button" class="btn btn--ghost" data-action="coach-reset">${escapeHtml(c.replay)}</button>`,
+    });
+  }
+
+  // ------------------------------------------------------------ first-time tips
+
+  /** Where each panel's tip points (§3.7 U8a): the one thing to look at or do there. */
+  private static readonly COACH_TARGET: Readonly<Record<CoachId, string>> = {
+    build: ".hud-panel__body .hud-limit__chip",
+    staff: ".hud-panel__body .hud-flow",
+    menu: ".hud-panel__body .hud-tiers:not([hidden])",
+    goals: ".hud-panel__body .hud-card",
+    finance: ".hud-modal .hud-fin__hero",
+    level: ".hud-modal .hud-lvl__track",
+  };
+
+  private coachEl: HTMLElement | null = null;
+  private coachTarget: HTMLElement | null = null;
+  private coachId: CoachId | null = null;
+
+  /** Shows a panel's tip the first time it opens: one bubble at a time, pointing at its target. */
+  private coach(id: CoachId): void {
+    if (this.coachEl || getSeen().has(id)) return;
+    requestAnimationFrame(() => {
+      if (this.coachEl) return;
+      const target = this.root.querySelector<HTMLElement>(Hud.COACH_TARGET[id]);
+      if (!target || target.getClientRects().length === 0) return;
+      const c = S().coach;
+      const bubble = el("div", "hud-coach");
+      bubble.setAttribute("role", "dialog");
+      bubble.setAttribute("aria-live", "polite");
+      bubble.setAttribute("aria-label", c.guide);
+      bubble.innerHTML = `<p>${escapeHtml(c.tips[id])}</p>
+        <div class="hud-coach__row"><button type="button" class="hud-coach__skip" data-coach="skip">${escapeHtml(c.skipAll)}</button><button type="button" class="btn btn--gold" data-coach="ok">${escapeHtml(c.ok)}</button></div>`;
+      bubble.addEventListener("click", (e) => {
+        const pick = (e.target as HTMLElement).closest<HTMLElement>("[data-coach]")?.dataset.coach;
+        if (pick === "skip") {
+          markSeen(COACH_IDS);
+          this.endCoach(false);
+        } else if (pick === "ok") this.endCoach(true);
+      });
+      this.root.append(bubble);
+      target.scrollIntoView({ block: "nearest" });
+      target.classList.add("is-coached");
+      this.coachEl = bubble;
+      this.coachTarget = target;
+      this.coachId = id;
+      this.placeCoach();
+    });
+  }
+
+  /** Puts the bubble under its target (above it when there is no room), or ends it if the target is gone. */
+  private placeCoach(): void {
+    const bubble = this.coachEl;
+    const target = this.coachTarget;
+    if (!bubble || !target) return;
+    if (!target.isConnected || target.getClientRects().length === 0) {
+      this.endCoach(false);
+      return;
+    }
+    const r = target.getBoundingClientRect();
+    const b = bubble.getBoundingClientRect();
+    const below = r.bottom + 12 + b.height <= window.innerHeight - 8;
+    const top = below ? r.bottom + 12 : Math.max(8, r.top - 12 - b.height);
+    const left = Math.min(Math.max(8, r.left + r.width / 2 - b.width / 2), window.innerWidth - b.width - 8);
+    bubble.style.top = `${Math.round(top)}px`;
+    bubble.style.left = `${Math.round(left)}px`;
+    bubble.style.setProperty("--arrow-x", `${Math.round(Math.min(Math.max(16, r.left + r.width / 2 - left), b.width - 16))}px`);
+    bubble.classList.toggle("is-above", !below);
+  }
+
+  /** Removes the bubble; `seen` records the tip so it doesn't come back (a closed panel just hides it for now). */
+  private endCoach(seen: boolean): void {
+    if (seen && this.coachId) markSeen([this.coachId]);
+    this.coachTarget?.classList.remove("is-coached");
+    this.coachEl?.remove();
+    this.coachEl = null;
+    this.coachTarget = null;
+    this.coachId = null;
+  }
+
+  /** Shows a dialog in the one panel pattern; redrawing the same dialog keeps where its body was scrolled. */
+  private renderDialog(d: DialogSpec): void {
+    const open = this.modal.getAttribute("aria-hidden") === "false";
+    const was = open && this.modal.querySelector(`[aria-labelledby="${d.id}"]`) ? (this.modal.querySelector(".hud-dlg__body")?.scrollTop ?? 0) : 0;
+    this.modal.innerHTML = dialog(d);
+    const body = this.modal.querySelector(".hud-dlg__body");
+    if (body && was) body.scrollTop = was;
+    this.modal.setAttribute("aria-hidden", "false");
+  }
+
+  /** A toast through the one alert queue (§3.7 U6): one on screen, repeats merge as "×N", problems first. */
+  toast(text: string, kind: Tone): void {
+    const r = this.alerts.push(text, kind);
+    if (r === "show") this.showToast();
+    else if (r === "merged") this.showToast(true);
+  }
+
+  private readonly alerts = new AlertQueue();
+  private toastTimers: number[] = [];
+
+  /** Draws the queue's current alert; `again` refreshes the one on screen (a merged repeat) and restarts its time. */
+  private showToast(again = false): void {
+    const a = this.alerts.current;
+    for (const id of this.toastTimers) window.clearTimeout(id);
+    if (!again) this.toasts.replaceChildren();
+    if (!a) return;
+    let t = this.toasts.firstElementChild as HTMLElement | null;
+    if (!t) {
+      t = el("div", `hud-toast hud-toast--${a.tone}`);
+      this.toasts.append(t);
+    }
+    t.classList.remove("is-out");
+    t.textContent = alertText(a);
+    const node = t;
+    // shorter when others wait, so a burst doesn't trail on for long
+    const showMs = this.alerts.backlog > 0 ? 1600 : 2200;
+    this.toastTimers = [
+      window.setTimeout(() => node.classList.add("is-out"), showMs),
+      window.setTimeout(() => {
+        this.alerts.done();
+        this.showToast();
+      }, showMs + 400),
+    ];
   }
 
   /** Settings: account (guest / Google), profile, language and sound. */
@@ -1909,10 +2350,12 @@ export class Hud {
          </button>
          ${acc.cloud ? "" : `<p class="hud-settings__note">${escapeHtml(s.cloudOff)}</p>`}`;
     const p = g.profile;
-    this.modal.innerHTML = `
-      <div class="hud-modal__card hud-settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-        ${closeButton("modal-close", s.closePanel)}
-        <h2 id="settings-title">${icon("settings")}${escapeHtml(s.settingsTitle)}</h2>
+    this.renderDialog({
+      cls: "hud-settings",
+      id: "settings-title",
+      icon: "settings",
+      title: escapeHtml(s.settingsTitle),
+      body: `
         <section><h3>${escapeHtml(s.accountSection)}</h3>${accountBody}</section>
         <section>
           <h3>${escapeHtml(s.profileSection)}</h3>
@@ -1943,9 +2386,8 @@ export class Hud {
           <button type="button" class="btn btn--ghost" data-action="sound" aria-pressed="${sound}">${icon(sound ? "sound" : "soundOff")}${escapeHtml(sound ? s.soundOn : s.soundOff)}</button>
           <button type="button" class="btn btn--ghost" data-action="music" aria-pressed="${music}">${icon(music ? "music" : "musicOff")}${escapeHtml(music ? s.musicOn : s.musicOff)}</button>
           <div class="hud-volume">${volumeRows}</div>
-        </section>
-      </div>`;
-    this.modal.setAttribute("aria-hidden", "false");
+        </section>`,
+    });
   }
 
   private async googleLogin(btn: HTMLButtonElement): Promise<void> {
@@ -2088,16 +2530,13 @@ export class Hud {
         ${action}
       </li>`;
     }).join("");
-    this.modal.innerHTML = `
-      <div class="hud-modal__card hud-shop" role="dialog" aria-modal="true" aria-labelledby="shop-title">
-        ${closeButton("modal-close", s.closePanel)}
-        <div class="hud-modal__icon">${icon("shop")}</div>
-        <h2 id="shop-title">${escapeHtml(s.shopTitle)}</h2>
-        <p>${escapeHtml(s.shopHint)}</p>
-        ${banner}
-        <ul class="hud-shop__items">${items}</ul>
-      </div>`;
-    this.modal.setAttribute("aria-hidden", "false");
+    this.renderDialog({
+      cls: "hud-shop",
+      id: "shop-title",
+      icon: "shop",
+      title: escapeHtml(s.shopTitle),
+      body: `<p class="hud-dlg__note">${escapeHtml(s.shopHint)}</p>${banner}<ul class="hud-shop__items">${items}</ul>`,
+    });
   }
 
   private async buy(id: ShopItemId): Promise<void> {
@@ -2161,25 +2600,24 @@ export class Hud {
     }).join("");
     // tomorrow is the next day of this week, or day 1 of a new one after day 7
     const next = st.day + 1 < DAILY_DAYS ? st.day + 2 : 1;
-    this.modal.innerHTML = `
-      <div class="hud-modal__card hud-daily" role="dialog" aria-modal="true" aria-labelledby="daily-title">
-        ${closeButton("modal-close", s.closePanel)}
-        <div class="hud-modal__icon">${icon("gift")}</div>
-        <h2 id="daily-title">${escapeHtml(s.dailyTitle)}</h2>
-        <p>${escapeHtml(s.dailyHint)}</p>
-        <ol class="hud-daily__days">${cards}</ol>
-        ${
-          st.available
-            ? `<button type="button" class="btn btn--gold" data-action="claim-daily">${escapeHtml(s.dailyClaim)} · ${escapeHtml(formatMoney(week[st.day] ?? 0))}</button>`
-            : `<button type="button" class="btn btn--ghost" disabled>${escapeHtml(s.dailyDone)}</button><p class="hud-daily__back">${escapeHtml(fmt(s.dailyBack, { n: next }))}</p>`
-        }
-      </div>`;
-    this.modal.setAttribute("aria-hidden", "false");
+    this.renderDialog({
+      cls: "hud-daily",
+      id: "daily-title",
+      icon: "gift",
+      title: escapeHtml(s.dailyTitle),
+      body: `<p class="hud-dlg__note">${escapeHtml(s.dailyHint)}</p><ol class="hud-daily__days">${cards}</ol>`,
+      foot: st.available
+        ? `<button type="button" class="btn btn--gold" data-action="claim-daily">${escapeHtml(s.dailyClaim)} · ${escapeHtml(formatMoney(week[st.day] ?? 0))}</button>`
+        : `<button type="button" class="btn btn--ghost" disabled>${escapeHtml(s.dailyDone)}</button><p class="hud-daily__back">${escapeHtml(fmt(s.dailyBack, { n: next }))}</p>`,
+    });
   }
 
   // ------------------------------------------------------------ clock and calendar
 
   private clockNight: boolean | null = null;
+  /** The closing card as last drawn: redrawing it only on change lets its lines play once (§3.7 U9). */
+  private dayBannerHtml = "";
+  private flowPlayedDay = -1;
 
   /** Clock chip and the closed-for-the-night summary (gameplay-loop.md §4.6); the scene draws the sky. */
   private renderClock(g: GameState): void {
@@ -2205,15 +2643,20 @@ export class Hud {
     this.dayBanner.hidden = t.phase !== "tutup";
     if (t.phase === "tutup") {
       const d = g.dayStats;
-      this.dayBanner.innerHTML = `${badge("moon", "hud-event__icon")}<span class="hud-event__text"><b>${escapeHtml(
+      const html = `${badge("moon", "hud-event__icon")}<span class="hud-event__text"><b>${escapeHtml(
         fmt(c.closedTitle, { weekday: c.weekday[t.weekday] ?? "", n: t.day }),
-      )}</b><small>${escapeHtml(fmt(c.summary, { served: d.served, money: formatMoney(d.earned), walkouts: d.walkouts }))}</small>${closedResult(g, t.day)}<small>${escapeHtml(c.reopen)}</small></span>`;
+      )}</b><small>${escapeHtml(fmt(c.summary, { served: d.served, money: formatMoney(d.earned), walkouts: d.walkouts }))}</small>${closedResult(g, t.day, this.flowPlayedDay === t.day)}<small>${escapeHtml(c.reopen)}</small></span>`;
+      if (html !== this.dayBannerHtml) {
+        this.dayBanner.innerHTML = html;
+        this.dayBannerHtml = html;
+        // the lines play in once a day; later redraws (late guests paying) show them still
+        if (g.lastStatement?.day === t.day) this.flowPlayedDay = t.day;
+      }
     }
   }
 
   /** The calendar panel: today, the day's phases, this week's rushes here, and the month. */
   private showCalendar(): void {
-    const s = S().ui;
     const c = S().calendar;
     const g = useTycoon.getState().game;
     const t = gameTime(g.worldMinutes);
@@ -2251,23 +2694,24 @@ export class Hud {
     }).join("");
     const heads = c.weekdayShort.map((d) => `<li>${escapeHtml(d)}</li>`).join("");
 
-    this.modal.innerHTML = `
-      <div class="hud-modal__card hud-calendar" role="dialog" aria-modal="true" aria-labelledby="cal-title">
-        ${closeButton("modal-close", s.closePanel)}
-        <div class="hud-modal__icon">${icon("clock")}</div>
-        <h2 id="cal-title">${escapeHtml(fmt(c.date, { weekday: c.weekday[t.weekday] ?? "", date: t.date, month: c.month[t.month] ?? "", year: t.year }))}</h2>
-        <p class="hud-cal__sub">${escapeHtml(fmt(c.dayN, { n: t.day }))} · ${escapeHtml(c.season[t.season])} · ${escapeHtml(c.phase[t.phase])}</p>
-        <h3>${escapeHtml(c.timeline)}</h3>
-        <div class="hud-cal__line"><ol>${segs}</ol><i class="hud-cal__now" style="left:${nowPct}%" title="${escapeHtml(c.now)}"></i></div>
-        <h3>${escapeHtml(c.thisWeek)}</h3>
-        ${daily.length ? `<p class="hud-cal__daily">${escapeHtml(fmt(c.everyDay, { list: daily.join(" · ") }))}</p>` : ""}
-        <ol class="hud-cal__week">${week}</ol>
-        <h3>${escapeHtml(fmt(c.monthTitle, { month: c.month[t.month] ?? "", year: t.year }))}</h3>
-        <ol class="hud-cal__grid hud-cal__grid--head">${heads}</ol>
-        <ol class="hud-cal__grid">${cells}</ol>
-        <p class="hud-cal__about">${escapeHtml(c.about)}</p>
-      </div>`;
-    this.modal.setAttribute("aria-hidden", "false");
+    const night = t.phase === "malam" || t.phase === "larut" || t.phase === "tutup";
+    this.renderDialog({
+      cls: "hud-calendar",
+      id: "cal-title",
+      icon: night ? "moon" : "sun",
+      title: escapeHtml(fmt(c.date, { weekday: c.weekday[t.weekday] ?? "", date: t.date, month: c.month[t.month] ?? "", year: t.year })),
+      sub: `${escapeHtml(fmt(c.dayN, { n: t.day }))} · ${escapeHtml(c.season[t.season])} · ${escapeHtml(c.phase[t.phase])}`,
+      body: `
+        <section><h3>${escapeHtml(c.timeline)}</h3>
+          <div class="hud-cal__line"><ol>${segs}</ol><i class="hud-cal__now" style="left:${nowPct}%" title="${escapeHtml(c.now)}"></i></div></section>
+        <section><h3>${escapeHtml(c.thisWeek)}</h3>
+          ${daily.length ? `<p class="hud-cal__daily">${escapeHtml(fmt(c.everyDay, { list: daily.join(" · ") }))}</p>` : ""}
+          <ol class="hud-cal__week">${week}</ol></section>
+        <section><h3>${escapeHtml(fmt(c.monthTitle, { month: c.month[t.month] ?? "", year: t.year }))}</h3>
+          <ol class="hud-cal__grid hud-cal__grid--head">${heads}</ol>
+          <ol class="hud-cal__grid">${cells}</ol></section>
+        <p class="hud-cal__about">${escapeHtml(c.about)}</p>`,
+    });
   }
 
   /** Welcome back: what each open branch netted while the player was away (§7.6). */
@@ -2326,25 +2770,32 @@ export class Hud {
         ? `<div class="hud-board__guest"><p>${escapeHtml(s.board.guest)}</p>
              <button type="button" class="btn hud-google" data-action="google-login"><span class="hud-google__g" aria-hidden="true">G</span>${escapeHtml(s.ui.loginGoogle)}</button></div>`
         : "";
-    this.modal.innerHTML = `
-      <div class="hud-modal__card hud-board" role="dialog" aria-modal="true" aria-labelledby="board-title">
-        ${closeButton("modal-close", s.ui.closePanel)}
-        <div class="hud-modal__icon">${icon("trophy")}</div>
-        <h2 id="board-title">${escapeHtml(s.ui.leaderboardTitle)}</h2>
+    this.renderDialog({
+      cls: "hud-board",
+      id: "board-title",
+      icon: "trophy",
+      title: escapeHtml(s.ui.leaderboardTitle),
+      body: `
         <div class="hud-lang hud-board__tabs" role="group" aria-label="${escapeHtml(s.ui.leaderboardTitle)}">${boardTabs(this.board)}</div>
-        <p class="hud-board__about">${boardAbout(this.board)}</p>
+        <p class="hud-dlg__note">${boardAbout(this.board)}</p>
         <div class="hud-board__body" aria-live="polite" aria-busy="${loading}">${boardBody(this.board, this.boardData)}</div>
-        ${guest}
-      </div>`;
-    this.modal.setAttribute("aria-hidden", "false");
+        ${guest}`,
+    });
   }
 
   /** Purchase previews by state, so a card isn't recomputed on every refresh (§3.6). */
   private readonly previews = new Map<string, Preview | null>();
 
   /** "What is limiting my warung?": one line with numbers and one suggestion, atop the panels where purchases are made (§3.6). */
+  /**
+   * The panel's header chip (§3.7 U5): what limits the warung in two or three words. A tap
+   * goes to the Saran card (switching tab if needed); the full sentence sits behind ⓘ.
+   */
   private limiterLine(): void {
-    const line = el("p", "hud-limit");
+    const line = el("div", "hud-limit");
+    line.innerHTML = `<button type="button" class="hud-limit__chip" data-action="limit"></button><details class="hud-limit__more"><summary><span aria-hidden="true">ⓘ</span> ${escapeHtml(S().ui.moreInfo)}</summary><p></p></details>`;
+    const chip = line.querySelector("button") as HTMLButtonElement;
+    const sentence = line.querySelector("p") as HTMLElement;
     this.addCard({
       node: line,
       refresh: (g) => {
@@ -2367,10 +2818,28 @@ export class Hud {
                     : l.kind === "missing"
                       ? fmt(x.limitMissing, { what: S().missing[l.what] })
                       : x.limitPaused;
-        setText(line, text);
+        setText(chip, x.limitShort[l.kind]);
+        chip.title = text;
+        setText(sentence, text);
         line.dataset.kind = l.kind;
       },
     });
+  }
+
+  /** The header chip was tapped: show the Saran card, or the sentence when nothing is suggested. */
+  private goToSaran(chip: HTMLElement): void {
+    const g = useTycoon.getState().game;
+    const p = this.saranFor(g);
+    if (!p) {
+      const more = chip.parentElement?.querySelector<HTMLDetailsElement>("details");
+      if (more) more.open = !more.open;
+      return;
+    }
+    const b = g.branches[g.activeBranch];
+    const tab: UiTab = p.kind === "hire" ? "staff" : "build";
+    const card = p.kind === "lot" ? `lot${(b?.lots ?? 0) + 1}` : p.id;
+    playSfx("click");
+    this.open(tab, card);
   }
 
   /** The chain's profit per day with this dish at each price tier at the branch on screen (§5.4). */
@@ -2379,11 +2848,7 @@ export class Hud {
     const key = JSON.stringify(["tiers", dish, g.activeBranch, b, g.menu]);
     const cached = this.tierCache.get(key);
     if (cached) return cached;
-    const out = { murah: 0, normal: 0, mahal: 0 } as Record<PriceTier, number>;
-    for (const t of ["murah", "normal", "mahal"] as const) {
-      const r = setPriceTier(g, g.activeBranch, dish, t);
-      out[t] = r.ok ? Math.round(chainDayNet(r.state).kept) : 0;
-    }
+    const out = tierNets(g, g.activeBranch, dish);
     if (this.tierCache.size > 300) this.tierCache.clear();
     this.tierCache.set(key, out);
     return out;
@@ -2392,12 +2857,22 @@ export class Hud {
   private readonly tierCache = new Map<string, Record<PriceTier, number>>();
 
   /** Before → after for buying one more of something on the branch on screen (§3.6 "four questions"). */
-  private showPreview(node: HTMLElement, g: GameState, kind: "facility" | "hire" | "dish" | "lot", id: string, available: boolean): void {
+  private showPreview(node: HTMLElement, g: GameState, kind: "facility" | "hire" | "dish" | "lot", id: string, available: boolean): Preview | null {
+    const p = available ? this.previewOf(g, kind, id) : null;
+    node.hidden = !p;
+    if (!p) return null;
+    const x = S().explain;
+    const delta = Math.round(p.net[1] - p.net[0]);
+    const neck = p.bottleneck[0] !== p.bottleneck[1] ? ` · ${fmt(x.previewNeck, { from: x.necks[p.bottleneck[0]], to: x.necks[p.bottleneck[1]] })}` : "";
+    setText(node, fmt(x.preview, { g0: Math.round(p.guests[0]), g1: Math.round(p.guests[1]), delta: `${delta >= 0 ? "+" : ""}${formatMoney(delta)}` }) + neck);
+    node.classList.toggle("is-loss", delta < 0);
+    return p;
+  }
+
+  /** What buying one more of something on the branch on screen would change, cached by state (§3.6). */
+  private previewOf(g: GameState, kind: "facility" | "hire" | "dish" | "lot", id: string): Preview | null {
     const b = g.branches[g.activeBranch];
-    if (!available || !b) {
-      node.hidden = true;
-      return;
-    }
+    if (!b) return null;
     const key = JSON.stringify([kind, id, g.activeBranch, b, g.menu]);
     let p = this.previews.get(key);
     if (p === undefined) {
@@ -2416,14 +2891,20 @@ export class Hud {
       if (this.previews.size > 300) this.previews.clear();
       this.previews.set(key, p);
     }
-    node.hidden = !p;
-    if (!p) return;
-    const x = S().explain;
-    const delta = Math.round(p.net[1] - p.net[0]);
-    const neck = p.bottleneck[0] !== p.bottleneck[1] ? ` · ${fmt(x.previewNeck, { from: x.necks[p.bottleneck[0]], to: x.necks[p.bottleneck[1]] })}` : "";
-    setText(node, fmt(x.preview, { g0: Math.round(p.guests[0]), g1: Math.round(p.guests[1]), delta: `${delta >= 0 ? "+" : ""}${formatMoney(delta)}` }) + neck);
-    node.classList.toggle("is-loss", delta < 0);
+    return p;
   }
+
+  /** A purchase's gain as its card shows it, to pop over the room (§3.7 U9); null when it adds nothing. */
+  private gainText(kind: "facility" | "hire" | "dish" | "lot", id: string): string | null {
+    const p = this.previewOf(useTycoon.getState().game, kind, id);
+    const e = p ? effectOf(p) : null;
+    if (!e || e.kind === "none") return null;
+    const x = S().explain;
+    return e.kind === "guests" ? fmt(x.effectGuests, { n: e.n }) : fmt(x.effectProfit, { money: formatMoney(e.money) });
+  }
+
+  /** The branch whose close switch is waiting for a second tap (the last open one, §14 T1-8). */
+  private pauseConfirm: BranchId | null = null;
 
   /** The recovery plan the finance sheet shows, so its buttons know which move they are. */
   private financePlan: RecoveryAction[] = [];
@@ -2462,14 +2943,15 @@ export class Hud {
     const g = useTycoon.getState().game;
     this.financePlan = recoveryPlan(g);
     const detailsOpen = Boolean(this.modal.querySelector<HTMLDetailsElement>(".hud-fin__details")?.open);
-    this.modal.innerHTML = `
-      <div class="hud-modal__card hud-finance${g.recovery ? " is-recovery" : ""}" role="dialog" aria-modal="true" aria-labelledby="finance-title">
-        ${closeButton("modal-close", S().ui.closePanel)}
-        <h2 id="finance-title">${escapeHtml(S().finance.money.title)}</h2>
-        ${financeBody(g, this.financePlan, detailsOpen)}
-      </div>`;
+    this.renderDialog({
+      cls: `hud-finance${g.recovery ? " is-recovery" : ""}`,
+      id: "finance-title",
+      icon: "coin",
+      title: escapeHtml(S().finance.money.title),
+      body: financeBody(g, this.financePlan, detailsOpen, this.pauseConfirm),
+    });
     this.financeLive = liveParts(g);
-    this.modal.setAttribute("aria-hidden", "false");
+    this.coach("finance");
   }
 
   /** While Keuangan is open, today's profit, the bar and the chips stay live; the parts with buttons refresh on the next action or reopen. */
@@ -2493,14 +2975,13 @@ export class Hud {
 
   private showStatistics(): void {
     const s = S();
-    this.modal.innerHTML = `
-      <div class="hud-modal__card hud-stats" role="dialog" aria-modal="true" aria-labelledby="stats-title">
-        ${closeButton("modal-close", s.ui.closePanel)}
-        <div class="hud-modal__icon">${icon("chart")}</div>
-        <h2 id="stats-title">${escapeHtml(s.ui.statisticsTitle)}</h2>
-        <p>${escapeHtml(s.stats.hint)}</p>
-        ${statisticsBody(useTycoon.getState().game)}
-      </div>`;
-    this.modal.setAttribute("aria-hidden", "false");
+    this.renderDialog({
+      cls: "hud-stats",
+      id: "stats-title",
+      icon: "chart",
+      title: escapeHtml(s.ui.statisticsTitle),
+      sub: escapeHtml(s.stats.hint),
+      body: statisticsBody(useTycoon.getState().game),
+    });
   }
 }

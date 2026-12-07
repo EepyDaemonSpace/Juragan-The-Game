@@ -101,10 +101,34 @@ export const GAME_DAYS_PER_REAL_DAY = 3;
  * regional across cities, and Juragan besar from Lv 20.
  */
 export function eraFor(level: number, branches: number, cities: number): Era {
-  if (level >= 20) return 5;
+  if (level >= ERA_LEVELS[5]) return 5;
   if (cities >= 2) return 4;
   if (branches >= 2) return 3;
-  return level >= 7 ? 2 : 1;
+  return level >= ERA_LEVELS[2] ? 2 : 1;
+}
+
+/** Juragan levels that move rewards up an era by themselves (§3.2 As built, §8.2.1). */
+export const ERA_LEVELS = { 2: 7, 5: 20 } as const;
+
+/** What a Juragan level brings (§8.2.1): a new title, or rewards moving up an era. Only perks the build has. */
+export type LevelPerk =
+  | { readonly level: number; readonly kind: "title"; readonly title: number }
+  | { readonly level: number; readonly kind: "era"; readonly era: keyof typeof ERA_LEVELS };
+
+/** Every level perk, in level order (a title before an era on the same level). */
+export function levelPerks(): LevelPerk[] {
+  const perks: LevelPerk[] = [];
+  for (let lv = 2; lv <= REP_MAX; lv++) {
+    if (repTitleIndex(lv) !== repTitleIndex(lv - 1)) perks.push({ level: lv, kind: "title", title: repTitleIndex(lv) });
+  }
+  for (const era of [2, 5] as const) perks.push({ level: ERA_LEVELS[era], kind: "era", era });
+  return perks.sort((a, b) => a.level - b.level || (a.kind === "title" ? -1 : 1));
+}
+
+/** Juragan points still needed for the next level; 0 at the cap. */
+export function pointsToNext(points: number): number {
+  const lv = repLevel(points);
+  return lv >= REP_MAX ? 0 : Math.max(0, repThreshold(lv + 1) - points);
 }
 
 /** The era's cash band. */

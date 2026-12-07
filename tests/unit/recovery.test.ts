@@ -7,6 +7,7 @@ import {
   applyRecoveryAction,
   biggestCosts,
   cashAlert,
+  isLastOpen,
   lowCash,
   recoveryPlan,
   rescueLoan,
@@ -121,6 +122,14 @@ describe("the warning and the plan", () => {
     const top = biggestCosts(game());
     expect(top).toHaveLength(3);
     expect(top[0]?.amount).toBeGreaterThanOrEqual(top[1]?.amount ?? 0);
+  });
+
+  it("asks before closing the last open branch, not one of several (§14 T1-8)", () => {
+    const two = game({ branches: { kemang: stall, monas: stall } });
+    expect(isLastOpen(game(), "kemang")).toBe(true);
+    expect(isLastOpen(two, "kemang")).toBe(false);
+    expect(isLastOpen(game({ branches: { kemang: stall, monas: { ...stall, paused: true } } }), "kemang")).toBe(true);
+    expect(isLastOpen(game({ branches: { kemang: { ...stall, paused: true } } }), "kemang")).toBe(false);
   });
 
   it("gives the cash chip one warning, the most serious first (§3.7 U2)", () => {
