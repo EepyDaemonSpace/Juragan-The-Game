@@ -12,7 +12,7 @@ import type { BranchState } from "@game/tycoon/economy";
 function openBranch(): BranchState {
   return {
     ...emptyBranch(),
-    facilities: { kitchen: 1, table: 1 },
+    facilities: { ...emptyBranch().facilities, kitchen: 1 },
     chefs: 1,
     waiters: 1,
     lots: 1,
@@ -22,8 +22,10 @@ function openBranch(): BranchState {
 /** Menu with N dishes unlocked (uses first N dishes) */
 function menuWithDishes(n: number): MenuState {
   const dishes = Object.keys(DISH_BY_ID).slice(0, n) as (keyof typeof DISH_BY_ID)[];
-  const menu: MenuState = {};
-  for (const id of dishes) menu[id] = 1; // level 1
+  const menu = {} as MenuState;
+  for (const id of dishes) {
+    (menu as Record<string, number>)[id] = 1;
+  }
   return menu;
 }
 

@@ -13,6 +13,7 @@ import {
   dishWeight,
   tooPriceyToOrder,
   MIN_DISH_WEIGHT,
+  type GuestTypeId,
 } from "@game/tycoon/guests";
 import { CLOCK } from "@game/tycoon/calendar";
 
@@ -106,7 +107,10 @@ describe("Guest type definitions (§5.1)", () => {
 });
 
 describe("guestMixForPhase", () => {
-  const defaultMult = { office: 1, student: 1, family: 1, ojek: 1, tourist: 0, vip: 0, foodie: 0, begadang: 0, delivery: 0 };
+  const defaultMult: Readonly<Record<GuestTypeId, number>> = {
+    office: 1, student: 1, family: 1, ojek: 1,
+    tourist: 0, vip: 0, foodie: 0, begadang: 0, delivery: 0,
+  };
 
   it("returns empty mix during tutup", () => {
     const mix = guestMixForPhase("tutup", defaultMult);
@@ -127,12 +131,17 @@ describe("guestMixForPhase", () => {
   });
 
   it("applies phase multipliers from CLOCK.guestMult", () => {
-    // Siang: office ×2, so office should have higher share
-    const siangMult = CLOCK.guestMult.siang;
+    // Expand CLOCK.guestMult to full 9-type multiplier
+    const siangMult: Readonly<Record<GuestTypeId, number>> = {
+      ...CLOCK.guestMult.siang,
+      tourist: 0, vip: 0, foodie: 0, begadang: 0, delivery: 0,
+    };
     const siangMix = guestMixForPhase("siang", siangMult);
 
-    // Pagi: student ×1.5, ojek ×1.5
-    const pagiMult = CLOCK.guestMult.pagi;
+    const pagiMult: Readonly<Record<GuestTypeId, number>> = {
+      ...CLOCK.guestMult.pagi,
+      tourist: 0, vip: 0, foodie: 0, begadang: 0, delivery: 0,
+    };
     const pagiMix = guestMixForPhase("pagi", pagiMult);
 
     // Office share in Siang should be higher than in Pagi
