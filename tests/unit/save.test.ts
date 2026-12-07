@@ -49,7 +49,7 @@ function fullState(): GameState {
       bonusPaid: false,
     },
     worldMinutes: 8_140,
-    dayStats: { day: 6, served: 40, earned: 120_000, walkouts: 2 },
+    dayStats: { day: 6, served: 40, earned: 120_000, walkouts: 2, satisfactionSum: 3_200, waitTimeSum: 1_800 },
     kitchenFatigue: { kemang: 72.5 },
     level10PlaySec: 1_800,
     ledger: { day: 6, branches: { kemang: { gross: 120_000, cogs: 45_600, tips: 3_000, guests: 40, openSec: 290 } } },

@@ -43,7 +43,7 @@ describe("day counters", () => {
     g = tickClock(g, 100);
     expect(g.dayStats).toMatchObject({ day: 1, served: 5, walkouts: 1 });
     g = tickClock(g, 520);
-    expect(g.dayStats).toEqual({ day: 2, served: 0, earned: 0, walkouts: 0 });
+    expect(g.dayStats).toEqual({ day: 2, served: 0, earned: 0, walkouts: 0, satisfactionSum: 0, waitTimeSum: 0 });
   });
 
   it("an old save without a clock starts at day 1, 06:00", () => {

@@ -498,9 +498,19 @@ export function tickClock(s: GameState, realSec: number): GameState {
 }
 
 /** Adds to today's counters (served and earned from play, walk-outs). */
-export function addDayStats(s: GameState, add: { served?: number; earned?: number; walkouts?: number }): GameState {
+export function addDayStats(s: GameState, add: { served?: number; earned?: number; walkouts?: number; satisfactionSum?: number; waitTimeSum?: number }): GameState {
   const d = s.dayStats;
-  return { ...s, dayStats: { ...d, served: d.served + (add.served ?? 0), earned: d.earned + (add.earned ?? 0), walkouts: d.walkouts + (add.walkouts ?? 0) } };
+  return {
+    ...s,
+    dayStats: {
+      ...d,
+      served: d.served + (add.served ?? 0),
+      earned: d.earned + (add.earned ?? 0),
+      walkouts: d.walkouts + (add.walkouts ?? 0),
+      satisfactionSum: d.satisfactionSum + (add.satisfactionSum ?? 0),
+      waitTimeSum: d.waitTimeSum + (add.waitTimeSum ?? 0),
+    },
+  };
 }
 
 /** New guest reviews for a branch (rating.ts); a branch the player doesn't own keeps none. */

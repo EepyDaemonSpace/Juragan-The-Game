@@ -134,6 +134,40 @@ export function priceDemand(avgBill: number, menuBase: number, branch: BranchId,
 }
 export const OFFLINE_BASE_CAP_HOURS = 2;
 
+/** Tuning for night-time electricity cost (§4). */
+export const ELECTRICITY_BASE = 120; // Rp per minute
+
+/**
+ * Night appeal factor (§4): lighting quality and ambience during Malam and Larut.
+ * Ambience counts double at night, and poorly lit warungs suffer a penalty.
+ * Returns 1.0 during day phases (Pagi, Siang, Sore).
+ */
+export function nightAppealFactor(interior: number, terrace: number, ambienceMult: number, isNight: boolean): number {
+  if (!isNight) return 1.0;
+
+  // Light level 0-4 based on interior and terrace lighting (§4 line 875)
+  const lightLevel = Math.min(4, Math.floor(interior / 3) + Math.floor(terrace / 2));
+
+  // Lighting factor: 0.8 (dark) to 1.2 (well-lit) (§4 line 876)
+  const lightingFactor = 0.8 + 0.1 * lightLevel;
+
+  // At night, ambience counts double (applies to the ambience multiplier)
+  // A well-lit, decorated warung gets up to +20% at night
+  // A bare, dark warung gets -20% at night
+  return lightingFactor * ambienceMult;
+}
+
+/**
+ * Electricity cost per minute during night phases (§4 line 877).
+ * Base cost × branch multiplier × (1 + lightLevel).
+ */
+export function electricityCost(interior: number, terrace: number, branchMult: number, isNight: boolean): number {
+  if (!isNight) return 0;
+
+  const lightLevel = Math.min(4, Math.floor(interior / 3) + Math.floor(terrace / 2));
+  return ELECTRICITY_BASE * branchMult * (1 + lightLevel);
+}
+
 export function emptyBranch(): BranchState {
   return { lots: 1, facilities: {}, chefs: 0, waiters: 0 };
 }
@@ -228,6 +262,8 @@ export interface BranchParams {
   readonly budget: number;
   /** Share of guests who still come at today's average bill (1 at or under budget). */
   readonly demandFactor: number;
+  /** Variety bonus on arrivals from the number of available dishes (§5.2, T2). */
+  readonly varietyFactor: number;
 }
 
 /**
@@ -276,8 +312,11 @@ export function branchParams(b: BranchState, menu: MenuState, branch: BranchId, 
   // the menu's own base prices (specialty included), so a pricier dish brings a matching budget
   const menuBase = weightSum === 0 ? 0 : dishes.reduce((s, d) => s + d.basePrice * localPriceMult(branch, d.id) * dishWeight(branch, d.id), 0) / weightSum;
   const demand = priceDemand(avgPrice * priceMult, menuBase, branch, rating, venueMult, starQuality);
+
+  // variety raises arrivals instead of averaging bills down (§5.2): 1 + 0.06 × (availableDishes − 1)
+  const varietyFactor = 1 + 0.06 * Math.max(0, dishes.length - 1);
   const arrivalsPerMin =
-    BASE_ARRIVALS_PER_MIN * parkingMult * billboardMult * interiorArrivalsMult * ratingMult * demand.factor * mods.arrivals;
+    BASE_ARRIVALS_PER_MIN * parkingMult * billboardMult * interiorArrivalsMult * ratingMult * varietyFactor * demand.factor * mods.arrivals;
 
   return {
     open: isOpen(b) && dishes.length > 0,
@@ -292,6 +331,7 @@ export function branchParams(b: BranchState, menu: MenuState, branch: BranchId, 
     avgCookSec,
     budget: demand.budget,
     demandFactor: demand.factor,
+    varietyFactor,
   };
 }
 

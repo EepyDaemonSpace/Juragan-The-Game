@@ -350,6 +350,8 @@ function parseClock(rawMinutes: unknown, rawStats: unknown): Pick<GameState, "wo
       served: sameDay ? Math.floor(num(st.served, 0)) : 0,
       earned: sameDay ? num(st.earned, 0) : 0,
       walkouts: sameDay ? Math.floor(num(st.walkouts, 0)) : 0,
+      satisfactionSum: sameDay ? num(st.satisfactionSum, 0) : 0,
+      waitTimeSum: sameDay ? num(st.waitTimeSum, 0) : 0,
     },
   };
 }
