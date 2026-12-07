@@ -208,3 +208,13 @@ export function cashDays(s: GameState): number {
 export function lowCash(s: GameState): boolean {
   return !s.recovery && cashDays(s) < RECOVERY.reserveWarnDays;
 }
+
+/** What the cash chip warns about (§3.7 U2), most serious first: red for recovery and low cash, amber for a branch closed for now. */
+export type CashAlert = "recovery" | "low" | "paused";
+
+/** The cash chip's warning, or null when there is nothing to warn about. */
+export function cashAlert(s: GameState): CashAlert | null {
+  if (s.recovery) return "recovery";
+  if (lowCash(s)) return "low";
+  return BRANCHES.some((d) => s.branches[d.id]?.paused) ? "paused" : null;
+}

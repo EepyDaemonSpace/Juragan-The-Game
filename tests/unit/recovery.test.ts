@@ -6,6 +6,7 @@ import {
   RESCUE,
   applyRecoveryAction,
   biggestCosts,
+  cashAlert,
   lowCash,
   recoveryPlan,
   rescueLoan,
@@ -120,6 +121,14 @@ describe("the warning and the plan", () => {
     const top = biggestCosts(game());
     expect(top).toHaveLength(3);
     expect(top[0]?.amount).toBeGreaterThanOrEqual(top[1]?.amount ?? 0);
+  });
+
+  it("gives the cash chip one warning, the most serious first (§3.7 U2)", () => {
+    const closed = { kemang: { ...stall, paused: true } };
+    expect(cashAlert(game({ money: 10_000_000 }))).toBeNull();
+    expect(cashAlert(game({ money: 10_000_000, branches: closed }))).toBe("paused");
+    expect(cashAlert(game({ money: 100_000, branches: closed }))).toBe("low");
+    expect(cashAlert(inRecovery({ branches: closed }))).toBe("recovery");
   });
 
   it("recommends at most three moves, each of which can be carried out", () => {
