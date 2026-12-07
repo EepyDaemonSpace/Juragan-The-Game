@@ -29,6 +29,16 @@ describe("E-A early survival (Appendix B)", () => {
     expect(days[41]?.cash).toBeGreaterThan(initialState(0).money);
     expect(days[41]?.kept).toBeGreaterThan(0);
   });
+
+  it("short of cash, the cautious player keeps the working reserve where the optimiser spends into it", () => {
+    const r = hire({ ...initialState(0), money: 800_000 }, "kemang", "waiter");
+    if (!r.ok) throw new Error(r.reason);
+    const careful = cautious(r.state, netModel);
+    const bold = bestPayback(10)(r.state, netModel);
+    // nothing it may buy keeps the reserve, so it buys nothing
+    expect(careful.money).toBe(r.state.money);
+    expect(bold.money).toBeLessThan(careful.money);
+  });
 });
 
 describe("E-D overstaffing (Appendix B)", () => {
@@ -70,6 +80,7 @@ describe("E-G offline (Appendix B)", () => {
 
   it("the welcome-back card adds up: each branch's net = sales − ingredients − costs, and the total is their sum", () => {
     const r = computeOffline({ ...built(), lastOnlineAt: 0 }, 24 * 3_600_000);
+    expect(Object.keys(r.branches).length).toBeGreaterThan(0);
     let sum = 0;
     for (const b of Object.values(r.branches)) {
       if (!b) continue;

@@ -78,7 +78,7 @@ import { art } from "./art";
 import { DesignPanel } from "./designPanel";
 import { boardAbout, boardBody, boardTabs, loadBoard, type BoardData } from "./leaderboard";
 import { statisticsBody } from "./statistics";
-import { financeBody, todayNet } from "./finance";
+import { financeBody, liveParts, todayNet } from "./finance";
 import type { BoardType } from "@sb/leaderboards";
 import { TEXT_SCALES, applyTextScale, getTextScale, parseTextScale, setTextScale } from "./textScale";
 import {
@@ -544,7 +544,7 @@ export class Hud {
     const tool = (action: string, name: IconName, label: string): string =>
       `<button type="button" class="hud-tool" data-action="${action}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${icon(name)}</button>`;
     this.stats.innerHTML = `
-      <button type="button" class="hud-res" data-action="finance" aria-label="${escapeHtml(`${s.statsLabel} · ${S().finance.money.open}`)}" title="${escapeHtml(S().finance.money.open)}">
+      <button type="button" class="hud-res" data-action="finance" title="${escapeHtml(S().finance.money.open)}">
         <span class="hud-res__coin">${icon("coin")}</span>
         <span class="hud-res__nums">
           <b data-money></b>
@@ -2451,10 +2451,11 @@ export class Hud {
         <h2 id="finance-title">${escapeHtml(S().finance.money.title)}</h2>
         ${financeBody(g, this.financePlan, detailsOpen)}
       </div>`;
+    this.financeLive = liveParts(g);
     this.modal.setAttribute("aria-hidden", "false");
   }
 
-  /** While Keuangan is open, today's profit counts up live (the rest refreshes on the next action or reopen). */
+  /** While Keuangan is open, today's profit, the bar and the chips stay live; the parts with buttons refresh on the next action or reopen. */
   private refreshFinance(g: GameState): void {
     const big = this.modal.querySelector<HTMLElement>(".hud-finance [data-fin-today]");
     if (!big || this.modal.getAttribute("aria-hidden") !== "false") return;
@@ -2462,7 +2463,16 @@ export class Hud {
     setText(big, formatMoney(n));
     big.classList.toggle("is-loss", n < 0);
     big.classList.toggle("is-profit", n >= 0);
+    const live = this.modal.querySelector<HTMLElement>(".hud-finance [data-fin-live]");
+    const html = liveParts(g);
+    if (live && html !== this.financeLive) {
+      live.innerHTML = html;
+      this.financeLive = html;
+    }
   }
+
+  /** The live part of Keuangan as last drawn, so it is only redrawn when a number changes. */
+  private financeLive = "";
 
   private showStatistics(): void {
     const s = S();
