@@ -316,7 +316,8 @@ function parseBooks(
       const net = typeof v.net === "number" && Number.isFinite(v.net) ? v.net : 0;
       lines[id as BranchId] = { ...take, wages: cost(v.wages), rent: cost(v.rent), utilities: cost(v.utilities), maintenance: cost(v.maintenance), cleaning: cost(v.cleaning), net };
     }
-    lastStatement = { day: rawStatement.day, branches: lines, net: rawStatement.net };
+    const estimate = typeof rawStatement.estimate === "number" && Number.isFinite(rawStatement.estimate) ? rawStatement.estimate : undefined;
+    lastStatement = { day: rawStatement.day, branches: lines, net: rawStatement.net, ...(estimate === undefined ? {} : { estimate }) };
   }
   return { ledger, lastStatement };
 }

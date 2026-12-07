@@ -7,10 +7,11 @@
  * branches earn. It leaves out rushes, tips, missions and the daily gift: it measures
  * the economy's own curve, not the bonuses on top of it.
  */
-import { CLOCK, PHASES } from "./calendar";
 import { BRANCHES, DISHES, FACILITIES, type BranchId } from "./data";
-import { branchParams, missingToOpen, ratePerMin, throughput, type EventMods, type MissingCode } from "./economy";
-import { cogsPerMin, dailyCosts, guestCosts } from "./ledger";
+import { missingToOpen, type MissingCode } from "./economy";
+import { branchDayGross, chainDayNet, type DayResult } from "./estimate";
+
+export { branchDayGross, type DayResult };
 import { profitPoints } from "./progression";
 import {
   buyFacility,
@@ -24,29 +25,6 @@ import {
   type ActionResult,
   type GameState,
 } from "./state";
-
-/** Real seconds of each open phase in one game day. */
-const OPEN_GAME_MINUTES = PHASES.reduce((s, p) => s + (p.end - p.start), 0);
-const PHASE_SEC = PHASES.map((p) => ({ traffic: CLOCK.traffic[p.id], sec: ((p.end - p.start) / OPEN_GAME_MINUTES) * CLOCK.dayLengthSec }));
-
-/** Sums a per-minute rate over one full game day, each phase at its traffic. */
-function overDay(perMin: (mods: EventMods) => number): number {
-  return PHASE_SEC.reduce((sum, p) => sum + (perMin({ arrivals: p.traffic, cookSpeed: 1 }) / 60) * p.sec, 0);
-}
-
-/** What one branch takes in during one full game day, at today's prices. */
-export function branchDayGross(s: GameState, id: BranchId): number {
-  const b = s.branches[id];
-  if (!b) return 0;
-  return overDay((m) => ratePerMin(b, s.menu, id, 1, m));
-}
-
-/** One game day's result for the whole chain. */
-export interface DayResult {
-  readonly gross: number;
-  /** What reaches cash: gross today, net once running costs exist (Tier 1b). */
-  readonly kept: number;
-}
 
 /** A day's money model: the harness asks it what a state takes in and keeps per day. */
 export type DayModel = (s: GameState) => DayResult;
@@ -82,23 +60,8 @@ function openOwned(s: GameState): GameState {
   return g;
 }
 
-/** With the books (ledger.ts, Tier 1b): gross − ingredients − wages, rent, utilities and cleaning. */
-export const netModel: DayModel = (s) => {
-  let gross = 0;
-  let kept = 0;
-  for (const def of BRANCHES) {
-    const b = s.branches[def.id];
-    if (!b) continue;
-    const g = branchDayGross(s, def.id);
-    const cogs = overDay((m) => cogsPerMin(b, s.menu, def.id, m));
-    const guests = overDay((m) => throughput(branchParams(b, s.menu, def.id, 1, m)).served);
-    const c = dailyCosts(b, def.id);
-    const v = guestCosts(b, def.id, guests, 1);
-    gross += g;
-    kept += g - cogs - c.wages - c.rent - c.utilities - c.maintenance - v.overtime - v.utilities - v.cleaning;
-  }
-  return { gross, kept };
-};
+/** With the books (ledger.ts, Tier 1b): gross − ingredients and every running cost, as the ledger charges them. */
+export const netModel: DayModel = chainDayNet;
 
 /** Everything a player could buy right now, as tried actions. */
 function candidates(s: GameState): Bought[] {
