@@ -49,7 +49,7 @@ import {
 import { formatHours, formatMoney } from "@game/tycoon/format";
 import { GOALS, nextGoal, type GoalId } from "@game/tycoon/goals";
 import { MISSION_METRICS, allDoneBonus, missionDone, type Mission, type MissionMetric } from "@game/tycoon/missions";
-import { branchCount, cityUnlocked, isVisiting, eraOf, fixedCostsPerDay, netIncomePerMin, workingReserve, type Failure, type GameState } from "@game/tycoon/state";
+import { branchCount, buyFacility, buyNextLot, cityUnlocked, hire, isVisiting, eraOf, fixedCostsPerDay, netIncomePerMin, upgradeDish, workingReserve, type Failure, type GameState } from "@game/tycoon/state";
 import { DisasterType, FATIGUE, eventMods, isEventActive, treatCost } from "@game/tycoon/disasters";
 import { canRestBreak } from "@game/tycoon/staffCare";
 import { branchRating } from "@game/tycoon/rating";
@@ -62,6 +62,7 @@ import { S, fmt, lang, onLangChange, setLang } from "@i18n/tycoon";
 import { persistTycoon, useTycoon, type OfflineReport } from "@state/tycoon-store";
 import { COSTS, type OfflineBranch } from "@game/tycoon/ledger";
 import { biggestCosts, lowCash, recoveryPlan, sellValue, type RecoveryAction } from "@game/tycoon/recovery";
+import { limiter, preview, type Preview } from "@game/tycoon/explain";
 import { DEFAULT_START, START_MODES, startSetup, type StartModeId } from "@game/tycoon/startModes";
 import { emit, on, type UiTab } from "./bus";
 import { cityMapSvg } from "./cityMaps";
@@ -1262,10 +1263,12 @@ export class Hud {
         <div class="hud-card__title">${escapeHtml(title)}<span class="hud-card__meta"></span></div>
         <p>${escapeHtml(desc)}</p>
         <div class="hud-card__bar"><i></i></div>
+        <small class="hud-card__preview" hidden></small>
       </div>
       <button type="button" class="btn"></button>`;
     return {
       node,
+      preview: node.querySelector(".hud-card__preview") as HTMLElement,
       meta: node.querySelector(".hud-card__meta") as HTMLElement,
       bar: node.querySelector(".hud-card__bar i") as HTMLElement,
       btn: node.querySelector("button") as HTMLButtonElement,
@@ -1275,6 +1278,7 @@ export class Hud {
 
   private buildTab(): void {
     const s = S();
+    this.limiterLine();
     for (const lot of LOTS) {
       const sec = this.section(s.lot[lot.number], lot.number === 1 ? s.ui.yourFirstBuilding : fmt(s.ui.lotN, { n: lot.number }));
       for (const f of FACILITIES.filter((x) => x.lot === lot.number)) {
@@ -1301,6 +1305,7 @@ export class Hud {
               if (locked) priceButton(c.btn, { label: fmt(s.ui.needs, { what: s.lot[lot.number] }), money: g.money, disabled: true });
               else if (lvl >= f.maxLevel) priceButton(c.btn, { label: s.ui.max, money: g.money, disabled: true });
               else priceButton(c.btn, { label: lvl === 0 ? s.ui.buildBtn : s.ui.upgradeBtn, cost: facilityCost(f.id, lvl, g.activeBranch), money: g.money });
+              this.showPreview(c.preview, g, "facility", f.id, !locked && lvl < f.maxLevel);
             },
           },
           sec,
@@ -1311,6 +1316,7 @@ export class Hud {
 
   private staffTab(): void {
     const s = S();
+    this.limiterLine();
     const flow = el("div", "hud-flow");
     this.panelBody.append(flow);
     this.cards.push({
@@ -1378,6 +1384,7 @@ export class Hud {
           if (count >= def.max) priceButton(c.btn, { label: s.ui.fullTeam, money: g.money, disabled: true });
           else if (count >= cap) priceButton(c.btn, { label: s.ui.addStoveFirst, money: g.money, disabled: true });
           else priceButton(c.btn, { label: s.ui.hire, cost: hireCost(role, count, g.activeBranch), money: g.money });
+          this.showPreview(c.preview, g, "hire", role, count < cap && count < def.max);
         },
       });
     }
@@ -1385,6 +1392,7 @@ export class Hud {
 
   private menuTab(): void {
     const s = S();
+    this.limiterLine();
     this.panelBody.append(el("p", "hud-note", escapeHtml(s.ui.menuNote)));
     // what guests will spend here against today's bill (§5.4)
     const budget = el("p", "hud-budget");
@@ -1437,6 +1445,7 @@ export class Hud {
           c.bar.style.width = `${(lvl / DISH_MAX_LEVEL) * 100}%`;
           if (lvl >= DISH_MAX_LEVEL) priceButton(c.btn, { label: s.ui.mastered, money: g.money, disabled: true });
           else priceButton(c.btn, { label: lvl === 0 ? s.ui.unlock : s.ui.improve, cost: dishUpgradeCost(d, lvl), money: g.money });
+          this.showPreview(c.preview, g, "dish", d.id, lvl < DISH_MAX_LEVEL);
         },
       });
     }
@@ -1462,6 +1471,7 @@ export class Hud {
           if (owned) priceButton(c.btn, { label: s.ui.owned, money: g.money, disabled: true });
           else if (!next) priceButton(c.btn, { label: fmt(s.ui.buyLotFirst, { n: lot.number - 1 }), money: g.money, disabled: true });
           else priceButton(c.btn, { label: s.ui.buyLand, cost: lotCost(lot.number, g.activeBranch), money: g.money });
+          this.showPreview(c.preview, g, "lot", String(lot.number), next);
         },
       });
     }
@@ -2283,6 +2293,74 @@ export class Hud {
         ${guest}
       </div>`;
     this.modal.setAttribute("aria-hidden", "false");
+  }
+
+  /** Purchase previews by state, so a card isn't recomputed on every refresh (§3.6). */
+  private readonly previews = new Map<string, Preview | null>();
+
+  /** "What is limiting my warung?": one line with numbers and one suggestion, atop the panels where purchases are made (§3.6). */
+  private limiterLine(): void {
+    const line = el("p", "hud-limit");
+    this.addCard({
+      node: line,
+      refresh: (g) => {
+        const x = S().explain;
+        const l = limiter(g, g.activeBranch);
+        line.hidden = !l;
+        if (!l) return;
+        const n = (v: number, d = 1) => v.toLocaleString(lang() === "id" ? "id-ID" : "en-US", { maximumFractionDigits: d });
+        const text =
+          l.kind === "price"
+            ? fmt(x.limitPrice, { bill: formatMoney(l.bill), budget: formatMoney(l.budget), pct: l.lostPct })
+            : l.kind === "arrivals"
+              ? fmt(x.limitArrivals, { n: n(l.perMin) })
+              : l.kind === "seating"
+                ? fmt(x.limitSeating, { seats: l.seats, n: n(l.perMin) })
+                : l.kind === "kitchen"
+                  ? fmt(x.limitKitchen, { chefs: l.chefs, sec: n(l.cookSec) })
+                  : l.kind === "service"
+                    ? fmt(x.limitService, { waiters: l.waiters, n: n(l.perMin) })
+                    : l.kind === "missing"
+                      ? fmt(x.limitMissing, { what: S().missing[l.what] })
+                      : x.limitPaused;
+        setText(line, text);
+        line.dataset.kind = l.kind;
+      },
+    });
+  }
+
+  /** Before → after for buying one more of something on the branch on screen (§3.6 "four questions"). */
+  private showPreview(node: HTMLElement, g: GameState, kind: "facility" | "hire" | "dish" | "lot", id: string, available: boolean): void {
+    const b = g.branches[g.activeBranch];
+    if (!available || !b) {
+      node.hidden = true;
+      return;
+    }
+    const key = JSON.stringify([kind, id, g.activeBranch, b, g.menu]);
+    let p = this.previews.get(key);
+    if (p === undefined) {
+      // money aside: the preview answers "what would it change", whatever the cash
+      const rich: GameState = { ...g, money: Number.MAX_SAFE_INTEGER, recovery: null };
+      const branch = g.activeBranch;
+      const r =
+        kind === "facility"
+          ? buyFacility(rich, branch, id as FacilityId)
+          : kind === "hire"
+            ? hire(rich, branch, id as StaffRole)
+            : kind === "dish"
+              ? upgradeDish(rich, id as DishId)
+              : buyNextLot(rich, branch);
+      p = r.ok ? preview(rich, r.state, branch) : null;
+      if (this.previews.size > 300) this.previews.clear();
+      this.previews.set(key, p);
+    }
+    node.hidden = !p;
+    if (!p) return;
+    const x = S().explain;
+    const delta = Math.round(p.net[1] - p.net[0]);
+    const neck = p.bottleneck[0] !== p.bottleneck[1] ? ` · ${fmt(x.previewNeck, { from: x.necks[p.bottleneck[0]], to: x.necks[p.bottleneck[1]] })}` : "";
+    setText(node, fmt(x.preview, { g0: Math.round(p.guests[0]), g1: Math.round(p.guests[1]), delta: `${delta >= 0 ? "+" : ""}${formatMoney(delta)}` }) + neck);
+    node.classList.toggle("is-loss", delta < 0);
   }
 
   /** The recovery plan the finance sheet shows, so its buttons know which move they are. */

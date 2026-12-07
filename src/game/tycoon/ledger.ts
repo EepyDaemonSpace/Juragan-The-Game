@@ -90,6 +90,8 @@ export interface DayStatement {
   readonly day: number;
   readonly branches: Readonly<Partial<Record<BranchId, BranchStatement>>>;
   readonly net: number;
+  /** The full-day net the setup at closing time should make (estimate.ts), for "estimate vs actual" (§3.6). */
+  readonly estimate?: number;
 }
 
 /** The state the books read and write (a GameState satisfies it). */

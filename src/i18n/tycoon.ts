@@ -365,6 +365,23 @@ interface Strings {
     readonly loanRepaid: string;
     readonly reserveWarn: string;
   };
+  readonly explain: {
+    readonly limitPrice: string;
+    readonly limitArrivals: string;
+    readonly limitSeating: string;
+    readonly limitKitchen: string;
+    readonly limitService: string;
+    readonly limitMissing: string;
+    readonly limitPaused: string;
+    readonly preview: string;
+    readonly previewNeck: string;
+    readonly necks: Readonly<Record<"arrivals" | "seating" | "kitchen" | "service" | "closed", string>>;
+    readonly forecastTitle: string;
+    readonly forecastLine: string;
+    readonly forecastHint: string;
+    readonly estimate: string;
+    readonly gap: Readonly<Record<"partDay" | "walkouts" | "busier" | "quieter", string>>;
+  };
   readonly finance: {
     readonly title: string;
     readonly recoveryTitle: string;
@@ -924,6 +941,28 @@ const id: Strings = {
     loanDelayed: "Kas kurang, cicilan {money} ditunda seminggu.",
     loanRepaid: "Utang keluarga lunas!",
     reserveWarn: "Memakai cadangan modal kerja: sisa kas di bawah biaya 2 hari",
+  },
+  explain: {
+    limitPrice: "Harga di atas anggaran tamu ({bill} vs {budget}): {pct}% tamu urung datang. Saran: naikkan rating atau suasana, atau tahan dulu upgrade resep.",
+    limitArrivals: "Batasnya tamu yang datang: {n} tamu/mnt. Saran: naikkan rating, interior, parkir atau papan reklame.",
+    limitSeating: "Kursi penuh: {seats} kursi melayani {n} tamu/mnt. Saran: tambah meja.",
+    limitKitchen: "Dapur memperlambat: {chefs} koki, rata-rata masak {sec} dtk. Saran: tambah koki, kompor atau alat dapur.",
+    limitService: "Pelayan tidak terkejar: {waiters} pelayan untuk {n} tamu/mnt. Saran: rekrut pelayan.",
+    limitMissing: "Warung belum buka: masih butuh {what}.",
+    limitPaused: "Cabang ini tutup sementara: buka lagi lewat peringatan kas.",
+    preview: "Sesudahnya: tamu/hari {g0} → {g1} · laba/hari {delta}",
+    previewNeck: "hambatan {from} → {to}",
+    necks: { arrivals: "tamu datang", seating: "kursi", kitchen: "dapur", service: "pelayan", closed: "tutup" },
+    forecastTitle: "Biaya 7 hari ke depan",
+    forecastLine: "Biaya tetap {fixed} + cicilan {installments} = {total}",
+    forecastHint: "Bahan, lembur dan kebersihan ikut jumlah tamu dan dipotong dari penjualan.",
+    estimate: "Perkiraan (hari penuh)",
+    gap: {
+      partDay: "Warung buka sebagian hari saja.",
+      walkouts: "{n} tamu pergi tanpa bayar.",
+      busier: "Lebih baik dari perkiraan: hari lebih ramai dari rata-rata, atau warung diubah di tengah hari (perkiraan memakai susunan saat tutup).",
+      quieter: "Lebih buruk dari perkiraan: hari lebih sepi dari rata-rata, atau warung diubah di tengah hari (perkiraan memakai susunan saat tutup).",
+    },
   },
   finance: {
     title: "Keuangan menipis",
@@ -1519,6 +1558,28 @@ const en: Strings = {
     loanDelayed: "Cash is short: the {money} installment moves a week.",
     loanRepaid: "The family loan is paid off!",
     reserveWarn: "Dips into working capital: cash left would cover under 2 days of costs",
+  },
+  explain: {
+    limitPrice: "Prices are above the guests' budget ({bill} vs {budget}): {pct}% of guests stay away. Suggestion: raise the rating or ambience, or hold off on recipe upgrades.",
+    limitArrivals: "Arrivals are the limit: {n} guests/min. Suggestion: raise the rating, interior, parking or billboard.",
+    limitSeating: "Seats are full: {seats} seats serve {n} guests/min. Suggestion: add tables.",
+    limitKitchen: "The kitchen is slowing things down: {chefs} cooks, {sec} s per dish on average. Suggestion: add a cook, a stove or tools.",
+    limitService: "Servers can't keep up: {waiters} servers for {n} guests/min. Suggestion: hire a server.",
+    limitMissing: "The warung isn't open yet: it still needs {what}.",
+    limitPaused: "This branch is closed for now: reopen it from the cash alert.",
+    preview: "After: guests/day {g0} → {g1} · profit/day {delta}",
+    previewNeck: "bottleneck {from} → {to}",
+    necks: { arrivals: "arrivals", seating: "seats", kitchen: "kitchen", service: "service", closed: "closed" },
+    forecastTitle: "Costs for the next 7 days",
+    forecastLine: "Fixed costs {fixed} + installments {installments} = {total}",
+    forecastHint: "Ingredients, overtime and cleaning follow guests and come off sales.",
+    estimate: "Estimate (full day)",
+    gap: {
+      partDay: "The warung was open for only part of the day.",
+      walkouts: "{n} guests walked out without paying.",
+      busier: "Better than estimated: a busier day than average, or the warung changed during the day (the estimate uses the setup at closing).",
+      quieter: "Worse than estimated: a quieter day than average, or the warung changed during the day (the estimate uses the setup at closing).",
+    },
   },
   finance: {
     title: "Cash running low",

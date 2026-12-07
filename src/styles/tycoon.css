@@ -4576,3 +4576,38 @@ body {
   width: 100%;
   text-align: left;
 }
+
+/* Explaining the economy (gameplay-loop.md §3.6) */
+.hud-limit {
+  margin: 0 0 0.6rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.6rem;
+  background: #fff4d6;
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.hud-limit[data-kind="price"],
+.hud-limit[data-kind="missing"],
+.hud-limit[data-kind="paused"] {
+  background: #fde3e1;
+  color: #8a1d16;
+}
+
+.hud-card__preview {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #1d7a45;
+}
+
+.hud-card__preview.is-loss {
+  color: #b3261e;
+}
+
+.hud-books__estimate {
+  font-size: 0.8rem;
+  opacity: 0.8;
+}

@@ -8,6 +8,7 @@ import { formatHours, formatMoney } from "@game/tycoon/format";
 import { BRANCHES, BRANCH_BY_ID, DISH_BY_ID, type BranchId, type DishId } from "@game/tycoon/data";
 import { assetValue, openStatement, statementTotal, type BranchStatement, type DayStatement } from "@game/tycoon/ledger";
 import { workingReserve, type GameState } from "@game/tycoon/state";
+import { costForecast, explainGap } from "@game/tycoon/explain";
 import { busiestHour } from "@game/tycoon/statistics";
 import { S, fmt, lang } from "@i18n/tycoon";
 import { iconBadge, type IconName } from "./icons";
@@ -73,11 +74,36 @@ function books(g: GameState): string {
     row(b.maintenance, "maintenance", true),
     row(b.cleaning, "cleaning", true),
     `<tr class="hud-books__net"><th scope="row">${b.net}</th>${net(today.net)}${last ? net(last.net) : ""}</tr>`,
+    // estimate vs actual for the closed day (§3.6)
+    g.lastStatement?.estimate !== undefined
+      ? `<tr class="hud-books__estimate"><th scope="row">${S().explain.estimate}</th><td></td><td>${formatMoney(g.lastStatement.estimate)}</td></tr>`
+      : "",
   ].join("");
   return `<section class="hud-stats__section hud-books"><h3>${b.title}</h3>
     <p class="hud-stats__empty">${b.hint}</p>
     <table class="hud-books__table"><thead>${head}</thead><tbody>${rows}</tbody></table>
+    ${gapNote(g)}
     ${g.lastStatement ? branchNets(g.lastStatement) : `<p class="hud-stats__empty">${b.none}</p>`}</section>`;
+}
+
+/** Why the last closed day differed from its estimate, when it did (§3.6). */
+function gapNote(g: GameState): string {
+  const st = g.lastStatement;
+  if (!st) return "";
+  // walk-outs are known for the day just closed until the next day starts at 06:00
+  const walkouts = g.dayStats.day === st.day ? g.dayStats.walkouts : 0;
+  const why = explainGap(st, walkouts);
+  return why ? `<p class="hud-stats__empty">${fmt(S().explain.gap[why], { n: walkouts })}</p>` : "";
+}
+
+/** The next 7 game days of fixed costs and loan installments (§3.6 "Where the money goes"). */
+function forecast(g: GameState): string {
+  const x = S().explain;
+  const days = costForecast(g);
+  const fixed = days.reduce((s, d) => s + d.fixed, 0);
+  const installments = days.reduce((s, d) => s + d.installment, 0);
+  return `<h4>${x.forecastTitle}</h4><p>${fmt(x.forecastLine, { fixed: formatMoney(fixed), installments: formatMoney(installments), total: formatMoney(fixed + installments) })}</p>
+    <p class="hud-stats__empty">${x.forecastHint}</p>`;
 }
 
 /** Each branch's net for the last closed day, when there is more than one branch. */
@@ -110,7 +136,7 @@ function balanceSheet(g: GameState): string {
       <tr><th scope="row">${b.cash}</th><td class="${g.money < reserve ? "is-loss" : ""}">${formatMoney(g.money)}</td></tr>
       <tr><th scope="row">${b.reserve}</th><td>${formatMoney(reserve)}</td></tr>
       ${loanRows}
-    </tbody></table>${repay}</section>`;
+    </tbody></table>${repay}${forecast(g)}</section>`;
 }
 
 /** Everything below the dialog's title. */

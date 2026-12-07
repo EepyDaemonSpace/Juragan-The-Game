@@ -39,6 +39,7 @@ import type { BranchState } from "./economy";
 import { GOALS } from "./goals";
 import { offlineMult } from "./shop";
 import { checkName, isGender, type Profile } from "./profile";
+import { chainDayNet } from "./estimate";
 import { NO_DAILY, claimDailyGift, eraFor, profitPoints, repLevel, type DailyState, type Era } from "./progression";
 import { recordTip } from "./statistics";
 import { eventMods, type DisasterEvent } from "./disasters";
@@ -469,8 +470,10 @@ export function tickClock(s: GameState, realSec: number): GameState {
   let g: GameState = { ...recordOpenTime(s, realSec), worldMinutes, dayStats: day !== s.dayStats.day ? emptyDayStats(day) : s.dayStats };
   // the warung closes at 02:00: settle the day's books (a long catch-up can pass more than one close)
   for (let i = 0; i < 7 && dayClosed(g); i++) {
+    // the full-day estimate for this setup, kept beside the actual result (§3.6)
+    const estimate = Math.round(chainDayNet(g).kept);
     const closed = closeDay(g);
-    g = addPoints(closed.state, profitPoints(closed.statement.net));
+    g = addPoints({ ...closed.state, lastStatement: { ...closed.statement, estimate } }, profitPoints(closed.statement.net));
     // the night after Minggu, the week's loan installment falls due (§7.3)
     if ((closed.statement.day - 1) % 7 === 6) g = payInstallment(g).state;
     // cash below zero after the close: Mode Pemulihan (§7.2)
