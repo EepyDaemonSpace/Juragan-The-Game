@@ -81,6 +81,7 @@ function parseBranch(raw: unknown): BranchState | undefined {
     chefs: Math.floor(num(raw.chefs, 0, 0, 100)),
     waiters: Math.floor(num(raw.waiters, 0, 0, 100)),
     ...(Array.isArray(raw.reviews) ? { reviews: parseReviews(raw.reviews) } : {}),
+    ...(raw.homeKitchen === true ? { homeKitchen: true } : {}),
   };
   const look = parseLook(raw.look);
   if (!look) return base;

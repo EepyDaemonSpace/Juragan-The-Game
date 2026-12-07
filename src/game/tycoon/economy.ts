@@ -36,6 +36,8 @@ export interface BranchState {
   readonly look?: BranchLook;
   /** Newest guest reviews, 1–5★ (rating.ts); the branch rating and its pull on arrivals come from these. */
   readonly reviews?: readonly number[];
+  /** Runs from the owner's home kitchen (the Jualan dari rumah start, §7.1): no rent on its first lot. */
+  readonly homeKitchen?: boolean;
 }
 
 export type MenuState = Readonly<Partial<Record<DishId, number>>>;

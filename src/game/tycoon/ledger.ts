@@ -124,7 +124,8 @@ export function dailyCosts(b: BranchState, branch: BranchId): { wages: number; r
   const mult = BRANCH_BY_ID[branch].mult;
   const seats = seatCounts(b).total;
   const wages = (b.chefs * COSTS.wagePerDay.chef + b.waiters * COSTS.wagePerDay.waiter) * mult;
-  const lots = COSTS.rentPerLot.slice(0, Math.min(b.lots, LOTS.length)).reduce((s, r) => s + r, 0);
+  // a home kitchen pays no commercial rent on its first lot (§7.1 starting modes)
+  const lots = COSTS.rentPerLot.slice(b.homeKitchen ? 1 : 0, Math.min(b.lots, LOTS.length)).reduce((s, r) => s + r, 0);
   const rent = (lots + seats * COSTS.rentPerSeat) * mult;
   const utilities = (level(b, "kitchen") * COSTS.utilitiesPerStove + seats * COSTS.utilitiesPerSeat) * mult;
   return {

@@ -4449,3 +4449,67 @@ body {
 .btn.is-reserve {
   box-shadow: inset 0 0 0 2px #e0a100;
 }
+
+/* Starting modes on the first-play sheet (gameplay-loop.md §7.1) */
+.hud-start {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.5rem 0;
+  padding: 0;
+  border: 0;
+  text-align: left;
+}
+
+.hud-start legend {
+  font-weight: 800;
+  margin-bottom: 0.25rem;
+}
+
+.hud-start__mode {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  padding: 0.45rem 0.6rem;
+  border: 2px solid var(--hud-line);
+  border-radius: 0.75rem;
+  cursor: pointer;
+}
+
+.hud-start__mode:has(input:checked) {
+  border-color: var(--t-gold);
+  background: rgb(245 184 46 / 12%);
+}
+
+.hud-start__mode span {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.85rem;
+}
+
+.hud-start__mode small {
+  font-size: 0.75rem;
+  opacity: 0.85;
+}
+
+.hud-start__money {
+  font-weight: 700;
+}
+
+.hud-start__tag {
+  font-style: normal;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.hud-start__tag.is-recommended {
+  color: #1d7a45;
+}
+
+.hud-start__tag.is-hard,
+.hud-start__tag.is-story {
+  color: #b3261e;
+}
+
+.hud-start__nodebt {
+  font-size: 0.8rem;
+}

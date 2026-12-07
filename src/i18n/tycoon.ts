@@ -5,6 +5,7 @@
  */
 
 import type { ShopItemId } from "@game/tycoon/shop";
+import type { StartDifficulty, StartModeId } from "@game/tycoon/startModes";
 import type { BranchId, CityId, FacilityId, LotNumber, RushId, StaffRole } from "@game/tycoon/data";
 import type { MissingCode } from "@game/tycoon/economy";
 import type { GoalId } from "@game/tycoon/goals";
@@ -142,6 +143,14 @@ interface Strings {
     readonly genderWanita: string;
     readonly honorific: Readonly<Record<"pria" | "wanita", string>>;
     readonly profileStart: string;
+    readonly start: {
+      readonly title: string;
+      readonly noDebt: string;
+      readonly withLoan: string;
+      readonly noLoan: string;
+      readonly modes: Readonly<Record<StartModeId, { readonly name: string; readonly blurb: string }>>;
+      readonly difficulty: Readonly<Record<StartDifficulty, string>>;
+    };
     readonly profileSave: string;
     readonly profileSaved: string;
     readonly welcomeOwner: string;
@@ -527,6 +536,19 @@ const id: Strings = {
     genderWanita: "Perempuan",
     honorific: { pria: "Pak", wanita: "Bu" },
     profileStart: "Buka warung!",
+    start: {
+      title: "Mulai dari…",
+      noDebt: "Tanpa utang keluarga (modal lebih kecil, mulai lebih pelan)",
+      withLoan: "Kas {cash} · utang {loan}, cicilan {installment}/minggu",
+      noLoan: "Kas {cash} · tanpa utang",
+      modes: {
+        rumahan: { name: "Jualan dari rumah", blurb: "Dapur rumah sendiri, tanpa sewa. 2 kursi, kamu memasak." },
+        warung: { name: "Warung kecil", blurb: "Kios sewaan di gang Kemang. 4 kursi, kamu memasak." },
+        rumahMakan: { name: "Rumah makan sewaan", blurb: "Lebih banyak kursi, alat dan staf. Biaya tetap lebih besar." },
+        warisan: { name: "Warisan", blurb: "Toko warisan yang sudah buka, tapi ulasannya campur aduk (±3★)." },
+      },
+      difficulty: { accessible: "Mudah", recommended: "Disarankan", hard: "Sulit", story: "Tantangan" },
+    },
     profileSave: "Simpan",
     profileSaved: "Profil disimpan",
     welcomeOwner: "Selamat datang, {hon} Juragan! {name} siap buka.",
@@ -1079,6 +1101,19 @@ const en: Strings = {
     genderWanita: "Female",
     honorific: { pria: "Pak", wanita: "Bu" },
     profileStart: "Open my warung!",
+    start: {
+      title: "Start as…",
+      noDebt: "No family loan (less capital, a slower start)",
+      withLoan: "Cash {cash} · loan {loan}, {installment}/week",
+      noLoan: "Cash {cash} · no debt",
+      modes: {
+        rumahan: { name: "Selling from home", blurb: "Your own home kitchen, no rent. 2 seats, you cook." },
+        warung: { name: "Tiny warung", blurb: "A rented stall on a Kemang side street. 4 seats, you cook." },
+        rumahMakan: { name: "Small rented restaurant", blurb: "More seats, tools and staff. Bigger fixed costs." },
+        warisan: { name: "Inherited shop", blurb: "A shop that's already open, with a mixed name (about 3★)." },
+      },
+      difficulty: { accessible: "Easy", recommended: "Recommended", hard: "Hard", story: "Challenge" },
+    },
     profileSave: "Save",
     profileSaved: "Profile saved",
     welcomeOwner: "Welcome, {hon} Juragan! {name} is ready to open.",

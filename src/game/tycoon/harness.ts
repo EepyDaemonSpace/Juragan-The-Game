@@ -18,6 +18,7 @@ import {
   hire,
   addPoints,
   openBranch,
+  payInstallment,
   reputationUp,
   upgradeDish,
   type ActionResult,
@@ -166,6 +167,8 @@ export function bestPayback(paybackDays = 10): Strategy {
 export interface HarnessDay {
   readonly day: number;
   readonly cash: number;
+  /** Family loan still owed after the day (0 once repaid or with no loan). */
+  readonly debt: number;
   readonly gross: number;
   readonly kept: number;
   readonly branches: number;
@@ -185,8 +188,9 @@ export function runHarness(start: GameState, strategy: Strategy, days: number, m
     // cash moves by what the day kept, losses included (earn() only adds); lifetime counts gross sales
     g = { ...g, money: g.money + Math.round(r.kept), lifetimeEarned: g.lifetimeEarned + Math.round(r.gross) };
     g = addPoints(g, profitPoints(r.kept)); // the Juragan level follows what the warung keeps (§8.2)
+    if (day % 7 === 0) g = payInstallment(g).state; // day 7 is a Minggu: the loan installment (§7.3)
     for (let up = reputationUp(g); up; up = reputationUp(g)) g = up.state;
-    out.push({ day, cash: g.money, gross: r.gross, kept: r.kept, branches: Object.keys(g.branches).length, repLevel: g.repClaimed });
+    out.push({ day, cash: g.money, debt: g.loan?.balance ?? 0, gross: r.gross, kept: r.kept, branches: Object.keys(g.branches).length, repLevel: g.repClaimed });
   }
   return out;
 }

@@ -11,6 +11,7 @@ import { loadTycoon, parseState, writeTycoon } from "@game/tycoon/save";
 import { pullTycoonCloud, pushTycoonCloud } from "@sb/tycoonCloud";
 import { syncLeaderboards } from "@sb/leaderboards";
 import { dishStars, profitPoints } from "@game/tycoon/progression";
+import { applyStart, type StartModeId } from "@game/tycoon/startModes";
 import { grantItem, type ShopItemId } from "@game/tycoon/shop";
 import { pushProfile } from "@sb/profile";
 import { emit } from "../ui/bus";
@@ -119,7 +120,8 @@ interface StoreShape {
   /** Apply a purchase the payment provider confirmed; returns the in-game money it gave. */
   grantPurchase: (id: ShopItemId) => number;
   /** Set the warung name and gender (first play, or editing later). */
-  setProfile: (name: string, gender: unknown) => boolean;
+  /** At first play, `start` picks the starting mode (§7.1); it is ignored once the warung has a profile. */
+  setProfile: (name: string, gender: unknown, start?: { mode: StartModeId; debt: boolean }) => boolean;
 
   // restaurant customization (design/GAME_DESIGN.md), all on the active branch
   buyStyle: (kind: StyleKind, id: string) => boolean;
@@ -289,8 +291,10 @@ export const useTycoon = create<StoreShape>((set, get) => {
       void persistTycoon();
     },
     claimDaily: () => apply(claimDaily(get().game)),
-    setProfile(name, gender) {
-      const ok = apply(setProfile(get().game, name, gender));
+    setProfile(name, gender, start) {
+      const g = get().game;
+      // the starting mode is set up in the same step as the first profile, so a failed name changes nothing
+      const ok = apply(setProfile(start ? applyStart(g, start.mode, start.debt) : g, name, gender));
       const p = get().game.profile;
       if (ok && p) void pushProfile(p);
       return ok;
