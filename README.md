@@ -9,11 +9,11 @@
 
 ## Restaurant tycoon mode (what runs now)
 
-You start with an empty plot in Kemang, Jakarta and build a restaurant from scratch, then grow it into a chain. **Jakarta's four locations are playable today; the other four cities are previews that open in later updates.**
+Pick how you start: selling from home, a tiny rented warung (the default: one stove, four seats, you at the stove, Rp10.5 million of working cash and a Rp12 million family loan repaid Rp600k a week), a small rented restaurant, or an inherited shop with a mixed name, each with or without the family loan. Then grow it into a chain. **Jakarta's four locations are playable today; the other four cities are previews that open in later updates.**
 
 - **Build:** the kitchen and dining hall, then kitchen tools, interior design, restrooms, cold storage, a VIP hall, a garden terrace, a parking lot, a staff room, a manager office and a billboard. Every upgrade shows up in the world.
 - **Hire:** chefs (one per stove) and waiters. The Staff panel shows which stage is the bottleneck.
-- **Menu:** unlock and improve 10 Indonesian dishes. Recipes are shared by every branch.
+- **Menu:** unlock and improve 10 Indonesian dishes. Recipes are shared by every branch. Each level adds 8% to the price, but guests have a budget: price a menu past it and fewer of them come.
 - **Land:** buy the neighbouring lots, in order, to unlock new rooms.
 - **Map (Peta):** 5 cities with 16 locations on the map. **Only Jakarta is released**: Bandung, Yogyakarta, Surabaya and Bali show as "coming soon" previews and can't be visited or opened yet, and buying more Jakarta branches doesn't unlock them. In Jakarta you can open a branch at any location and travel between them; you can also look around a location you don't own, where the plot shows as a branch site with its price.
 

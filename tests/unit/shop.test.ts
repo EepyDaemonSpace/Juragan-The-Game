@@ -21,7 +21,7 @@ describe("shop", () => {
   });
 
   it("night shift doubles offline earnings and the tip magnet doubles tip odds", () => {
-    const base = { ...initialState(0), branches: { kemang: { lots: 1, facilities: { kitchen: 1, dining: 1 }, chefs: 1, waiters: 1 } } };
+    const base = { ...initialState(0), menu: { es_teh: 5, nasi_goreng: 5 }, branches: { kemang: { lots: 1, facilities: { kitchen: 2, dining: 3 }, chefs: 2, waiters: 2 } } };
     const plain = computeOffline(base, 3_600_000).amount;
     const night = computeOffline(grantItem(base, "night_shift"), 3_600_000).amount;
     expect(plain).toBeGreaterThan(0);

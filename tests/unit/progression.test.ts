@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DISH_BY_ID } from "../../src/game/tycoon/data";
-import { dishPrice } from "../../src/game/tycoon/economy";
+import { DISH_LEVEL_PRICE, dishPrice } from "../../src/game/tycoon/economy";
 import {
   REWARDS,
   STAR_MULT,
@@ -36,7 +36,7 @@ describe("dish stars", () => {
 
   it("each star multiplies the dish price", () => {
     const d = DISH_BY_ID.nasi_goreng;
-    const linear = (lvl: number) => d.basePrice * (1 + 0.15 * (lvl - 1));
+    const linear = (lvl: number) => d.basePrice * (1 + DISH_LEVEL_PRICE * (lvl - 1));
     expect(dishPrice(d, 4)).toBe(Math.round(linear(4)));
     expect(dishPrice(d, 5)).toBe(Math.round(linear(5) * STAR_MULT));
     expect(dishPrice(d, 10)).toBe(Math.round(linear(10) * STAR_MULT * STAR_MULT));

@@ -10,9 +10,6 @@ import { level, type BranchState } from "./economy";
 import type { GameState } from "./state";
 
 export type GoalId =
-  | "build_kitchen"
-  | "build_dining"
-  | "hire_chef"
   | "hire_waiter"
   | "serve_25"
   | "decor_1"
@@ -57,9 +54,7 @@ function inCity(s: GameState, city: CityId): boolean {
 }
 
 export const GOALS: readonly Goal[] = [
-  { id: "build_kitchen", reward: 2_000, done: (s) => anyBranch(s, (b) => level(b, "kitchen") >= 1) },
-  { id: "build_dining", reward: 2_000, done: (s) => anyBranch(s, (b) => level(b, "dining") >= 1) },
-  { id: "hire_chef", reward: 2_000, done: (s) => anyBranch(s, (b) => b.chefs >= 1) },
+  // the stall starts with its stove, seats and the owner cooking (§7.1): hiring a helper opens it
   { id: "hire_waiter", reward: 3_000, done: (s) => anyBranch(s, (b) => b.waiters >= 1) },
   { id: "serve_25", reward: 10_000, done: (s) => s.customersServed >= 25 },
   // first taste of making the warung your own (design/GAME_DESIGN.md §3)

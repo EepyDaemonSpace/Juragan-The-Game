@@ -21,11 +21,11 @@ const strategies: [string, Strategy][] = [
 for (const [modelName, model] of models) {
   for (const [name, strategy] of strategies) {
     console.log(`\n== ${name} · ${modelName} ==`);
-    console.log(["day", "cash", "gross/day", "kept/day", "margin", "branches", "rep"].join("\t"));
+    console.log(["day", "cash", "debt", "gross/day", "kept/day", "margin", "branches", "rep"].join("\t"));
     const run = runHarness(initialState(0), strategy, days, model);
     for (const d of run.filter((x) => checkpoints.includes(x.day))) {
       const margin = d.gross > 0 ? `${Math.round((d.kept / d.gross) * 100)}%` : "-";
-      console.log([d.day, rp(d.cash), rp(d.gross), rp(d.kept), margin, d.branches, d.repLevel].join("\t"));
+      console.log([d.day, rp(d.cash), rp(d.debt), rp(d.gross), rp(d.kept), margin, d.branches, d.repLevel].join("\t"));
     }
   }
 }

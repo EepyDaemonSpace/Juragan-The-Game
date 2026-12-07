@@ -11,6 +11,7 @@ import { loadTycoon, parseState, writeTycoon } from "@game/tycoon/save";
 import { pullTycoonCloud, pushTycoonCloud } from "@sb/tycoonCloud";
 import { syncLeaderboards } from "@sb/leaderboards";
 import { dishStars, profitPoints } from "@game/tycoon/progression";
+import { applyStart, type StartModeId } from "@game/tycoon/startModes";
 import { grantItem, type ShopItemId } from "@game/tycoon/shop";
 import { pushProfile } from "@sb/profile";
 import { emit } from "../ui/bus";
@@ -27,7 +28,9 @@ import {
   earnTip,
   sell,
   hire,
+  dismiss,
   initialState,
+  repayLoan,
   openBranch,
   homeBranch,
   recordReviews,
@@ -69,6 +72,10 @@ interface StoreShape {
   buyFacility: (id: FacilityId) => boolean;
   buyLot: () => boolean;
   hire: (role: StaffRole) => boolean;
+  /** Repays the family loan in full, if the cash covers it. */
+  repayLoan: () => boolean;
+  /** Lets one staff member of a role go at the branch on screen (keeps at least one). */
+  dismiss: (role: StaffRole) => boolean;
   upgradeDish: (id: DishId) => boolean;
   openBranch: (id: BranchId) => boolean;
   /** Travel to any location (owned or not). */
@@ -113,7 +120,8 @@ interface StoreShape {
   /** Apply a purchase the payment provider confirmed; returns the in-game money it gave. */
   grantPurchase: (id: ShopItemId) => number;
   /** Set the warung name and gender (first play, or editing later). */
-  setProfile: (name: string, gender: unknown) => boolean;
+  /** At first play, `start` picks the starting mode (§7.1); it is ignored once the warung has a profile. */
+  setProfile: (name: string, gender: unknown, start?: { mode: StartModeId; debt: boolean }) => boolean;
 
   // restaurant customization (design/GAME_DESIGN.md), all on the active branch
   buyStyle: (kind: StyleKind, id: string) => boolean;
@@ -164,6 +172,8 @@ export const useTycoon = create<StoreShape>((set, get) => {
     buyFacility: (id) => apply(counted(buyFacility(get().game, get().game.activeBranch, id), { upgrade: 1 })),
     buyLot: () => apply(counted(buyNextLot(get().game, get().game.activeBranch), { upgrade: 1 })),
     hire: (role) => apply(counted(hire(get().game, get().game.activeBranch, role), { upgrade: 1 })),
+    dismiss: (role) => apply(dismiss(get().game, get().game.activeBranch, role)),
+    repayLoan: () => apply(repayLoan(get().game)),
     upgradeDish: (id) => {
       const before = dishStars(get().game.menu[id] ?? 0);
       const ok = apply(counted(upgradeDish(get().game, id), { cook: 1 }));
@@ -192,9 +202,16 @@ export const useTycoon = create<StoreShape>((set, get) => {
     payStake: (amount) => apply(payStake(get().game, amount)),
     tickClock(realSec) {
       const before = get().game.lastStatement;
+      const loanBefore = get().game.loan;
       // closing the books adds Juragan points, which can reach a level
       const g = settle(tickClock(get().game, realSec));
       set({ game: g });
+      const loan = g.loan;
+      if (loanBefore && loan !== loanBefore) {
+        if (!loan) emit("loan", { kind: "repaid", amount: loanBefore.balance, left: 0 });
+        else if (loan.balance < loanBefore.balance) emit("loan", { kind: "paid", amount: loanBefore.balance - loan.balance, left: loan.balance });
+        else if (loan.delaysLeft < loanBefore.delaysLeft) emit("loan", { kind: "delayed", amount: Math.min(loan.installment, loan.balance), left: loan.balance });
+      }
       if (g.lastStatement && g.lastStatement !== before) {
         emit("day-closed", { statement: g.lastStatement });
         void persistTycoon();
@@ -274,8 +291,10 @@ export const useTycoon = create<StoreShape>((set, get) => {
       void persistTycoon();
     },
     claimDaily: () => apply(claimDaily(get().game)),
-    setProfile(name, gender) {
-      const ok = apply(setProfile(get().game, name, gender));
+    setProfile(name, gender, start) {
+      const g = get().game;
+      // the starting mode is set up in the same step as the first profile, so a failed name changes nothing
+      const ok = apply(setProfile(start ? applyStart(g, start.mode, start.debt) : g, name, gender));
       const p = get().game.profile;
       if (ok && p) void pushProfile(p);
       return ok;

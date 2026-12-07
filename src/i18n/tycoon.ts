@@ -5,6 +5,7 @@
  */
 
 import type { ShopItemId } from "@game/tycoon/shop";
+import type { StartDifficulty, StartModeId } from "@game/tycoon/startModes";
 import type { BranchId, CityId, FacilityId, LotNumber, RushId, StaffRole } from "@game/tycoon/data";
 import type { MissingCode } from "@game/tycoon/economy";
 import type { GoalId } from "@game/tycoon/goals";
@@ -45,6 +46,9 @@ interface Strings {
     readonly needs: string;
     readonly hire: string;
     readonly fullTeam: string;
+    readonly dismiss: string;
+    readonly dismissed: string;
+    readonly wagePerDay: string;
     readonly addStoveFirst: string;
     readonly unlock: string;
     readonly improve: string;
@@ -57,6 +61,8 @@ interface Strings {
     readonly ready: string;
     readonly reward: string;
     readonly menuNote: string;
+    readonly budgetLine: string;
+    readonly budgetOver: string;
     readonly sellsFor: string;
     readonly sellsForHere: string;
     /** "{dish}" and "{pct}" placeholders. */
@@ -137,6 +143,14 @@ interface Strings {
     readonly genderWanita: string;
     readonly honorific: Readonly<Record<"pria" | "wanita", string>>;
     readonly profileStart: string;
+    readonly start: {
+      readonly title: string;
+      readonly noDebt: string;
+      readonly withLoan: string;
+      readonly noLoan: string;
+      readonly modes: Readonly<Record<StartModeId, { readonly name: string; readonly blurb: string }>>;
+      readonly difficulty: Readonly<Record<StartDifficulty, string>>;
+    };
     readonly profileSave: string;
     readonly profileSaved: string;
     readonly welcomeOwner: string;
@@ -322,6 +336,7 @@ interface Strings {
     readonly rent: string;
     readonly utilities: string;
     readonly cleaning: string;
+    readonly maintenance: string;
     readonly net: string;
     readonly none: string;
     readonly byBranch: string;
@@ -336,6 +351,19 @@ interface Strings {
     readonly offlineNone: string;
     readonly offlineBoost: string;
     readonly offlineOk: string;
+    readonly sheet: string;
+    readonly sheetHint: string;
+    readonly assets: string;
+    readonly cash: string;
+    readonly debt: string;
+    readonly reserve: string;
+    readonly loanLine: string;
+    readonly loanDelays: string;
+    readonly repay: string;
+    readonly loanPaid: string;
+    readonly loanDelayed: string;
+    readonly loanRepaid: string;
+    readonly reserveWarn: string;
   };
   readonly design: {
     readonly title: string;
@@ -412,6 +440,9 @@ const id: Strings = {
     needs: "Butuh {what}",
     hire: "Rekrut",
     fullTeam: "Tim penuh",
+    dismiss: "Kurangi satu",
+    dismissed: "Satu {name} diberhentikan. Gajinya tidak ditagih lagi.",
+    wagePerDay: "gaji {money}/hari",
     addStoveFirst: "Tambah kompor dulu",
     unlock: "Buka resep",
     improve: "Tingkatkan",
@@ -423,7 +454,9 @@ const id: Strings = {
     done: "Selesai",
     ready: "Siap!",
     reward: "Hadiah {amount}",
-    menuNote: "Resep berlaku di semua cabang. Tiap level menaikkan harga 15%.",
+    menuNote: "Resep berlaku di semua cabang. Tiap level menaikkan harga 8%; bintang menaikkan kualitas dan anggaran tamu.",
+    budgetLine: "Tagihan rata-rata {bill} · anggaran tamu {budget}",
+    budgetOver: "Harga di atas anggaran tamu: {pct}% tamu urung datang. Naikkan rating atau suasana, atau jangan naikkan harga dulu.",
     sellsFor: "Harga {price} · masak {sec} dtk",
     sellsForHere: "Harga di sini {price} · berikutnya {next}",
     localSpecialty: "Andalan lokal: {dish} +{pct}%",
@@ -503,6 +536,19 @@ const id: Strings = {
     genderWanita: "Perempuan",
     honorific: { pria: "Pak", wanita: "Bu" },
     profileStart: "Buka warung!",
+    start: {
+      title: "Mulai dari…",
+      noDebt: "Tanpa utang keluarga (modal lebih kecil, mulai lebih pelan)",
+      withLoan: "Kas {cash} · utang {loan}, cicilan {installment}/minggu",
+      noLoan: "Kas {cash} · tanpa utang",
+      modes: {
+        rumahan: { name: "Jualan dari rumah", blurb: "Dapur rumah sendiri, tanpa sewa. 2 kursi, kamu memasak." },
+        warung: { name: "Warung kecil", blurb: "Kios sewaan di gang Kemang. 4 kursi, kamu memasak." },
+        rumahMakan: { name: "Rumah makan sewaan", blurb: "Lebih banyak kursi, alat dan staf. Biaya tetap lebih besar." },
+        warisan: { name: "Warisan", blurb: "Toko warisan yang sudah buka, tapi ulasannya campur aduk (±3★)." },
+      },
+      difficulty: { accessible: "Mudah", recommended: "Disarankan", hard: "Sulit", story: "Tantangan" },
+    },
     profileSave: "Simpan",
     profileSaved: "Profil disimpan",
     welcomeOwner: "Selamat datang, {hon} Juragan! {name} siap buka.",
@@ -656,10 +702,7 @@ const id: Strings = {
   },
   tier: { mudah: "Mudah", sedang: "Sedang", sulit: "Sulit" },
   goal: {
-    build_kitchen: "Bangun dapur pertamamu",
-    build_dining: "Siapkan ruang makan",
-    hire_chef: "Rekrut seorang koki",
-    hire_waiter: "Rekrut pelayan dan buka pintu",
+    hire_waiter: "Rekrut pembantu pertama dan buka warung",
     serve_25: "Layani 25 tamu",
     decor_1: "Percantik warungmu: bangun interior Lv 1",
     dish_star: "Naikkan satu menu ke ★1 (level 5)",
@@ -707,6 +750,8 @@ const id: Strings = {
     notTired: "Koki belum lelah",
     onBreak: "Koki sedang istirahat",
     treated: "Tim sudah ditraktir",
+    lastStaff: "Warung butuh minimal satu orang di posisi ini",
+    noLoan: "Tidak ada pinjaman",
   },
   missing: {
     kitchen: "Bangun dapur",
@@ -821,6 +866,7 @@ const id: Strings = {
     rent: "Sewa",
     utilities: "Listrik, air & gas",
     cleaning: "Kebersihan",
+    maintenance: "Perawatan peralatan",
     net: "Laba bersih",
     none: "Laporan pertama keluar saat warung tutup pukul 02:00.",
     byBranch: "Laba bersih per cabang",
@@ -835,6 +881,19 @@ const id: Strings = {
     offlineNone: "Biaya lebih besar dari penjualan, jadi warung tidak untung selama kamu pergi. Kurangi staf yang menganggur atau tarik lebih banyak tamu.",
     offlineBoost: "Shift Malam ×{mult}",
     offlineOk: "Mengerti",
+    sheet: "Neraca warung",
+    sheetHint: "Aset adalah harga peralatan dan lahan. Kas di atas cadangan modal kerja aman untuk dibelanjakan.",
+    assets: "Aset (peralatan & lahan)",
+    cash: "Kas",
+    debt: "Utang keluarga",
+    reserve: "Cadangan modal kerja",
+    loanLine: "Cicilan {money} dibayar saat tutup buku hari Minggu",
+    loanDelays: "Boleh ditunda {n}× lagi",
+    repay: "Lunasi",
+    loanPaid: "Cicilan utang keluarga {money} dibayar. Sisa {left}.",
+    loanDelayed: "Kas kurang, cicilan {money} ditunda seminggu.",
+    loanRepaid: "Utang keluarga lunas!",
+    reserveWarn: "Memakai cadangan modal kerja: sisa kas di bawah biaya 2 hari",
   },
   design: {
     title: "Desain",
@@ -946,6 +1005,9 @@ const en: Strings = {
     needs: "Needs {what}",
     hire: "Hire",
     fullTeam: "Full team",
+    dismiss: "Let one go",
+    dismissed: "One {name} let go. No more wages for them.",
+    wagePerDay: "{money}/day wage",
     addStoveFirst: "Add a stove first",
     unlock: "Unlock",
     improve: "Improve",
@@ -957,7 +1019,9 @@ const en: Strings = {
     done: "Done",
     ready: "Ready!",
     reward: "Reward {amount}",
-    menuNote: "Recipes are shared by every branch. Each level raises the price by 15%.",
+    menuNote: "Recipes are shared by every branch. Each level raises the price by 8%; stars raise quality and what guests will spend.",
+    budgetLine: "Average bill {bill} · guests' budget {budget}",
+    budgetOver: "Prices are above the guests' budget: {pct}% of guests stay away. Raise the rating or the ambience, or hold prices for now.",
     sellsFor: "Sells for {price} · cooks in {sec}s",
     sellsForHere: "Sells for {price} here · next {next}",
     localSpecialty: "Local favourite: {dish} +{pct}%",
@@ -1037,6 +1101,19 @@ const en: Strings = {
     genderWanita: "Female",
     honorific: { pria: "Pak", wanita: "Bu" },
     profileStart: "Open my warung!",
+    start: {
+      title: "Start as…",
+      noDebt: "No family loan (less capital, a slower start)",
+      withLoan: "Cash {cash} · loan {loan}, {installment}/week",
+      noLoan: "Cash {cash} · no debt",
+      modes: {
+        rumahan: { name: "Selling from home", blurb: "Your own home kitchen, no rent. 2 seats, you cook." },
+        warung: { name: "Tiny warung", blurb: "A rented stall on a Kemang side street. 4 seats, you cook." },
+        rumahMakan: { name: "Small rented restaurant", blurb: "More seats, tools and staff. Bigger fixed costs." },
+        warisan: { name: "Inherited shop", blurb: "A shop that's already open, with a mixed name (about 3★)." },
+      },
+      difficulty: { accessible: "Easy", recommended: "Recommended", hard: "Hard", story: "Challenge" },
+    },
     profileSave: "Save",
     profileSaved: "Profile saved",
     welcomeOwner: "Welcome, {hon} Juragan! {name} is ready to open.",
@@ -1190,10 +1267,7 @@ const en: Strings = {
   },
   tier: { mudah: "Easy", sedang: "Medium", sulit: "Hard" },
   goal: {
-    build_kitchen: "Build your first kitchen",
-    build_dining: "Set up the dining hall",
-    hire_chef: "Hire a chef",
-    hire_waiter: "Hire a waiter and open the doors",
+    hire_waiter: "Hire your first helper and open the warung",
     serve_25: "Serve 25 guests",
     decor_1: "Make it yours: build interior Lv 1",
     dish_star: "Get one dish to ★1 (level 5)",
@@ -1241,6 +1315,8 @@ const en: Strings = {
     notTired: "The chefs aren't tired yet",
     onBreak: "The chefs are already on a break",
     treated: "The team has already been treated",
+    lastStaff: "The warung needs at least one person in this role",
+    noLoan: "There is no loan",
   },
   missing: {
     kitchen: "Build a kitchen",
@@ -1355,6 +1431,7 @@ const en: Strings = {
     rent: "Rent",
     utilities: "Power, water & gas",
     cleaning: "Cleaning",
+    maintenance: "Equipment upkeep",
     net: "Net profit",
     none: "The first statement comes when the warung closes at 02:00.",
     byBranch: "Net profit by branch",
@@ -1369,6 +1446,19 @@ const en: Strings = {
     offlineNone: "Costs were higher than sales, so the warung made no profit while you were away. Cut idle staff or bring in more guests.",
     offlineBoost: "Night Shift ×{mult}",
     offlineOk: "Got it",
+    sheet: "Balance sheet",
+    sheetHint: "Assets are what the equipment and lots cost. Cash above the working-capital reserve is safe to spend.",
+    assets: "Assets (equipment & lots)",
+    cash: "Cash",
+    debt: "Family loan",
+    reserve: "Working-capital reserve",
+    loanLine: "{money} paid when Minggu's books close",
+    loanDelays: "Can be put off {n}× more",
+    repay: "Repay",
+    loanPaid: "Family loan installment {money} paid. {left} left.",
+    loanDelayed: "Cash is short: the {money} installment moves a week.",
+    loanRepaid: "The family loan is paid off!",
+    reserveWarn: "Dips into working capital: cash left would cover under 2 days of costs",
   },
   design: {
     title: "Design",

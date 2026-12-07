@@ -132,7 +132,9 @@ describe("books in the save (v8)", () => {
 
 describe("offline earnings are net (GDD §7.6, T1c)", () => {
   const HOUR = 3_600_000;
-  const away = (b: BranchState, hours: number) => computeOffline({ ...initialState(0), branches: { kemang: b } }, hours * HOUR);
+  // a warung that makes money while open: recipes past their first star
+  const menu = { es_teh: 5, nasi_goreng: 5 };
+  const away = (b: BranchState, hours: number) => computeOffline({ ...initialState(0), menu, branches: { kemang: b } }, hours * HOUR);
 
   it("pays sales minus ingredients and running costs, × the offline efficiency", () => {
     const r = away(warung, 1);
@@ -166,7 +168,8 @@ describe("offline earnings are net (GDD §7.6, T1c)", () => {
   });
 
   it("an hour away earns less than an hour of active play", () => {
-    const g = { ...initialState(0), branches: { kemang: warung } };
+    const g = { ...initialState(0), menu, branches: { kemang: warung } };
+    expect(netIncomePerMin(g, 0)).toBeGreaterThan(0);
     expect(computeOffline(g, HOUR).amount).toBeLessThan(netIncomePerMin(g, 0) * 60);
   });
 });
@@ -186,5 +189,11 @@ describe("Juragan points from the books (GDD §8.2, T1d)", () => {
     const fresh = game({ lifetimeEarned: 0, juraganPoints: 0 });
     expect(netIncomePerMin(rich, 0)).toBe(netIncomePerMin(fresh, 0));
     expect(netModel(rich)).toEqual(netModel(fresh));
+  });
+});
+
+describe("the net rate estimate", () => {
+  it("is zero for a warung that isn't open yet, which pays no running costs", () => {
+    expect(netIncomePerMin(initialState(0), 0)).toBe(0);
   });
 });

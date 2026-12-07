@@ -54,20 +54,19 @@ function openedRestaurant(): GameState {
   return s;
 }
 
-describe("starting a restaurant from scratch", () => {
-  it("starts closed with a clear list of what is missing", () => {
+describe("starting with a tiny stall (GDD §7.1)", () => {
+  it("has a stove, four seats and the owner cooking; only a helper is missing", () => {
     const b = initialState(0).branches.kemang as BranchState;
+    expect(b).toEqual({ lots: 1, facilities: { kitchen: 1, dining: 2 }, chefs: 1, waiters: 0 });
     expect(isOpen(b)).toBe(false);
-    expect(missingToOpen(b)).toHaveLength(4);
+    expect(missingToOpen(b)).toEqual(["waiter"]);
   });
 
-  it("can afford the minimum restaurant with starting money", () => {
+  it("hiring the first helper opens it and leaves most of the working capital", () => {
     let s = initialState(0);
-    s = mustOk(buyFacility(s, "kemang", "kitchen"));
-    s = mustOk(buyFacility(s, "kemang", "dining"));
-    s = mustOk(hire(s, "kemang", "chef"));
     s = mustOk(hire(s, "kemang", "waiter"));
-    expect(s.money).toBeGreaterThanOrEqual(0);
+    expect(isOpen(s.branches.kemang as BranchState)).toBe(true);
+    expect(s.money).toBeGreaterThan(10_000_000);
     expect(isOpen(s.branches.kemang as BranchState)).toBe(true);
   });
 
@@ -94,7 +93,8 @@ describe("purchases", () => {
 
   it("caps facility levels at max", () => {
     let s = rich(initialState(0));
-    for (let i = 0; i < 6; i++) s = mustOk(buyFacility(s, "kemang", "kitchen"));
+    // the stall starts with one stove
+    for (let i = 1; i < 6; i++) s = mustOk(buyFacility(s, "kemang", "kitchen"));
     expect(buyFacility(s, "kemang", "kitchen").ok).toBe(false);
   });
 
@@ -279,13 +279,13 @@ describe("throughput and offline", () => {
 describe("goals", () => {
   it("walks the player through the first steps and pays rewards", () => {
     let s = initialState(0);
-    expect(nextGoal(s)?.id).toBe("build_kitchen");
-    expect(claimGoal(s, "build_kitchen").ok).toBe(false);
-    s = mustOk(buyFacility(s, "kemang", "kitchen"));
+    expect(nextGoal(s)?.id).toBe("hire_waiter");
+    expect(claimGoal(s, "hire_waiter").ok).toBe(false);
+    s = mustOk(hire(s, "kemang", "waiter"));
     const before = s.money;
-    s = mustOk(claimGoal(s, "build_kitchen"));
+    s = mustOk(claimGoal(s, "hire_waiter"));
     expect(s.money).toBeGreaterThan(before);
-    expect(nextGoal(s)?.id).toBe("build_dining");
+    expect(nextGoal(s)?.id).toBe("serve_25");
   });
 });
 

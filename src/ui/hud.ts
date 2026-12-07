@@ -48,7 +48,7 @@ import {
 import { formatHours, formatMoney } from "@game/tycoon/format";
 import { GOALS, nextGoal, type GoalId } from "@game/tycoon/goals";
 import { MISSION_METRICS, allDoneBonus, missionDone, type Mission, type MissionMetric } from "@game/tycoon/missions";
-import { branchCount, cityUnlocked, isVisiting, eraOf, netIncomePerMin, type Failure, type GameState } from "@game/tycoon/state";
+import { branchCount, cityUnlocked, isVisiting, eraOf, netIncomePerMin, workingReserve, type Failure, type GameState } from "@game/tycoon/state";
 import { DisasterType, FATIGUE, eventMods, isEventActive, treatCost } from "@game/tycoon/disasters";
 import { canRestBreak } from "@game/tycoon/staffCare";
 import { branchRating } from "@game/tycoon/rating";
@@ -59,7 +59,8 @@ import { paymentProvider, priceLabel } from "@game/tycoon/payments";
 import { DAILY_DAYS, REP_MAX, STAR_LEVELS, currentWeek, dailyPoints, dailyStatus, dishStars, nextStarLevel, repLevel, repProgress, repThreshold, repTitleIndex } from "@game/tycoon/progression";
 import { S, fmt, lang, onLangChange, setLang } from "@i18n/tycoon";
 import { persistTycoon, useTycoon, type OfflineReport } from "@state/tycoon-store";
-import type { OfflineBranch } from "@game/tycoon/ledger";
+import { COSTS, type OfflineBranch } from "@game/tycoon/ledger";
+import { DEFAULT_START, START_MODES, startSetup, type StartModeId } from "@game/tycoon/startModes";
 import { emit, on, type UiTab } from "./bus";
 import { cityMapSvg } from "./cityMaps";
 import { loginWithGoogle, signOut } from "@sb/auth";
@@ -96,9 +97,6 @@ const TABS: readonly { id: UiTab; icon: IconName; label: () => string }[] = [
 
 /** Each goal's card shows the icon of what it asks for. */
 const GOAL_ICON: Readonly<Record<GoalId, IconName>> = {
-  build_kitchen: "kitchen",
-  build_dining: "dining",
-  hire_chef: "chef",
   hire_waiter: "waiter",
   serve_25: "guests",
   decor_1: "interior",
@@ -233,6 +231,15 @@ function closedResult(g: GameState, day: number): string {
   return `<small class="hud-day__net${st.net < 0 ? " is-loss" : ""}">${escapeHtml(text)}</small>`;
 }
 
+/** A starting mode's cash and loan, as its card shows them. */
+function startLine(id: StartModeId, debt: boolean): string {
+  const t = S().ui.start;
+  const s = startSetup(id, debt);
+  return s.loan
+    ? fmt(t.withLoan, { cash: formatMoney(s.cash), loan: formatMoney(s.loan.balance), installment: formatMoney(s.loan.installment) })
+    : fmt(t.noLoan, { cash: formatMoney(s.cash) });
+}
+
 function prevCity(city: CityId): CityId | undefined {
   const idx = CITIES.findIndex((c) => c.id === city);
   return CITIES[idx - 1]?.id;
@@ -255,12 +262,19 @@ interface Card {
   readonly refresh: (g: GameState) => void;
 }
 
+/** Cash to keep for running the warung (state.ts `workingReserve`), refreshed with the HUD. */
+let reserveNow = 0;
+
 function priceButton(btn: HTMLButtonElement, opts: { label: string; cost?: number; money: number; disabled?: boolean }): void {
   const affordable = opts.cost === undefined || opts.money >= opts.cost;
-  const label = opts.cost === undefined ? opts.label : `${opts.label} · ${formatMoney(opts.cost)}`;
+  // allowed, but say so: spending this leaves less than two days of running costs (§7.1)
+  const dips = affordable && opts.cost !== undefined && !opts.disabled && opts.money - opts.cost < reserveNow;
+  const label = opts.cost === undefined ? opts.label : `${opts.label} · ${formatMoney(opts.cost)}${dips ? " ⚠" : ""}`;
   setText(btn, label);
   btn.disabled = Boolean(opts.disabled) || !affordable;
   btn.classList.toggle("is-poor", !affordable && !opts.disabled);
+  btn.classList.toggle("is-reserve", dips);
+  btn.title = dips ? S().books.reserveWarn : "";
 }
 
 export class Hud {
@@ -386,6 +400,13 @@ export class Hud {
     on("cloud-loaded", () => {
       this.toast(S().ui.cloudLoaded, "info");
       this.showPendingOffline();
+      this.refresh();
+    });
+    on("loan", ({ kind, amount, left }) => {
+      const b = S().books;
+      if (kind === "repaid") this.toast(b.loanRepaid, "good");
+      else if (kind === "paid") this.toast(fmt(b.loanPaid, { money: formatMoney(amount), left: formatMoney(left) }), "info");
+      else this.toast(fmt(b.loanDelayed, { money: formatMoney(amount) }), "error");
       this.refresh();
     });
     on("day-closed", ({ statement }) => {
@@ -667,6 +688,7 @@ export class Hud {
     const g = st.game;
     const s = S();
     const def = BRANCH_BY_ID[g.activeBranch];
+    reserveNow = workingReserve(g);
 
     setText(this.top.querySelector("[data-branch]"), `${def.name}, ${CITY_BY_ID[def.city].name}`);
     setText(this.top.querySelector("[data-money]"), formatMoney(g.money));
@@ -1018,6 +1040,15 @@ export class Hud {
           this.toast(fmt(s.hired, { name: S().staff[id as StaffRole].name.toLowerCase() }), "good");
         }
         break;
+      case "repay-loan":
+        if (store.repayLoan()) {
+          this.toast(S().books.loanRepaid, "good");
+          this.showStatistics();
+        }
+        break;
+      case "dismiss":
+        if (store.dismiss(id as StaffRole)) this.toast(fmt(s.dismissed, { name: S().staff[id as StaffRole].name.toLowerCase() }), "info");
+        break;
       case "dish":
         if (store.upgradeDish(id as DishId)) {
           playSfx("upgrade");
@@ -1291,13 +1322,20 @@ export class Hud {
       const c = this.cardShell(role, s.staff[role].name, s.staff[role].desc, role);
       c.btn.dataset.action = "hire";
       c.btn.dataset.id = role;
+      // wages are a daily cost (§7), so an overstaffed warung can cut back
+      const cut = el("button", "hud-card__reroll", escapeHtml(s.ui.dismiss));
+      cut.dataset.action = "dismiss";
+      cut.dataset.id = role;
+      c.node.querySelector(".hud-card__main")?.append(cut);
       this.addCard({
         node: c.node,
         refresh: (g) => {
           const b = branchOf(g);
           const count = role === "chef" ? b.chefs : b.waiters;
           const cap = staffCap(role, b);
-          setText(c.meta, `${count}/${cap}`);
+          const wage = Math.round(COSTS.wagePerDay[role] * BRANCH_BY_ID[g.activeBranch].mult);
+          setText(c.meta, `${count}/${cap} · ${fmt(s.ui.wagePerDay, { money: formatMoney(wage) })}`);
+          cut.hidden = count <= 1;
           c.bar.style.width = `${(count / Math.max(1, def.max)) * 100}%`;
           if (count >= def.max) priceButton(c.btn, { label: s.ui.fullTeam, money: g.money, disabled: true });
           else if (count >= cap) priceButton(c.btn, { label: s.ui.addStoveFirst, money: g.money, disabled: true });
@@ -1310,6 +1348,18 @@ export class Hud {
   private menuTab(): void {
     const s = S();
     this.panelBody.append(el("p", "hud-note", escapeHtml(s.ui.menuNote)));
+    // what guests will spend here against today's bill (§5.4)
+    const budget = el("p", "hud-budget");
+    this.addCard({
+      node: budget,
+      refresh: (g) => {
+        const p = branchParams(branchOf(g), g.menu, g.activeBranch);
+        const line = fmt(s.ui.budgetLine, { bill: formatMoney(p.avgPrice * p.priceMult), budget: formatMoney(p.budget) });
+        const over = p.demandFactor < 1 ? ` ${fmt(s.ui.budgetOver, { pct: Math.round((1 - p.demandFactor) * 100) })}` : "";
+        setText(budget, line + over);
+        budget.classList.toggle("is-over", p.demandFactor < 1);
+      },
+    });
     const pct = Math.round((SPECIALTY_PRICE_MULT - 1) * 100);
     const localLine = el("p", "hud-local");
     this.addCard({
@@ -1826,6 +1876,22 @@ export class Hud {
     else this.modal.setAttribute("aria-hidden", "true");
   }
 
+  /** The starting-mode cards and the no-debt choice on the first-play sheet (§7.1). */
+  private startPicker(): string {
+    const t = S().ui.start;
+    const picked = this.modal.querySelector<HTMLInputElement>("input[name=start]:checked")?.value ?? DEFAULT_START;
+    const noDebt = this.modal.querySelector<HTMLInputElement>("#start-nodebt")?.checked ?? false;
+    const cards = START_MODES.map(
+      (m) => `<label class="hud-start__mode">
+        <input type="radio" name="start" value="${m.id}" ${picked === m.id ? "checked" : ""} />
+        <span><b>${escapeHtml(t.modes[m.id].name)}</b><em class="hud-start__tag is-${m.difficulty}">${escapeHtml(t.difficulty[m.difficulty])}</em>
+        <small>${escapeHtml(t.modes[m.id].blurb)}</small><small class="hud-start__money" data-start-line="${m.id}">${escapeHtml(startLine(m.id, !noDebt))}</small></span>
+      </label>`,
+    ).join("");
+    return `<fieldset class="hud-start"><legend>${escapeHtml(t.title)}</legend>${cards}
+      <label class="hud-start__nodebt"><input type="checkbox" id="start-nodebt" ${noDebt ? "checked" : ""} /> ${escapeHtml(t.noDebt)}</label></fieldset>`;
+  }
+
   /**
    * The profile sheet: warung name and the owner (Pak / Bu Juragan). On first
    * play it can't be dismissed until it's filled in; later it's for editing.
@@ -1856,6 +1922,7 @@ export class Hud {
           ${option("pria", art("pria"), s.genderPria)}
           ${option("wanita", art("wanita"), s.genderWanita)}
         </fieldset>
+        ${first ? this.startPicker() : ""}
         <p id="profile-error" class="hud-profile__error" role="alert"></p>
         ${first ? "" : `<p class="hud-profile__rep">${icon("star")}${escapeHtml(fmt(s.repLevel, { n: lv }))} · ${escapeHtml(s.repTitles[repTitleIndex(lv)] ?? "")} — ${escapeHtml(s.repHint)}</p>`}
         <button type="submit" class="btn btn--gold">${escapeHtml(first ? s.profileStart : s.profileSave)}</button>
@@ -1864,11 +1931,19 @@ export class Hud {
     const form = this.modal.querySelector<HTMLFormElement>(".hud-profile");
     const input = this.modal.querySelector<HTMLInputElement>("#profile-name");
     if (first) input?.focus();
+    // each mode's cash and loan follow the no-debt choice
+    const lines = (): void => {
+      const debt = !this.modal.querySelector<HTMLInputElement>("#start-nodebt")?.checked;
+      for (const m of START_MODES) setText(this.modal.querySelector(`[data-start-line="${m.id}"]`), startLine(m.id, debt));
+    };
+    this.modal.querySelector("#start-nodebt")?.addEventListener("change", lines);
     form?.addEventListener("submit", (e) => {
       e.preventDefault();
       const gender = this.modal.querySelector<HTMLInputElement>("input[name=gender]:checked")?.value;
       const store = useTycoon.getState();
-      if (!store.setProfile(input?.value ?? "", gender)) {
+      const mode = (this.modal.querySelector<HTMLInputElement>("input[name=start]:checked")?.value ?? DEFAULT_START) as StartModeId;
+      const debt = !this.modal.querySelector<HTMLInputElement>("#start-nodebt")?.checked;
+      if (!store.setProfile(input?.value ?? "", gender, first ? { mode, debt } : undefined)) {
         const failure = useTycoon.getState().lastError?.failure;
         setText(this.modal.querySelector("#profile-error"), failure ? reasonText(failure) : "");
         return;

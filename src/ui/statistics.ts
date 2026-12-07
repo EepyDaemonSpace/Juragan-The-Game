@@ -5,9 +5,9 @@
  */
 
 import { formatHours, formatMoney } from "@game/tycoon/format";
-import { BRANCH_BY_ID, DISH_BY_ID, type BranchId, type DishId } from "@game/tycoon/data";
-import { openStatement, statementTotal, type BranchStatement, type DayStatement } from "@game/tycoon/ledger";
-import type { GameState } from "@game/tycoon/state";
+import { BRANCHES, BRANCH_BY_ID, DISH_BY_ID, type BranchId, type DishId } from "@game/tycoon/data";
+import { assetValue, openStatement, statementTotal, type BranchStatement, type DayStatement } from "@game/tycoon/ledger";
+import { workingReserve, type GameState } from "@game/tycoon/state";
 import { busiestHour } from "@game/tycoon/statistics";
 import { S, fmt, lang } from "@i18n/tycoon";
 import { iconBadge, type IconName } from "./icons";
@@ -70,6 +70,7 @@ function books(g: GameState): string {
     row(b.wages, "wages", true),
     row(b.rent, "rent", true),
     row(b.utilities, "utilities", true),
+    row(b.maintenance, "maintenance", true),
     row(b.cleaning, "cleaning", true),
     `<tr class="hud-books__net"><th scope="row">${b.net}</th>${net(today.net)}${last ? net(last.net) : ""}</tr>`,
   ].join("");
@@ -87,6 +88,29 @@ function branchNets(st: DayStatement): string {
     .map(([id, l]) => `<li><span>${BRANCH_BY_ID[id].name}</span><b class="${l.net < 0 ? "is-loss" : "is-profit"}">${formatMoney(l.net)}</b></li>`)
     .join("");
   return `<h4>${S().books.byBranch}</h4><ul class="hud-books__branches">${items}</ul>`;
+}
+
+/** The three ledgers (§7.1): assets, cash against the working-capital reserve, and the family loan. */
+function balanceSheet(g: GameState): string {
+  const b = S().books;
+  const assets = BRANCHES.reduce((sum, def) => {
+    const br = g.branches[def.id];
+    return br ? sum + assetValue(br, def.id) : sum;
+  }, 0);
+  const reserve = workingReserve(g);
+  const loan = g.loan;
+  const loanRows = loan
+    ? `<tr><th scope="row">${b.debt}<small>${fmt(b.loanLine, { money: formatMoney(loan.installment) })} · ${fmt(b.loanDelays, { n: loan.delaysLeft })}</small></th><td class="is-loss">−${formatMoney(loan.balance)}</td></tr>`
+    : "";
+  const repay = loan && g.money >= loan.balance ? `<button type="button" class="btn btn--ghost" data-action="repay-loan">${b.repay} · ${formatMoney(loan.balance)}</button>` : "";
+  return `<section class="hud-stats__section hud-books"><h3>${b.sheet}</h3>
+    <p class="hud-stats__empty">${b.sheetHint}</p>
+    <table class="hud-books__table"><tbody>
+      <tr><th scope="row">${b.assets}</th><td>${formatMoney(assets)}</td></tr>
+      <tr><th scope="row">${b.cash}</th><td class="${g.money < reserve ? "is-loss" : ""}">${formatMoney(g.money)}</td></tr>
+      <tr><th scope="row">${b.reserve}</th><td>${formatMoney(reserve)}</td></tr>
+      ${loanRows}
+    </tbody></table>${repay}</section>`;
 }
 
 /** Everything below the dialog's title. */
@@ -108,7 +132,7 @@ export function statisticsBody(g: GameState): string {
     tile("arrive", s.busiest, anyOrders ? clock(top) : "—", anyOrders ? fmt(s.orders, { n: count(st.ordersByHour[top] ?? 0) }) : ""),
     tile("flame", s.fastest, st.fastestOrderSec ? fmt(s.seconds, { n: count(st.fastestOrderSec, 1) }) : "—"),
   ].join("");
-  return `${books(g)}<ul class="hud-stats__tiles">${tiles}</ul>
+  return `${books(g)}${balanceSheet(g)}<ul class="hud-stats__tiles">${tiles}</ul>
     <section class="hud-stats__section"><h3>${s.byHour}</h3>${chart(st.ordersByHour, top)}</section>
     <section class="hud-stats__section"><h3>${s.sales}</h3>${sales(st.dishSales)}</section>`;
 }

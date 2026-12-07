@@ -10,7 +10,7 @@ import { emptyBranch, type BranchState } from "./economy";
 import { DAILY_DAYS, NO_DAILY, PROFIT_PER_POINT, REP_MAX, addDays, repLevel, repThreshold, type DailyState } from "./progression";
 import { SHOP_BY_ID } from "./shop";
 import { parseProfile } from "./profile";
-import { START_BRANCH, initialState, type GameState } from "./state";
+import { FAMILY_LOAN, START_BRANCH, initialState, type GameState, type Loan } from "./state";
 import {
   DECOR_BY_ID,
   FINISH_BY_ID,
@@ -47,11 +47,12 @@ const SAVE_KEY = "warung-mimpi:tycoon:v1";
  * v7: added `level10PlaySec`, the speed board's play-time clock (JUR-022).
  * v8: added the day's `ledger` (takings per branch) and the `lastStatement` (ledger.ts, §7).
  * v9: added `juraganPoints` (§8.2); an older save converts lifetime earnings at 1 point per Rp1,000, once.
+ * v11: added the family `loan` (§7.3); an older save has none (it didn't start with one).
  * v10: the daily gift follows the calendar: `start`, `last`, the locked `week` and the `claimed` days (§7.7);
  *     an older claim count (`day`) becomes a calendar week.
  * Older saves parse through the same validators: missing fields take their defaults.
  */
-export const TYCOON_SAVE_VERSION = 10;
+export const TYCOON_SAVE_VERSION = 11;
 
 interface SaveFile {
   readonly version: number;
@@ -80,6 +81,7 @@ function parseBranch(raw: unknown): BranchState | undefined {
     chefs: Math.floor(num(raw.chefs, 0, 0, 100)),
     waiters: Math.floor(num(raw.waiters, 0, 0, 100)),
     ...(Array.isArray(raw.reviews) ? { reviews: parseReviews(raw.reviews) } : {}),
+    ...(raw.homeKitchen === true ? { homeKitchen: true } : {}),
   };
   const look = parseLook(raw.look);
   if (!look) return base;
@@ -225,6 +227,7 @@ export function parseState(raw: unknown, now: number = Date.now()): GameState {
     level10PlaySec: typeof raw.level10PlaySec === "number" && Number.isFinite(raw.level10PlaySec) && raw.level10PlaySec >= 0 ? raw.level10PlaySec : null,
     ...parseBooks(raw.ledger, raw.lastStatement, branches, num(raw.worldMinutes, CLOCK.startMinutes, CLOCK.startMinutes, Number.MAX_SAFE_INTEGER)),
     juraganPoints: parsePoints(raw.juraganPoints, lifetimeEarned, repClaimed),
+    loan: parseLoan(raw.loan),
   };
 }
 
@@ -248,6 +251,16 @@ function parseDaily(raw: Record<string, unknown>): DailyState {
   const day = Math.floor(num(raw.day, 0, 0, DAILY_DAYS));
   if (last === null || day === 0) return { ...NO_DAILY, last };
   return { start: addDays(last, -(day - 1)), last, week, claimed: Array.from({ length: day }, (_, i) => i) };
+}
+
+/** A loan with a positive balance and installment; anything else is no loan. */
+function parseLoan(raw: unknown): Loan | null {
+  if (!isRecord(raw)) return null;
+  const { balance, installment, delaysLeft } = raw;
+  if (typeof balance !== "number" || !Number.isFinite(balance) || balance <= 0) return null;
+  if (typeof installment !== "number" || !Number.isFinite(installment) || installment <= 0) return null;
+  const delays = typeof delaysLeft === "number" && Number.isInteger(delaysLeft) ? Math.min(FAMILY_LOAN.delaysLeft, Math.max(0, delaysLeft)) : 0;
+  return { balance, installment, delaysLeft: delays };
 }
 
 /**
@@ -298,7 +311,7 @@ function parseBooks(
       if (!take || !isRecord(v) || !BRANCH_BY_ID[id as BranchId]) continue;
       const cost = (x: unknown): number => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : 0);
       const net = typeof v.net === "number" && Number.isFinite(v.net) ? v.net : 0;
-      lines[id as BranchId] = { ...take, wages: cost(v.wages), rent: cost(v.rent), utilities: cost(v.utilities), cleaning: cost(v.cleaning), net };
+      lines[id as BranchId] = { ...take, wages: cost(v.wages), rent: cost(v.rent), utilities: cost(v.utilities), maintenance: cost(v.maintenance), cleaning: cost(v.cleaning), net };
     }
     lastStatement = { day: rawStatement.day, branches: lines, net: rawStatement.net };
   }
