@@ -4,11 +4,11 @@
  * estimate. Pure: the HUD formats these into words.
  */
 import { CLOCK } from "./calendar";
-import { FACILITIES, type BranchId, type FacilityId, type StaffRole } from "./data";
-import { branchParams, missingToOpen, seatCounts, throughput, type MissingCode, type Throughput } from "./economy";
+import { FACILITIES, type BranchId, type DishId, type FacilityId, type StaffRole } from "./data";
+import { branchParams, missingToOpen, seatCounts, throughput, type MissingCode, type PriceTier, type Throughput } from "./economy";
 import { branchDayGuests, chainDayNet } from "./estimate";
 import type { BranchStatement, DayStatement } from "./ledger";
-import { buyFacility, buyNextLot, fixedCostsPerDay, hire, type ActionResult, type GameState } from "./state";
+import { buyFacility, buyNextLot, fixedCostsPerDay, hire, setPriceTier, type ActionResult, type GameState } from "./state";
 
 type Bottleneck = Throughput["bottleneck"];
 
@@ -79,6 +79,29 @@ export function effectOf(p: Preview): Effect {
   if (n >= 1) return { kind: "guests", n };
   const money = Math.round(p.net[1] - p.net[0]);
   return money > 0 ? { kind: "profit", money } : { kind: "none" };
+}
+
+const TIERS: readonly PriceTier[] = ["murah", "normal", "mahal"];
+
+/** The chain's profit per day with this dish at each price tier at one branch (§5.4), whole rupiah. */
+export function tierNets(s: GameState, id: BranchId, dish: DishId): Record<PriceTier, number> {
+  const out: Record<PriceTier, number> = { murah: 0, normal: 0, mahal: 0 };
+  for (const t of TIERS) {
+    const r = setPriceTier(s, id, dish, t);
+    out[t] = r.ok ? Math.round(chainDayNet(r.state).kept) : 0;
+  }
+  return out;
+}
+
+/**
+ * The tier that earns the most (§3.7 U4 "paling untung" badge). On a tie the current tier
+ * keeps it, so the badge never asks for a change that gains nothing; null when every tier
+ * earns the same.
+ */
+export function bestTier(nets: Readonly<Record<PriceTier, number>>, current: PriceTier): PriceTier | null {
+  const top = Math.max(...TIERS.map((t) => nets[t]));
+  if (TIERS.every((t) => nets[t] === top)) return null;
+  return nets[current] === top ? current : (TIERS.find((t) => nets[t] === top) ?? null);
 }
 
 /** A purchase on the Bangun, Staf or Tanah cards. */

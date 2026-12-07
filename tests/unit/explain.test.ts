@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BranchState } from "@game/tycoon/economy";
 import { chainDayNet } from "@game/tycoon/estimate";
-import { costForecast, effectOf, explainGap, limiter, preview, suggestion, type Preview } from "@game/tycoon/explain";
+import { bestTier, costForecast, effectOf, explainGap, limiter, preview, suggestion, tierNets, type Preview } from "@game/tycoon/explain";
 import type { DayStatement } from "@game/tycoon/ledger";
 import { parseState } from "@game/tycoon/save";
 import { FAMILY_LOAN, buyNextLot, fixedCostsPerDay, hire, initialState, tickClock, type GameState } from "@game/tycoon/state";
@@ -123,5 +123,22 @@ describe("purchase cards: one effect and the Saran card (§3.7 U3)", () => {
 
   it("suggests nothing for a branch closed for now", () => {
     expect(suggestion(game({ ...open, paused: true }), "kemang")).toBeNull();
+  });
+});
+
+describe("menu cards: the most profitable price tier (§3.7 U4)", () => {
+  it("badges the tier that earns most, keeps the current one on a tie, and none when all are equal", () => {
+    expect(bestTier({ murah: 10, normal: 30, mahal: 20 }, "murah")).toBe("normal");
+    expect(bestTier({ murah: 10, normal: 30, mahal: 30 }, "mahal")).toBe("mahal");
+    expect(bestTier({ murah: 10, normal: 30, mahal: 30 }, "murah")).toBe("normal");
+    expect(bestTier({ murah: 5, normal: 5, mahal: 5 }, "normal")).toBeNull();
+  });
+
+  it("prices each tier through the chain's day profit, for a dish on the menu only", () => {
+    const g = game(open, { menu: { es_teh: 5, nasi_goreng: 5 } });
+    const nets = tierNets(g, "kemang", "es_teh");
+    expect(new Set(Object.values(nets)).size).toBeGreaterThan(1);
+    expect(nets.normal).toBe(Math.round(chainDayNet(g).kept));
+    expect(tierNets(g, "kemang", "rendang")).toEqual({ murah: 0, normal: 0, mahal: 0 });
   });
 });

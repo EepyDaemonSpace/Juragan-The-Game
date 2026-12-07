@@ -377,6 +377,8 @@ interface Strings {
     readonly necks: Readonly<Record<"arrivals" | "seating" | "kitchen" | "service" | "closed", string>>;
     readonly tiers: Readonly<Record<"murah" | "normal" | "mahal", string>>;
     readonly tierProfit: string;
+    /** The badge on the price tier that earns most (§3.7 U4). */
+    readonly tierBest: string;
     readonly tierGroup: string;
     readonly forecastHint: string;
     readonly estimate: string;
@@ -974,6 +976,7 @@ const id: Strings = {
     necks: { arrivals: "tamu datang", seating: "kursi", kitchen: "dapur", service: "pelayan", closed: "tutup" },
     tiers: { murah: "Murah", normal: "Normal", mahal: "Mahal" },
     tierProfit: "Laba/hari di cabang ini: Murah {murah} · Normal {normal} · Mahal {mahal}",
+    tierBest: "paling untung",
     tierGroup: "Harga {dish}",
     forecastHint: "Bahan, lembur dan kebersihan ikut jumlah tamu dan dipotong dari penjualan.",
     estimate: "Perkiraan (hari penuh)",
@@ -1609,6 +1612,7 @@ const en: Strings = {
     necks: { arrivals: "arrivals", seating: "seats", kitchen: "kitchen", service: "service", closed: "closed" },
     tiers: { murah: "Cheap", normal: "Normal", mahal: "Premium" },
     tierProfit: "Profit/day at this branch: Cheap {murah} · Normal {normal} · Premium {mahal}",
+    tierBest: "most profit",
     tierGroup: "{dish} price",
     forecastHint: "Ingredients, overtime and cleaning follow guests and come off sales.",
     estimate: "Estimate (full day)",
