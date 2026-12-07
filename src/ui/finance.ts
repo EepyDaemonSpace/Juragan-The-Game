@@ -42,8 +42,12 @@ function whereItWent(t: BranchStatement): string {
     .filter((p) => p.n > 0)
     .map((p) => `<i class="hud-fin__seg hud-fin__seg--${p.key}" style="width:${((p.n / whole) * 100).toFixed(1)}%"></i>`)
     .join("");
+  // the profit entry names the real result, a loss included, so it agrees with the big number
   const legend = parts
-    .map((p) => `<li><span class="hud-fin__dot hud-fin__seg--${p.key}" aria-hidden="true"></span>${escapeHtml(m.parts[p.key])} <b>${money(p.n)}</b></li>`)
+    .map((p) => {
+      const value = p.key === "net" ? `<b class="${tone(t.net)}">${money(t.net)}</b>` : `<b>${money(p.n)}</b>`;
+      return `<li><span class="hud-fin__dot hud-fin__seg--${p.key}" aria-hidden="true"></span>${escapeHtml(m.parts[p.key])} ${value}</li>`;
+    })
     .join("");
   return `<div class="hud-fin__bar" aria-hidden="true">${bar}</div><ul class="hud-fin__legend">${legend}</ul>`;
 }
@@ -191,6 +195,11 @@ function details(g: GameState, open: boolean): string {
     </details>`;
 }
 
+/** The bar and the three chips: they hold no buttons, so the HUD can redraw them live while the panel is open. */
+export function liveParts(g: GameState): string {
+  return `<section class="hud-fin__section"><h3>${escapeHtml(S().finance.money.where)}</h3>${whereItWent(statementTotal(openStatement(g)))}</section>${chips(g)}`;
+}
+
 /**
  * Everything below the panel's title. `plan` is the recovery plan the HUD keeps so the move
  * buttons (`data-id` = index) know which move they are; `detailsOpen` keeps "Rincian" open
@@ -209,8 +218,7 @@ export function financeBody(g: GameState, plan: readonly RecoveryAction[], detai
       ${prev}
     </section>
     ${needsAttention(g) ? warning(g, plan) : ""}
-    <section class="hud-fin__section"><h3>${escapeHtml(m.where)}</h3>${whereItWent(statementTotal(openStatement(g)))}</section>
-    ${chips(g)}
+    <div data-fin-live>${liveParts(g)}</div>
     ${week(g)}
     ${details(g, detailsOpen)}`;
 }
