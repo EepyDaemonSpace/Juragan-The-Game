@@ -12,7 +12,7 @@ import { LOT_RECTS, ROOMS, pointInRect, seatsFor, stovesFor } from "@game/tycoon
 import { RestaurantSim, type Agent, type SimConfig, type SimEvent } from "@game/tycoon/sim";
 import { setResumeSimSource, takeResumeSim } from "@state/resume";
 import { dishCost } from "@game/tycoon/ledger";
-import { incomeBonus, totalIncomePerMin, type GameState } from "@game/tycoon/state";
+import { totalIncomePerMin, type GameState } from "@game/tycoon/state";
 import { eventMods } from "@game/tycoon/disasters";
 import { SYSTEM_TICK_SEC } from "@game/tycoon/systems";
 import { useTycoon } from "@state/tycoon-store";
@@ -221,7 +221,7 @@ export class RestaurantScene extends Phaser.Scene {
     return {
       seats: seatsFor(b),
       stoves: stovesFor(b),
-      params: branchParams(b, g.menu, g.activeBranch, incomeBonus(g), this.liveMods(g)),
+      params: branchParams(b, g.menu, g.activeBranch, 1, this.liveMods(g)),
       dishes,
       dishPrices,
       dishStars: stars,
@@ -540,7 +540,7 @@ export class RestaurantScene extends Phaser.Scene {
         branch: g.activeBranch,
         state: b,
         menu: g.menu,
-        bonus: incomeBonus(g),
+        bonus: 1,
         mods: eventMods(g.activeDisasters, g.activeBranch, Date.now()),
         rushMult: rush.arrivalMult,
         rushSec: rush.endsIn,

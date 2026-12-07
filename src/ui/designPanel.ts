@@ -318,7 +318,7 @@ export class DesignPanel {
         refresh: (g) => {
           const owned = styleOwned(g, kind, id);
           const using = inUse(g);
-          const locked = !owned && repLevel(g.lifetimeEarned) < rep;
+          const locked = !owned && repLevel(g.juraganPoints) < rep;
           const poor = !owned && !locked && g.money < price;
           node.classList.toggle("is-on", using);
           node.classList.toggle("is-locked", locked);
@@ -377,7 +377,7 @@ export class DesignPanel {
         node,
         refresh: (g) => {
           const picked = this.tool.kind === "place" && this.tool.decor === d.id;
-          const locked = repLevel(g.lifetimeEarned) < d.rep;
+          const locked = repLevel(g.juraganPoints) < d.rep;
           const poor = !locked && g.money < d.price;
           node.classList.toggle("is-on", picked);
           node.classList.toggle("is-locked", locked);

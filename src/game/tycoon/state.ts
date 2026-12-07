@@ -39,7 +39,7 @@ import type { BranchState } from "./economy";
 import { GOALS } from "./goals";
 import { offlineMult } from "./shop";
 import { checkName, isGender, type Profile } from "./profile";
-import { dailyGift, dailyStatus, dayKey, levelUpGift, repBonus, repLevel, type DailyState } from "./progression";
+import { dailyGift, dailyStatus, dayKey, profitPoints, repLevel, type DailyState } from "./progression";
 import { recordTip } from "./statistics";
 import { eventMods, type DisasterEvent } from "./disasters";
 import { addReviews } from "./rating";
@@ -111,6 +111,8 @@ export interface GameState {
   readonly ledger: Ledger;
   /** The last closed day's statement; null before the first close. */
   readonly lastStatement: DayStatement | null;
+  /** Juragan points (§8.2): 1 per Rp1,000 of net profit, plus missions; they set the Juragan level. */
+  readonly juraganPoints: number;
 }
 
 export type ReasonCode =
@@ -194,6 +196,7 @@ export function initialState(now: number = Date.now()): GameState {
     level10PlaySec: null,
     ledger: emptyLedger(1),
     lastStatement: null,
+    juraganPoints: 0,
   };
 }
 
@@ -342,7 +345,10 @@ export function tickClock(s: GameState, realSec: number): GameState {
   const day = gameTime(worldMinutes).day;
   let g: GameState = { ...recordOpenTime(s, realSec), worldMinutes, dayStats: day !== s.dayStats.day ? emptyDayStats(day) : s.dayStats };
   // the warung closes at 02:00: settle the day's books (a long catch-up can pass more than one close)
-  for (let i = 0; i < 7 && dayClosed(g); i++) g = closeDay(g).state;
+  for (let i = 0; i < 7 && dayClosed(g); i++) {
+    const closed = closeDay(g);
+    g = addPoints(closed.state, profitPoints(closed.statement.net));
+  }
   return g;
 }
 
@@ -396,16 +402,21 @@ export function computeOffline(s: GameState, now: number): OfflineResult {
   for (const def of BRANCHES) {
     const b = s.branches[def.id];
     if (!b || !isOpen(b)) continue;
-    const r = offlineBranch(b, s.menu, def.id, incomeBonus(s), hours);
+    const r = offlineBranch(b, s.menu, def.id, 1, hours);
     branches[def.id] = r;
     net += r.net;
   }
   return { amount: Math.floor(net * mult), hours, branches, mult };
 }
 
-/** The player's price bonus from reputation. */
-export function incomeBonus(s: GameState): number {
-  return repBonus(repLevel(s.lifetimeEarned));
+/** The Juragan level (§8.2), from Juragan points. */
+export function juraganLevel(s: GameState): number {
+  return repLevel(s.juraganPoints);
+}
+
+/** Adds Juragan points (net profit, missions). */
+export function addPoints(s: GameState, points: number): GameState {
+  return points > 0 ? { ...s, juraganPoints: s.juraganPoints + points } : s;
 }
 
 /**
@@ -414,11 +425,10 @@ export function incomeBonus(s: GameState): number {
  * to size rewards so a passing event never shrinks them.
  */
 export function totalIncomePerMin(s: GameState, now?: number): number {
-  const bonus = incomeBonus(s);
   let r = 0;
   for (const def of BRANCHES) {
     const b = s.branches[def.id];
-    if (b) r += ratePerMin(b, s.menu, def.id, bonus, now === undefined ? undefined : eventMods(s.activeDisasters, def.id, now));
+    if (b) r += ratePerMin(b, s.menu, def.id, 1, now === undefined ? undefined : eventMods(s.activeDisasters, def.id, now));
   }
   return r;
 }
@@ -428,31 +438,29 @@ export function totalIncomePerMin(s: GameState, now?: number): number {
  * sales minus ingredients, minus each day's running costs spread over the day (§7).
  */
 export function netIncomePerMin(s: GameState, now: number): number {
-  const bonus = incomeBonus(s);
   let r = 0;
   let guests = 0;
   for (const def of BRANCHES) {
     const b = s.branches[def.id];
     if (!b) continue;
     const mods = eventMods(s.activeDisasters, def.id, now);
-    r += ratePerMin(b, s.menu, def.id, bonus, mods) - cogsPerMin(b, s.menu, def.id, mods);
+    r += ratePerMin(b, s.menu, def.id, 1, mods) - cogsPerMin(b, s.menu, def.id, mods);
     guests += throughput(branchParams(b, s.menu, def.id, 1, mods)).served;
   }
   return r - costsPerMin(s, guests);
 }
 
 /**
- * Celebrate the next uncelebrated reputation level, if lifetime earnings have
- * reached it: pays its gift and remembers it. Call repeatedly to catch up.
+ * Celebrate the next uncelebrated Juragan level, if the points have reached it, and
+ * remember it. No cash gift (§8.2, §7.7). Call repeatedly to catch up.
  */
-export function reputationUp(s: GameState): { state: GameState; level: number; gift: number } | null {
-  const reached = repLevel(s.lifetimeEarned);
+export function reputationUp(s: GameState): { state: GameState; level: number } | null {
+  const reached = juraganLevel(s);
   if (reached <= s.repClaimed) return null;
   const level = s.repClaimed + 1;
-  const gift = levelUpGift(level);
   // the speed board's clock: play time, not wall-clock time since the save was made (JUR-022)
   const level10PlaySec = level === SPEED_BOARD_LEVEL && s.level10PlaySec === null ? s.stats.playTimeSeconds : s.level10PlaySec;
-  return { state: { ...s, repClaimed: level, money: s.money + gift, level10PlaySec }, level, gift };
+  return { state: { ...s, repClaimed: level, level10PlaySec }, level };
 }
 
 /** Claim today's gift from the daily calendar. */

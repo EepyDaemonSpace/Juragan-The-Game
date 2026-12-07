@@ -10,7 +10,7 @@ import { cogsPerMin, recordTake } from "@game/tycoon/ledger";
 import { loadTycoon, parseState, writeTycoon } from "@game/tycoon/save";
 import { pullTycoonCloud, pushTycoonCloud } from "@sb/tycoonCloud";
 import { syncLeaderboards } from "@sb/leaderboards";
-import { dishStars } from "@game/tycoon/progression";
+import { dishStars, profitPoints } from "@game/tycoon/progression";
 import { grantItem, type ShopItemId } from "@game/tycoon/shop";
 import { pushProfile } from "@sb/profile";
 import { emit } from "../ui/bus";
@@ -20,9 +20,9 @@ import {
   claimDaily,
   claimGoal,
   computeOffline,
-  incomeBonus,
   reputationUp,
   setProfile,
+  addPoints,
   earn,
   earnTip,
   sell,
@@ -145,12 +145,12 @@ export const useTycoon = create<StoreShape>((set, get) => {
     return result.ok ? { ok: true, state: recordPlay(result.state, p) } : result;
   }
 
-  /** Pay out any reputation levels just reached, one celebration each. */
+  /** Celebrate any Juragan levels just reached, one celebration each. */
   function settle(g: GameState): GameState {
     let s = g;
     for (let up = reputationUp(s); up; up = reputationUp(s)) {
       s = up.state;
-      emit("rep-up", { level: up.level, gift: up.gift });
+      emit("rep-up", { level: up.level });
     }
     return s;
   }
@@ -192,7 +192,8 @@ export const useTycoon = create<StoreShape>((set, get) => {
     payStake: (amount) => apply(payStake(get().game, amount)),
     tickClock(realSec) {
       const before = get().game.lastStatement;
-      const g = tickClock(get().game, realSec);
+      // closing the books adds Juragan points, which can reach a level
+      const g = settle(tickClock(get().game, realSec));
       set({ game: g });
       if (g.lastStatement && g.lastStatement !== before) {
         emit("day-closed", { statement: g.lastStatement });
@@ -231,7 +232,7 @@ export const useTycoon = create<StoreShape>((set, get) => {
         const b = g.branches[def.id];
         if (!b || def.id === g.activeBranch) continue;
         const mods = eventMods(g.activeDisasters, def.id, now);
-        const gross = (ratePerMin(b, g.menu, def.id, incomeBonus(g), mods) / 60) * dtSec;
+        const gross = (ratePerMin(b, g.menu, def.id, 1, mods) / 60) * dtSec;
         if (gross <= 0) continue;
         const cogs = (cogsPerMin(b, g.menu, def.id, mods) / 60) * dtSec;
         const guests = (throughput(branchParams(b, g.menu, def.id, 1, mods)).served / 60) * dtSec;
@@ -262,13 +263,14 @@ export const useTycoon = create<StoreShape>((set, get) => {
     treatTeam() {
       const g = get().game;
       const b = g.branches[g.activeBranch];
-      return apply(treatTeam(g, g.activeBranch, Date.now(), b ? ratePerMin(b, g.menu, g.activeBranch, incomeBonus(g)) : 0));
+      return apply(treatTeam(g, g.activeBranch, Date.now(), b ? ratePerMin(b, g.menu, g.activeBranch) : 0));
     },
 
     claimOffline() {
       const report = get().offline;
       if (!report) return;
-      set({ game: settle(earn(get().game, report.amount, 0)), offline: null });
+      // net profit while away counts toward the Juragan level like any other (§8.2)
+      set({ game: settle(addPoints(earn(get().game, report.amount, 0), profitPoints(report.amount))), offline: null });
       void persistTycoon();
     },
     claimDaily: () => apply(claimDaily(get().game)),

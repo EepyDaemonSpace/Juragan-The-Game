@@ -20,7 +20,7 @@ import {
 } from "./disasters";
 import { branchParams, level, throughput } from "./economy";
 import { rollMissionDay } from "./missions";
-import { incomeBonus, type GameState } from "./state";
+import { type GameState } from "./state";
 
 /** Seconds of simulated time between system ticks (`SAT_TICK_SEC`, §12.6). */
 export const SYSTEM_TICK_SEC = 5;
@@ -49,7 +49,7 @@ function analyticLoad(g: GameState, id: BranchId, now: number): number {
   const b = g.branches[id];
   if (!b) return 0;
   const ev = eventMods(g.activeDisasters, id, now);
-  const p = branchParams(b, g.menu, id, incomeBonus(g), { ...ev, arrivals: ev.arrivals * CLOCK.traffic[phaseAt(g.worldMinutes)] });
+  const p = branchParams(b, g.menu, id, 1, { ...ev, arrivals: ev.arrivals * CLOCK.traffic[phaseAt(g.worldMinutes)] });
   const t = throughput(p);
   return t.kitchen > 0 ? Math.min(1, t.served / t.kitchen) : 0;
 }

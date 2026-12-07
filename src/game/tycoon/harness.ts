@@ -11,12 +11,13 @@ import { CLOCK, PHASES } from "./calendar";
 import { BRANCHES, DISHES, FACILITIES, type BranchId } from "./data";
 import { branchParams, missingToOpen, ratePerMin, throughput, type EventMods, type MissingCode } from "./economy";
 import { COSTS, cogsPerMin, dailyCosts } from "./ledger";
+import { profitPoints } from "./progression";
 import {
   buyFacility,
   buyNextLot,
   earn,
   hire,
-  incomeBonus,
+  addPoints,
   openBranch,
   reputationUp,
   upgradeDish,
@@ -37,8 +38,7 @@ function overDay(perMin: (mods: EventMods) => number): number {
 export function branchDayGross(s: GameState, id: BranchId): number {
   const b = s.branches[id];
   if (!b) return 0;
-  const bonus = incomeBonus(s);
-  return overDay((m) => ratePerMin(b, s.menu, id, bonus, m));
+  return overDay((m) => ratePerMin(b, s.menu, id, 1, m));
 }
 
 /** One game day's result for the whole chain. */
@@ -184,6 +184,7 @@ export function runHarness(start: GameState, strategy: Strategy, days: number, m
     const r = model(g);
     g = earn(g, Math.round(r.kept), 0);
     g = { ...g, lifetimeEarned: g.lifetimeEarned + Math.round(r.gross - r.kept) }; // lifetime counts gross sales
+    g = addPoints(g, profitPoints(r.kept)); // the Juragan level follows what the warung keeps (§8.2)
     for (let up = reputationUp(g); up; up = reputationUp(g)) g = up.state;
     out.push({ day, cash: g.money, gross: r.gross, kept: r.kept, branches: Object.keys(g.branches).length, repLevel: g.repClaimed });
   }

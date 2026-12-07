@@ -54,7 +54,7 @@ export function buyStyle(s: GameState, kind: StyleKind, id: string): ActionResul
   const def = styleDef(kind, id);
   if (!def) return fail("noItem");
   if (styleOwned(s, kind, id)) return fail("claimed");
-  if (repLevel(s.lifetimeEarned) < def.rep) return fail("repLow", { rep: def.rep });
+  if (repLevel(s.juraganPoints) < def.rep) return fail("repLow", { rep: def.rep });
   if (s.money < def.price) return fail("noMoney");
   return { ok: true, state: { ...s, money: s.money - def.price, styles: [...s.styles, styleKey(kind, id)] } };
 }
@@ -122,7 +122,7 @@ export function placeDecor(s: GameState, branchId: BranchId, id: DecorId, at: Gr
   if (!b) return fail("noBranch");
   const def = DECOR_BY_ID[id];
   if (!def) return fail("noItem");
-  if (repLevel(s.lifetimeEarned) < def.rep) return fail("repLow", { rep: def.rep });
+  if (repLevel(s.juraganPoints) < def.rep) return fail("repLow", { rep: def.rep });
   if (s.money < def.price) return fail("noMoney");
   const p = { x: snap(at.x), y: snap(at.y) };
   const issue = decorIssue(b, def, p);

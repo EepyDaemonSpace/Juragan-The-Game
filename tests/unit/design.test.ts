@@ -44,7 +44,7 @@ function bigBranch(look?: BranchState["look"]): BranchState {
 }
 
 function game(b: BranchState = bigBranch(), money = 1e12, rep = 25): GameState {
-  return { ...initialState(0), money, lifetimeEarned: repThreshold(rep), branches: { kemang: b } };
+  return { ...initialState(0), money, juraganPoints: repThreshold(rep), branches: { kemang: b } };
 }
 
 function ok(r: ReturnType<typeof buyStyle>): GameState {

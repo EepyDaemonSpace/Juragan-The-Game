@@ -11,7 +11,7 @@
 import { BRANCHES, BRANCH_BY_ID, DISH_BY_ID, type BranchId, type DishId } from "./data";
 import { branchParams, seatCounts, throughput, unlockedDishes } from "./economy";
 import { TIP_CHANCE, TIP_MULT, dayKey, daysBetween } from "./progression";
-import { earn, fail, incomeBonus, totalIncomePerMin, type ActionResult, type GameState } from "./state";
+import { addPoints, earn, fail, totalIncomePerMin, type ActionResult, type GameState } from "./state";
 
 export type MissionTier = "mudah" | "sedang" | "sulit";
 export type MissionKind = "service" | "money" | "collection" | "growth";
@@ -61,6 +61,9 @@ export const MISSIONS = {
   /** Minutes of chain profit a mission pays, before the tier multiplier (`REWARD_MINUTES`). */
   rewardMinutes: 2,
   rewardFloor: 3_000,
+  /** Juragan points a claimed mission gives, before the tier multiplier (`REWARD_POINTS`, §8.2, §8.3). */
+  points: 20,
+  pointsMult: { mudah: 1, sedang: 1.5, sulit: 2.5 } as Readonly<Record<MissionTier, number>>,
   /** All-done bonus: share of the day's mission money. */
   allDoneShare: 0.5,
   /** A set mixes at least this many kinds. */
@@ -146,7 +149,7 @@ function homeBranchOf(s: GameState): BranchId | undefined {
   for (const def of BRANCHES) {
     const b = s.branches[def.id];
     if (!b) continue;
-    const served = throughput(branchParams(b, s.menu, def.id, incomeBonus(s))).served;
+    const served = throughput(branchParams(b, s.menu, def.id)).served;
     if (served > bestServed) {
       bestServed = served;
       best = def.id;
@@ -158,7 +161,7 @@ function homeBranchOf(s: GameState): BranchId | undefined {
 /** Guest rates from the mission branch (same scope as their progress, A2-009); income counts every branch. */
 function rates(s: GameState, home: BranchId | undefined = homeBranchOf(s)): Rates {
   const b = home ? s.branches[home] : undefined;
-  const guests = b && home ? throughput(branchParams(b, s.menu, home, incomeBonus(s))).served : 0;
+  const guests = b && home ? throughput(branchParams(b, s.menu, home)).served : 0;
   const seats = b ? seatCounts(b) : null;
   const vipShare = seats && seats.total > 0 ? seats.vip / seats.total : 0;
   return {
@@ -269,7 +272,12 @@ export function claimMission(s: GameState, metric: MissionMetric): ActionResult 
   const allDone = missions.every((x) => x.claimed);
   const bonus = allDone && !day.bonusPaid ? allDoneBonus(day) : 0;
   const next: GameState = { ...s, missions: { ...day, missions, bonusPaid: day.bonusPaid || allDone } };
-  return { ok: true, state: earn(next, m.reward + bonus, 0) };
+  return { ok: true, state: addPoints(earn(next, m.reward + bonus, 0), missionPoints(m.tier)) };
+}
+
+/** Juragan points for claiming a mission of this tier. */
+export function missionPoints(tier: MissionTier): number {
+  return MISSIONS.points * MISSIONS.pointsMult[tier];
 }
 
 /** Swaps one unclaimed mission for a different template at the same tier; once a day. */

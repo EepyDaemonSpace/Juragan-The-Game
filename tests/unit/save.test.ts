@@ -11,6 +11,7 @@ function fullState(): GameState {
     ...initialState(0),
     money: 987_654,
     lifetimeEarned: 2_000_000,
+    juraganPoints: 2_345.5,
     customersServed: 321,
     activeBranch: "kemang",
     branches: {

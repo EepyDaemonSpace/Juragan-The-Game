@@ -114,7 +114,7 @@ export async function syncLeaderboards(state: GameState): Promise<void> {
   if (!supabase || !state.profile) return;
 
   const displayName = state.profile.name;
-  const level = repLevel(state.lifetimeEarned);
+  const level = repLevel(state.juraganPoints);
 
   // Lifetime board: total reputation (lifetime earned)
   await updateLeaderboard("lifetime", state.lifetimeEarned, displayName, { level });
