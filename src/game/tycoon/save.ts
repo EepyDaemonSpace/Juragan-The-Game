@@ -47,10 +47,11 @@ const SAVE_KEY = "warung-mimpi:tycoon:v1";
  * v7: added `level10PlaySec`, the speed board's play-time clock (JUR-022).
  * v8: added the day's `ledger` (takings per branch) and the `lastStatement` (ledger.ts, §7).
  * v9: added `juraganPoints` (§8.2); an older save converts lifetime earnings at 1 point per Rp1,000, once.
- *     The daily gift follows the calendar: `start`, `last`, the locked `week` and the `claimed` days (§7.7).
+ * v10: the daily gift follows the calendar: `start`, `last`, the locked `week` and the `claimed` days (§7.7);
+ *     an older claim count (`day`) becomes a calendar week.
  * Older saves parse through the same validators: missing fields take their defaults.
  */
-export const TYCOON_SAVE_VERSION = 9;
+export const TYCOON_SAVE_VERSION = 10;
 
 interface SaveFile {
   readonly version: number;
