@@ -21,7 +21,7 @@ function fullState(): GameState {
     claimedGoals: ["build_kitchen", "build_dining"],
     lastOnlineAt: NOW - 1_000,
     repClaimed: 6,
-    daily: { day: 3, last: "2026-12-05" },
+    daily: { start: "2026-12-03", last: "2026-12-05", week: [5_000, 10_000, 15_000, 20_000, 25_000, 30_000, 50_000], claimed: [0, 2] },
     iapOwned: ["starter"],
     styles: [],
     signatures: [],

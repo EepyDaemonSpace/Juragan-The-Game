@@ -39,12 +39,12 @@ import type { BranchState } from "./economy";
 import { GOALS } from "./goals";
 import { offlineMult } from "./shop";
 import { checkName, isGender, type Profile } from "./profile";
-import { dailyGift, dailyStatus, dayKey, profitPoints, repLevel, type DailyState } from "./progression";
+import { NO_DAILY, claimDailyGift, eraFor, profitPoints, repLevel, type DailyState, type Era } from "./progression";
 import { recordTip } from "./statistics";
 import { eventMods, type DisasterEvent } from "./disasters";
 import { addReviews } from "./rating";
 import { CLOCK, advanceClock, emptyDayStats, gameTime, type DayStats } from "./calendar";
-import { closeDay, cogsPerMin, costsPerMin, dayClosed, emptyLedger, offlineBranch, recordOpenTime, recordTake, type DayStatement, type Ledger, type OfflineBranch } from "./ledger";
+import { branchCostsPerMin, closeDay, cogsPerMin, dayClosed, emptyLedger, offlineBranch, recordOpenTime, recordTake, type DayStatement, type Ledger, type OfflineBranch } from "./ledger";
 import type { SpotIssue } from "./layout";
 import type { Signature } from "./designCatalog";
 import type { MissionDay } from "./missions";
@@ -171,7 +171,7 @@ export function initialState(now: number = Date.now()): GameState {
     claimedGoals: [],
     lastOnlineAt: now,
     repClaimed: 1,
-    daily: { day: 0, last: null },
+    daily: NO_DAILY,
     iapOwned: [],
     styles: [],
     signatures: [],
@@ -414,6 +414,12 @@ export function juraganLevel(s: GameState): number {
   return repLevel(s.juraganPoints);
 }
 
+/** The player's era (§3.2), which sizes reward cash (§7.7). */
+export function eraOf(s: GameState): Era {
+  const owned = BRANCHES.filter((b) => s.branches[b.id]);
+  return eraFor(juraganLevel(s), owned.length, new Set(owned.map((b) => b.city)).size);
+}
+
 /** Adds Juragan points (net profit, missions). */
 export function addPoints(s: GameState, points: number): GameState {
   return points > 0 ? { ...s, juraganPoints: s.juraganPoints + points } : s;
@@ -438,16 +444,16 @@ export function totalIncomePerMin(s: GameState, now?: number): number {
  * sales minus ingredients, minus each day's running costs spread over the day (§7).
  */
 export function netIncomePerMin(s: GameState, now: number): number {
-  let r = 0;
-  let guests = 0;
-  for (const def of BRANCHES) {
-    const b = s.branches[def.id];
-    if (!b) continue;
-    const mods = eventMods(s.activeDisasters, def.id, now);
-    r += ratePerMin(b, s.menu, def.id, 1, mods) - cogsPerMin(b, s.menu, def.id, mods);
-    guests += throughput(branchParams(b, s.menu, def.id, 1, mods)).served;
-  }
-  return r - costsPerMin(s, guests);
+  return BRANCHES.reduce((sum, def) => sum + branchNetPerMin(s, def.id, now), 0);
+}
+
+/** One branch's estimated net profit per minute of play (0 for a branch the player doesn't own). */
+export function branchNetPerMin(s: GameState, id: BranchId, now: number): number {
+  const b = s.branches[id];
+  if (!b) return 0;
+  const mods = eventMods(s.activeDisasters, id, now);
+  const gross = ratePerMin(b, s.menu, id, 1, mods) - cogsPerMin(b, s.menu, id, mods);
+  return gross - branchCostsPerMin(b, id, throughput(branchParams(b, s.menu, id, 1, mods)).served);
 }
 
 /**
@@ -465,13 +471,9 @@ export function reputationUp(s: GameState): { state: GameState; level: number } 
 
 /** Claim today's gift from the daily calendar. */
 export function claimDaily(s: GameState, now: number = Date.now()): ActionResult {
-  const st = dailyStatus(s.daily, now);
-  if (!st.available) return fail("dailyTaken");
-  const gift = dailyGift(st.day, totalIncomePerMin(s));
-  return {
-    ok: true,
-    state: { ...s, money: s.money + gift, daily: { day: st.day + 1, last: dayKey(now) } },
-  };
+  const r = claimDailyGift(s.daily, eraOf(s), now);
+  if (!r) return fail("dailyTaken");
+  return { ok: true, state: addPoints({ ...s, money: s.money + r.cash, daily: r.daily }, r.points) };
 }
 
 /** Set (or change) the warung's name and the owner's gender. */

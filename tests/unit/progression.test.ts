@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 import { DISH_BY_ID } from "../../src/game/tycoon/data";
 import { dishPrice } from "../../src/game/tycoon/economy";
 import {
-  DAILY_FLOOR,
-  DAILY_MINUTES,
+  REWARDS,
   STAR_MULT,
   TIP_MAX,
   TIP_MIN_GAP_SEC,
-  dailyGift,
+  currentWeek,
+  dailyPoints,
+  weekGifts,
+  eraFor,
+  tipRoom,
   dailyStatus,
   dayKey,
   dishStars,
@@ -18,7 +21,7 @@ import {
   repThreshold,
   rollTip,
 } from "../../src/game/tycoon/progression";
-import { claimDaily, earn, initialState, reputationUp } from "../../src/game/tycoon/state";
+import { claimDaily, earn, initialState, reputationUp, type GameState } from "../../src/game/tycoon/state";
 import { parseState } from "../../src/game/tycoon/save";
 
 const day = (iso: string) => new Date(`${iso}T10:00:00`).getTime();
@@ -81,31 +84,71 @@ describe("Juragan level (GDD §8.2, T1d)", () => {
   });
 });
 
-describe("daily gift", () => {
-  it("is claimable once per calendar day and advances the cycle", () => {
-    const s0 = initialState(0);
-    const r1 = claimDaily(s0, day("2026-12-01"));
-    expect(r1.ok).toBe(true);
-    if (!r1.ok) return;
-    expect(r1.state.daily).toEqual({ day: 1, last: "2026-12-01" });
-    expect(claimDaily(r1.state, day("2026-12-01")).ok).toBe(false);
-    const r2 = claimDaily(r1.state, day("2026-12-02"));
-    expect(r2.ok && r2.state.daily.day).toBe(2);
+describe("daily gift (GDD §7.7; the week follows the calendar)", () => {
+  const claim = (g: GameState, iso: string) => {
+    const r = claimDaily(g, day(iso));
+    if (!r.ok) throw new Error(`no gift on ${iso}`);
+    return { state: r.state, cash: r.state.money - g.money };
+  };
+
+  it("is claimable once per calendar day", () => {
+    const d1 = claim(initialState(0), "2026-12-01");
+    expect(d1.state.daily).toEqual({ start: "2026-12-01", last: "2026-12-01", week: weekGifts(1), claimed: [0] });
+    expect(claimDaily(d1.state, day("2026-12-01")).ok).toBe(false);
+    expect(claim(d1.state, "2026-12-02").state.daily.claimed).toEqual([0, 1]);
   });
 
-  it("forgives one missed day, restarts the week after a longer gap", () => {
-    const d = { day: 3, last: "2026-12-01" };
-    expect(dailyStatus(d, day("2026-12-03"))).toEqual({ available: true, day: 3 });
-    expect(dailyStatus(d, day("2026-12-04"))).toEqual({ available: true, day: 0 });
+  it("a skipped day is gone: day 1, skip day 2, come back on day 3 and get day 3", () => {
+    const d1 = claim(initialState(0), "2026-12-01");
+    const d3 = claim(d1.state, "2026-12-03");
+    expect(d3.cash).toBe(weekGifts(1)[2]);
+    expect(d3.state.daily.claimed).toEqual([0, 2]);
+    expect(dailyStatus(d3.state.daily, day("2026-12-03"))).toMatchObject({ available: false, day: 2 });
+  });
+
+  it("a new week starts 7 days after the last one began, or after a long absence", () => {
+    const d1 = claim(initialState(0), "2026-12-01");
+    expect(dailyStatus(d1.state.daily, day("2026-12-07"))).toMatchObject({ day: 6, newWeek: false });
+    expect(dailyStatus(d1.state.daily, day("2026-12-08"))).toMatchObject({ day: 0, newWeek: true });
+    expect(claim(d1.state, "2026-12-30").state.daily).toMatchObject({ start: "2026-12-30", claimed: [0] });
     // a clock set backwards just isn't claimable yet
-    expect(dailyStatus(d, day("2026-11-30")).available).toBe(false);
+    expect(dailyStatus(d1.state.daily, day("2026-11-30")).available).toBe(false);
   });
 
-  it("is worth minutes of income, with a floor, and wraps after day 7", () => {
-    expect(dailyGift(0, 0)).toBe(DAILY_FLOOR);
-    expect(dailyGift(6, 10_000)).toBe(10_000 * (DAILY_MINUTES[6] ?? 0));
-    expect(dailyGift(7, 10_000)).toBe(dailyGift(0, 10_000));
+  it("a week's amounts are fixed numbers, never a share of income", () => {
+    expect(weekGifts(1)).toEqual([5_000, 10_000, 15_000, 20_000, 25_000, 30_000, 50_000]);
+    expect(weekGifts(2)).toEqual(weekGifts(1).map((g) => g * (REWARDS.dailyEraMult[1] ?? 0)));
     expect(dayKey(day("2026-12-05"))).toBe("2026-12-05");
+  });
+
+  it("pays exactly what the calendar showed, even if the warung levels up mid-week", () => {
+    const shown = currentWeek(initialState(0).daily, 1, day("2026-12-01"));
+    const d1 = claim(initialState(0), "2026-12-01");
+    expect(d1.cash).toBe(shown[0]);
+    // now well into era 2: tomorrow still pays day 2 of the locked week
+    const d2 = claim({ ...d1.state, juraganPoints: repThreshold(9) }, "2026-12-02");
+    expect(d2.cash).toBe(shown[1]);
+  });
+
+  it("a new week uses the era reached", () => {
+    const d1 = claim(initialState(0), "2026-12-01");
+    const next = claim({ ...d1.state, juraganPoints: repThreshold(9) }, "2026-12-08");
+    expect(next.state.daily.week).toEqual(weekGifts(2));
+  });
+
+  it("day 7 adds Juragan points on top of its cash", () => {
+    const d1 = claim(initialState(0), "2026-12-01");
+    const d7 = claim(d1.state, "2026-12-07");
+    expect(d7.cash).toBe(weekGifts(1)[6]);
+    expect(d7.state.juraganPoints - d1.state.juraganPoints).toBe(REWARDS.dailyPoints7);
+    expect(dailyPoints(0)).toBe(0);
+  });
+
+  it("survives a save and load; an old save's claim count becomes a calendar week", () => {
+    const d1 = claim(initialState(0), "2026-12-01");
+    expect(parseState(JSON.parse(JSON.stringify(d1.state)), 0).daily).toEqual(d1.state.daily);
+    const old = parseState({ daily: { day: 3, last: "2026-12-05" } }, 0).daily;
+    expect(old).toEqual({ start: "2026-12-03", last: "2026-12-05", week: null, claimed: [0, 1, 2] });
   });
 });
 
@@ -115,7 +158,23 @@ describe("tips", () => {
     expect(rollTip(0, false, TIP_MIN_GAP_SEC, TIP_MAX)).toBe(false);
     expect(rollTip(0, false, TIP_MIN_GAP_SEC, 0)).toBe(true);
     // VIP guests tip more often
-    expect(rollTip(0.1, false, 99, 0)).toBe(false);
-    expect(rollTip(0.1, true, 99, 0)).toBe(true);
+    expect(rollTip(0.07, false, 99, 0)).toBe(false);
+    expect(rollTip(0.07, true, 99, 0)).toBe(true);
+  });
+});
+
+describe("rewards budget (GDD §7.7, T1e)", () => {
+  it("eras follow the Juragan level, branches and cities", () => {
+    expect(eraFor(1, 1, 1)).toBe(1);
+    expect(eraFor(7, 1, 1)).toBe(2);
+    expect(eraFor(7, 2, 1)).toBe(3);
+    expect(eraFor(9, 3, 2)).toBe(4);
+    expect(eraFor(20, 1, 1)).toBe(5);
+  });
+
+  it("tips stop for the day once they reach 5% of the day's sales", () => {
+    expect(tipRoom(100_000, 4_999)).toBe(true);
+    expect(tipRoom(100_000, 5_000)).toBe(false);
+    expect(tipRoom(0, 0)).toBe(false);
   });
 });

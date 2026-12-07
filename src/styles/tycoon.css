@@ -2796,6 +2796,16 @@ body {
   animation: gift-pulse 1.6s ease-in-out infinite;
 }
 
+.hud-daily__day.is-missed {
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+
+.hud-daily__missed {
+  font-weight: 800;
+  color: #b3261e;
+}
+
 .hud-daily__day.is-done {
   opacity: 0.6;
 }

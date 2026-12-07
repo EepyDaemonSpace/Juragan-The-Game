@@ -81,7 +81,7 @@ export interface OfferInput {
   /** The rush's rolled arrivals multiplier and its length. */
   readonly rushMult: number;
   readonly rushSec: number;
-  /** Chain profit per minute, for rewards. */
+  /** The branch's net profit per minute, for rewards (§7.7). */
   readonly incomePerMin: number;
 }
 

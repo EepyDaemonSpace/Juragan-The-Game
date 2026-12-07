@@ -192,16 +192,10 @@ export function statementTotal(st: DayStatement): BranchStatement {
   return sum;
 }
 
-/** Running costs per real minute of open play for every owned branch (for the HUD's net rate). */
-export function costsPerMin(s: Books, guestsPerMin: number): number {
-  let perDay = 0;
-  for (const def of BRANCHES) {
-    const b = s.branches[def.id];
-    if (!b) continue;
-    const c = dailyCosts(b, def.id);
-    perDay += c.wages + c.rent + c.utilities;
-  }
-  return (perDay / CLOCK.dayLengthSec) * 60 + guestsPerMin * COSTS.cleaningPerGuest;
+/** One branch's running costs per real minute of open play, with cleaning for its guests per minute. */
+export function branchCostsPerMin(b: BranchState, branch: BranchId, guestsPerMin: number): number {
+  const c = dailyCosts(b, branch);
+  return ((c.wages + c.rent + c.utilities) / CLOCK.dayLengthSec) * 60 + guestsPerMin * COSTS.cleaningPerGuest;
 }
 
 /** One branch's result while the player was away (§7.6), after the offline efficiency. */
@@ -228,8 +222,7 @@ export function offlineBranch(b: BranchState, menu: MenuState, branch: BranchId,
   const efficiency = offlineRateFactor(b);
   const minutes = hours * 60 * efficiency;
   const served = throughput(branchParams(b, menu, branch, 1)).served;
-  const c = dailyCosts(b, branch);
-  const costsPerMinute = ((c.wages + c.rent + c.utilities) / CLOCK.dayLengthSec) * 60 + served * COSTS.cleaningPerGuest;
+  const costsPerMinute = branchCostsPerMin(b, branch, served);
   const gross = ratePerMin(b, menu, branch, bonus) * minutes;
   const cogs = cogsPerMin(b, menu, branch) * minutes;
   const costs = costsPerMinute * minutes;

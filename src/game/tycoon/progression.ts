@@ -70,20 +70,69 @@ export function repTitleIndex(level: number): number {
   return Math.min(7, Math.floor((Math.max(1, level) - 1) / 3));
 }
 
+// ------------------------------------------------------------- rewards budget
+
+/**
+ * Rewards are bonuses, never the income engine (gameplay-loop.md §7.7): cash comes in a
+ * fixed band per era instead of minutes of income, so wealth never inflates them.
+ */
+export const REWARDS = {
+  /** Cash band per era (1–5), in rupiah: a Mudah mission pays one band (`MISSION_CASH`). */
+  eraCash: [6_000, 80_000, 800_000, 4_000_000, 16_000_000] as readonly number[],
+  /** The daily gift week in era 1, day 1–7; later eras multiply it by `dailyEraMult`. */
+  dailyGift: [5_000, 10_000, 15_000, 20_000, 25_000, 30_000, 50_000] as readonly number[],
+  dailyEraMult: [1, 5, 50, 250, 1_000] as readonly number[],
+  /** Juragan points the 7th day's gift adds (non-cash, §8.2). */
+  dailyPoints7: 50,
+  /** A day's five missions plus the all-done bonus, in era bands; see the harness test. */
+  missionBandsPerDay: (1 + 1 + 1.75 + 1.75 + 3) * 1.5,
+} as const;
+
+export type Era = 1 | 2 | 3 | 4 | 5;
+
+/** Reward cash a real day may pay, at most, as a share of a well-run warung's net per game day (§7.7). */
+export const REWARD_CASH_SHARE = 0.15;
+
+/**
+ * The era (§3.2) from what the game has today, until stages exist: Warung pertama up to
+ * Juragan Lv 6, then Favorit kampung with one branch, Grup lokal with two or more, Merek
+ * regional across cities, and Juragan besar from Lv 20.
+ */
+export function eraFor(level: number, branches: number, cities: number): Era {
+  if (level >= 20) return 5;
+  if (cities >= 2) return 4;
+  if (branches >= 2) return 3;
+  return level >= 7 ? 2 : 1;
+}
+
+/** The era's cash band. */
+export function eraCash(era: Era): number {
+  return REWARDS.eraCash[era - 1] ?? REWARDS.eraCash[0] ?? 0;
+}
+
 // ------------------------------------------------------------- daily gift
 
-/** Minutes of current income each day of the 7-day cycle is worth. */
-export const DAILY_MINUTES: readonly number[] = [5, 8, 12, 15, 20, 30, 60];
-export const DAILY_FLOOR = 5_000;
-/** Days missed before the cycle restarts (1 = one grace day). */
-export const DAILY_GRACE_DAYS = 1;
+/** Days in the gift week. */
+export const DAILY_DAYS = REWARDS.dailyGift.length;
 
+/**
+ * The gift week follows the calendar (player decision, 2026-12-07): day 1 is the date of
+ * the week's first claim, each date after is the next day, and a day not claimed on its
+ * date is skipped. The week's 7 amounts lock at its first claim, so the calendar always
+ * pays what it shows.
+ */
 export interface DailyState {
-  /** Gifts claimed in the current cycle (0..6). */
-  readonly day: number;
-  /** Local date (YYYY-MM-DD) of the last claim, or null if never. */
+  /** Local date (YYYY-MM-DD) of this week's day 1, or null before the first claim. */
+  readonly start: string | null;
+  /** Local date of the last claim, or null if never. */
   readonly last: string | null;
+  /** This week's 7 amounts, locked at its first claim; null until then. */
+  readonly week: readonly number[] | null;
+  /** Days of this week (0–6) already claimed. */
+  readonly claimed: readonly number[];
 }
+
+export const NO_DAILY: DailyState = { start: null, last: null, week: null, claimed: [] };
 
 /** Local calendar date for a timestamp. */
 export function dayKey(now: number): string {
@@ -101,32 +150,76 @@ export function daysBetween(a: string, b: string): number {
   return Math.round((ms(b) - ms(a)) / 86_400_000);
 }
 
+/** The date key `n` days after `key`. */
+export function addDays(key: string, n: number): string {
+  const [y, m, d] = key.split("-").map(Number);
+  return dayKey(new Date(y ?? 1970, (m ?? 1) - 1, (d ?? 1) + n, 12).getTime());
+}
+
 export interface DailyStatus {
   readonly available: boolean;
-  /** The cycle day (0..6) today's claim would be. */
+  /** Today's day of the week (0–6). */
   readonly day: number;
+  /** Today starts a new week (the last one ended or none began). */
+  readonly newWeek: boolean;
 }
 
+/** Today's gift: one per calendar day, on that date's day of the week; missed days are skipped. */
 export function dailyStatus(d: DailyState, now: number): DailyStatus {
-  if (d.last === null) return { available: true, day: 0 };
-  const gap = daysBetween(d.last, dayKey(now));
-  if (gap <= 0) return { available: false, day: d.day % DAILY_MINUTES.length };
-  // a long absence starts a fresh week; nothing claimed is taken back
-  if (gap > DAILY_GRACE_DAYS + 1) return { available: true, day: 0 };
-  return { available: true, day: d.day % DAILY_MINUTES.length };
+  const today = dayKey(now);
+  // a clock set backwards just isn't claimable yet
+  if (d.last !== null && daysBetween(d.last, today) < 0) return { available: false, day: 0, newWeek: false };
+  const idx = d.start === null ? DAILY_DAYS : daysBetween(d.start, today);
+  if (idx < 0 || idx >= DAILY_DAYS) return { available: true, day: 0, newWeek: true };
+  return { available: !d.claimed.includes(idx), day: idx, newWeek: false };
 }
 
-export function dailyGift(day: number, incomePerMin: number): number {
-  const minutes = DAILY_MINUTES[day % DAILY_MINUTES.length] ?? 5;
-  // the floor grows with the day too, so even a brand-new warung sees the week build up
-  return Math.max(Math.round((DAILY_FLOOR * minutes) / (DAILY_MINUTES[0] ?? 5)), Math.round(incomePerMin * minutes));
+/** A gift week's 7 amounts in an era: fixed numbers, never a share of income (§7.7). */
+export function weekGifts(era: Era): number[] {
+  const mult = REWARDS.dailyEraMult[era - 1] ?? 1;
+  return REWARDS.dailyGift.map((g) => g * mult);
+}
+
+/** The week the calendar shows: the locked one mid-week, or a new one for `era` when a new week starts. */
+export function currentWeek(d: DailyState, era: Era, now: number): readonly number[] {
+  return !dailyStatus(d, now).newWeek && d.week ? d.week : weekGifts(era);
+}
+
+/** Claims today's gift: the state after, and the cash and Juragan points it pays; null if none is due. */
+export function claimDailyGift(d: DailyState, era: Era, now: number): { daily: DailyState; cash: number; points: number } | null {
+  const st = dailyStatus(d, now);
+  if (!st.available) return null;
+  const today = dayKey(now);
+  const week = currentWeek(d, era, now);
+  const daily: DailyState = st.newWeek
+    ? { start: today, last: today, week, claimed: [0] }
+    : { start: d.start, last: today, week, claimed: [...d.claimed, st.day] };
+  return { daily, cash: week[st.day] ?? 0, points: dailyPoints(st.day) };
+}
+
+/** Most reward cash one real day can pay in an era: every mission, the all-done bonus and the best gift. */
+export function maxRewardCashPerDay(era: Era): number {
+  return eraCash(era) * REWARDS.missionBandsPerDay + Math.max(...weekGifts(era));
+}
+
+/** Juragan points the week's `day` (0–6) gift adds. */
+export function dailyPoints(day: number): number {
+  return day % DAILY_DAYS === DAILY_DAYS - 1 ? REWARDS.dailyPoints7 : 0;
 }
 
 // ------------------------------------------------------------- tips
 
-export const TIP_CHANCE = 0.06;
-export const TIP_CHANCE_VIP = 0.18;
-export const TIP_MULT = 6;
+// a tip is about one bill, and rare: tips stay near 4–5% of sales, never a hidden rescue (§7.7)
+export const TIP_CHANCE = 0.04;
+export const TIP_CHANCE_VIP = 0.1;
+export const TIP_MULT = 1;
+/** Tips a branch can take in one game day, as a share of its sales that day. */
+export const TIP_DAY_SHARE = 0.05;
+
+/** Whether today's tips still have room under the day's cap (share of the day's sales). */
+export function tipRoom(dayGross: number, dayTips: number): boolean {
+  return dayTips < dayGross * TIP_DAY_SHARE;
+}
 export const TIP_MIN_GAP_SEC = 6;
 export const TIP_LIFE_SEC = 9;
 export const TIP_MAX = 3;
