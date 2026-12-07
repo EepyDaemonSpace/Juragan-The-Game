@@ -66,6 +66,7 @@ $env:PLAYWRIGHT_BASE_URL = "http://localhost:5174"; npm run test:e2e
 | **Auth** | Supabase Auth (Google OAuth + anonymous guest) |
 | **Backend** | Supabase (Postgres + Edge Functions) |
 | **Host** | Vercel |
+| **Analytics** | Vercel Web Analytics (cookieless page views, production only) |
 
 ---
 
@@ -217,5 +218,6 @@ The repo ships a [`vercel.json`](vercel.json): Vercel runs `npm ci` and `npm run
    - `VITE_SUPABASE_ANON_KEY`: the project's public anon key
    Without them the game still runs fully offline with local saves; sign-in and cloud save stay off.
 3. In Supabase → Authentication → URL Configuration, add the Vercel domain (and `https://*.vercel.app` for previews) to the allowed redirect URLs, so Google sign-in returns to the game.
+4. In the Vercel project, open **Analytics** and enable **Web Analytics**. The game loads it only in production builds (`@vercel/analytics` in `src/main.ts`); it counts page views without cookies.
 
 Every push to `main` deploys to production; other branches and pull requests get preview URLs.

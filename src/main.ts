@@ -1,10 +1,14 @@
 import Phaser from "phaser";
+import { inject } from "@vercel/analytics";
 import { RestaurantScene } from "@scenes/RestaurantScene";
 import { initializeAuth } from "@sb/auth";
 import { hydrateLocal, startAutosave, syncCloud, useTycoon } from "@state/tycoon-store";
 import { Hud } from "./ui/hud";
 import { TestProvider, UnavailableProvider, setPaymentProvider } from "@game/tycoon/payments";
 import "./styles/tycoon.css";
+
+// Vercel Web Analytics: cookieless page views. Production builds only, so local play sends nothing.
+if (import.meta.env.PROD) inject({ mode: "production", framework: "vite" });
 
 async function start(): Promise<void> {
   // this device's save first, so a slow or unreachable cloud never holds the game on the splash (A2-001)
