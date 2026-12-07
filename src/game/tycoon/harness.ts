@@ -23,6 +23,8 @@ import {
   reputationUp,
   setPriceTier,
   upgradeDish,
+  workingReserve,
+  computeOffline,
   type ActionResult,
   type GameState,
 } from "./state";
@@ -65,7 +67,7 @@ function openOwned(s: GameState): GameState {
 export const netModel: DayModel = chainDayNet;
 
 /** Everything a player could buy right now, as tried actions. */
-function candidates(s: GameState): Bought[] {
+export function candidates(s: GameState): Bought[] {
   const out: ActionResult[] = [];
   for (const def of BRANCHES) {
     if (!s.branches[def.id]) {
@@ -125,9 +127,10 @@ export function tuneTiers(s: GameState, model: DayModel): GameState {
 
 /**
  * §12.10 strategy 6 ("one-branch optimiser"): buys whatever raises the kept money per
- * day the most per rupiah spent, while it pays back within `paybackDays`.
+ * day the most per rupiah spent, while it pays back within `paybackDays`. With
+ * `keepReserve` it never spends below the working-capital reserve (§7.1): strategy 3.
  */
-export function bestPayback(paybackDays = 10, tiers = true): Strategy {
+export function bestPayback(paybackDays = 10, tiers = true, keepReserve = false): Strategy {
   return (s, model) => {
     let g = openOwned(s);
     if (tiers) g = tuneTiers(g, model);
@@ -139,6 +142,7 @@ export function bestPayback(paybackDays = 10, tiers = true): Strategy {
         const cost = g.money - o.state.money;
         const gain = model(o.state).kept - base;
         if (cost <= 0 || gain <= 0 || cost / gain > paybackDays) continue;
+        if (keepReserve && o.state.money < workingReserve(o.state)) continue;
         const score = gain / cost;
         if (score > bestScore) {
           bestScore = score;
@@ -151,6 +155,9 @@ export function bestPayback(paybackDays = 10, tiers = true): Strategy {
     return tiers ? tuneTiers(g, model) : g;
   };
 }
+
+/** §12.10 strategy 3 ("conservative stock and staff"): pays back within 10 days and keeps the reserve. */
+export const cautious: Strategy = bestPayback(10, true, true);
 
 /** One recorded day of a harness run. */
 export interface HarnessDay {
@@ -172,14 +179,42 @@ export function runHarness(start: GameState, strategy: Strategy, days: number, m
   let g = start;
   const out: HarnessDay[] = [];
   for (let day = 1; day <= days; day++) {
-    g = strategy(g, model);
-    const r = model(g);
-    // cash moves by what the day kept, losses included (earn() only adds); lifetime counts gross sales
-    g = { ...g, money: g.money + Math.round(r.kept), lifetimeEarned: g.lifetimeEarned + Math.round(r.gross) };
-    g = addPoints(g, profitPoints(r.kept)); // the Juragan level follows what the warung keeps (§8.2)
-    if (day % 7 === 0) g = payInstallment(g).state; // day 7 is a Minggu: the loan installment (§7.3)
-    for (let up = reputationUp(g); up; up = reputationUp(g)) g = up.state;
-    out.push({ day, cash: g.money, debt: g.loan?.balance ?? 0, gross: r.gross, kept: r.kept, branches: Object.keys(g.branches).length, repLevel: g.repClaimed });
+    const played = playDay(g, strategy, model, day);
+    g = played.state;
+    out.push(played.record);
+  }
+  return out;
+}
+
+/** One played game day: the strategy buys, the day is earned, the Minggu installment paid, levels claimed. */
+function playDay(start: GameState, strategy: Strategy, model: DayModel, day: number): { state: GameState; record: HarnessDay } {
+  let g = strategy(start, model);
+  const r = model(g);
+  // cash moves by what the day kept, losses included (earn() only adds); lifetime counts gross sales
+  g = { ...g, money: g.money + Math.round(r.kept), lifetimeEarned: g.lifetimeEarned + Math.round(r.gross) };
+  g = addPoints(g, profitPoints(r.kept)); // the Juragan level follows what the warung keeps (§8.2)
+  if (day % 7 === 0) g = payInstallment(g).state; // day 7 is a Minggu: the loan installment (§7.3)
+  for (let up = reputationUp(g); up; up = reputationUp(g)) g = up.state;
+  return { state: g, record: { day, cash: g.money, debt: g.loan?.balance ?? 0, gross: r.gross, kept: r.kept, branches: Object.keys(g.branches).length, repLevel: g.repClaimed } };
+}
+
+/**
+ * Real days of a player's routine: each real day they play `playDays` game days (as
+ * `runHarness` does), then leave the game closed for the rest of the day and collect what
+ * it made offline (§7.6) when they come back. The game clock doesn't run offline, so
+ * installments fall due only on played Minggus. `playDays` 0 is §12.10 strategy 7
+ * ("heavy offline reliance"): open, collect, buy, close. Returns the cash after each real day.
+ */
+export function runRealDays(start: GameState, strategy: Strategy, realDays: number, playDays: number, model: DayModel = netModel): number[] {
+  let g = start;
+  let gameDay = 0;
+  const out: number[] = [];
+  for (let day = 1; day <= realDays; day++) {
+    for (let i = 0; i < playDays; i++) g = playDay(g, strategy, model, ++gameDay).state;
+    if (playDays === 0) g = strategy(g, model);
+    const away = computeOffline({ ...g, lastOnlineAt: 0 }, 24 * 3_600_000);
+    g = addPoints({ ...g, money: g.money + away.amount }, profitPoints(away.amount));
+    out.push(g.money);
   }
   return out;
 }
