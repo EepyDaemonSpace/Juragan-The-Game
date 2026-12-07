@@ -240,3 +240,209 @@ export function batchUsable(batch: StockBatch, currentDay: number): boolean {
   const ingredient = INGREDIENTS[batch.ingredientId];
   return batchQuality(batch, currentDay, ingredient.storage) > 0;
 }
+
+// ------------------------------------------------------------ stock consumption
+
+/**
+ * Result of consuming ingredients from stock.
+ */
+export interface ConsumeResult {
+  /** Whether the consumption succeeded. */
+  readonly success: boolean;
+  /** Batches after consumption (mutated). */
+  readonly batches: StockBatch[];
+  /** Average quality of consumed ingredients (0-1). */
+  readonly avgQuality: number;
+  /** Total cost of goods sold (COGS) for this consumption. */
+  readonly cogs: number;
+  /** Missing ingredients that prevented consumption. */
+  readonly missing?: readonly IngredientId[];
+}
+
+/**
+ * Consume ingredients for one dish serving using FEFO (§9).
+ * Returns updated batches and consumption result.
+ *
+ * FEFO: consumes from earliest-expiring usable batch first.
+ * Stock never goes negative (§9 edge cases).
+ */
+export function consumeIngredients(
+  dishId: DishId,
+  batches: StockBatch[],
+  currentDay: number,
+): ConsumeResult {
+  const recipe = RECIPE_INGREDIENTS[dishId];
+  if (!recipe || recipe.length === 0) {
+    // Dish has no ingredients in T2 MVP
+    return { success: true, batches, avgQuality: 1.0, cogs: 0 };
+  }
+
+  // Check availability first
+  const missing: IngredientId[] = [];
+  for (const { ingredientId, qtyPerServing } of recipe) {
+    const available = availableStock(batches, ingredientId, currentDay);
+    if (available < qtyPerServing) {
+      missing.push(ingredientId);
+    }
+  }
+
+  if (missing.length > 0) {
+    return { success: false, batches, avgQuality: 0, cogs: 0, missing };
+  }
+
+  // Consume from batches using FEFO
+  let totalQuality = 0;
+  let totalCogs = 0;
+  const updatedBatches = [...batches];
+
+  for (const { ingredientId, qtyPerServing } of recipe) {
+    let remaining = qtyPerServing;
+    const ingredient = INGREDIENTS[ingredientId];
+
+    // Sort usable batches by expiry (FEFO)
+    const usableBatches = updatedBatches
+      .filter((b) => b.ingredientId === ingredientId && batchUsable(b, currentDay))
+      .sort((a, b) => a.expiresDay - b.expiresDay);
+
+    for (const batch of usableBatches) {
+      if (remaining <= 0) break;
+
+      const consume = Math.min(remaining, batch.quantity);
+      batch.quantity -= consume;
+      remaining -= consume;
+
+      // Track quality and COGS
+      const quality = batchQuality(batch, currentDay, ingredient.storage);
+      totalQuality += quality * consume;
+      totalCogs += batch.unitCost * consume;
+    }
+  }
+
+  // Remove empty batches
+  const filtered = updatedBatches.filter((b) => b.quantity > 0);
+
+  // Average quality weighted by quantity consumed
+  const totalQtyConsumed = recipe.reduce((sum, r) => sum + r.qtyPerServing, 0);
+  const avgQuality = totalQtyConsumed > 0 ? totalQuality / totalQtyConsumed : 1.0;
+
+  return { success: true, batches: filtered, avgQuality, cogs: totalCogs };
+}
+
+/**
+ * Calculate available usable stock for an ingredient (§9).
+ */
+export function availableStock(
+  batches: readonly StockBatch[],
+  ingredientId: IngredientId,
+  currentDay: number,
+): number {
+  return batches
+    .filter((b) => b.ingredientId === ingredientId && batchUsable(b, currentDay))
+    .reduce((sum, b) => sum + b.quantity, 0);
+}
+
+/**
+ * Check if a dish can be made with current stock (§9 honest Habis).
+ */
+export function canMakeDish(
+  dishId: DishId,
+  batches: readonly StockBatch[],
+  currentDay: number,
+): boolean {
+  const recipe = RECIPE_INGREDIENTS[dishId];
+  if (!recipe || recipe.length === 0) return true; // No ingredients needed
+
+  for (const { ingredientId, qtyPerServing } of recipe) {
+    const available = availableStock(batches, ingredientId, currentDay);
+    if (available < qtyPerServing) return false;
+  }
+
+  return true;
+}
+
+/**
+ * Count how many servings of a dish can be made (§9 limit policy).
+ */
+export function countServingsAvailable(
+  dishId: DishId,
+  batches: readonly StockBatch[],
+  currentDay: number,
+): number {
+  const recipe = RECIPE_INGREDIENTS[dishId];
+  if (!recipe || recipe.length === 0) return Infinity;
+
+  let minServings = Infinity;
+
+  for (const { ingredientId, qtyPerServing } of recipe) {
+    const available = availableStock(batches, ingredientId, currentDay);
+    const servings = Math.floor(available / qtyPerServing);
+    minServings = Math.min(minServings, servings);
+  }
+
+  return minServings;
+}
+
+// ------------------------------------------------------------ reorder calculation
+
+/**
+ * Safety factor levels (§9 lines 3170-3171).
+ */
+export type SafetyLevel = "hemat" | "seimbang" | "aman";
+
+/**
+ * Reorder recommendation (§9 reorder assistant).
+ */
+export interface ReorderRecommendation {
+  readonly ingredientId: IngredientId;
+  /** Recommended quantity to order. */
+  readonly qty: number;
+  /** Estimated cost (basePrice × qty, before supplier). */
+  readonly estimatedCost: number;
+  /** Usable stock currently available. */
+  readonly currentStock: number;
+}
+
+/**
+ * Calculate recommended order quantity (§9 lines 3170-3171).
+ *
+ * recommendedQty = forecastServings × usagePerServing × safetyFactor − usableStock − confirmedIncoming
+ * safetyFactor = 1.0 (hemat) | 1.15 (seimbang) | 1.35 (aman)
+ */
+export function recommendReorder(
+  dishId: DishId,
+  forecastServings: number,
+  batches: readonly StockBatch[],
+  currentDay: number,
+  safetyLevel: SafetyLevel = "seimbang",
+  confirmedIncoming: number = 0,
+): readonly ReorderRecommendation[] {
+  const recipe = RECIPE_INGREDIENTS[dishId];
+  if (!recipe || recipe.length === 0) return [];
+
+  const safetyFactors: Record<SafetyLevel, number> = {
+    hemat: 1.0,
+    seimbang: 1.15,
+    aman: 1.35,
+  };
+  const safetyFactor = safetyFactors[safetyLevel];
+
+  const recommendations: ReorderRecommendation[] = [];
+
+  for (const { ingredientId, qtyPerServing } of recipe) {
+    const usableStock = availableStock(batches, ingredientId, currentDay);
+    const required = forecastServings * qtyPerServing * safetyFactor;
+    const qty = Math.max(0, required - usableStock - confirmedIncoming);
+
+    const ingredient = INGREDIENTS[ingredientId];
+    const estimatedCost = ingredient.basePrice * qty;
+
+    recommendations.push({
+      ingredientId,
+      qty: Math.ceil(qty * 100) / 100, // Round to 2 decimals
+      estimatedCost: Math.round(estimatedCost),
+      currentStock: usableStock,
+    });
+  }
+
+  return recommendations;
+}

@@ -9,6 +9,11 @@ import {
   sortBatchesFEFO,
   batchQuality,
   batchUsable,
+  availableStock,
+  canMakeDish,
+  countServingsAvailable,
+  consumeIngredients,
+  recommendReorder,
   type StockBatch,
   type IngredientId,
 } from "@game/tycoon/ingredients";
@@ -289,5 +294,260 @@ describe("Ingredient pricing and volatility (§9)", () => {
       expect(ing.volatility).toBeGreaterThanOrEqual(0.01);
       expect(ing.volatility).toBeLessThanOrEqual(0.08);
     }
+  });
+});
+
+describe("availableStock (§9)", () => {
+  const batches: StockBatch[] = [
+    {
+      ingredientId: "beras",
+      quantity: 10,
+      quality: 1.0,
+      receivedDay: 1,
+      expiresDay: 91,
+      storageType: "kering",
+      unitCost: 12_000,
+    },
+    {
+      ingredientId: "beras",
+      quantity: 5,
+      quality: 1.0,
+      receivedDay: 1,
+      expiresDay: 91,
+      storageType: "kering",
+      unitCost: 12_000,
+    },
+    {
+      ingredientId: "telur",
+      quantity: 20,
+      quality: 1.0,
+      receivedDay: 1,
+      expiresDay: 22,
+      storageType: "dingin",
+      unitCost: 2_500,
+    },
+  ];
+
+  it("sums quantity across all usable batches", () => {
+    expect(availableStock(batches, "beras", 1)).toBe(15); // 10 + 5
+    expect(availableStock(batches, "telur", 1)).toBe(20);
+  });
+
+  it("excludes expired batches", () => {
+    // 200 days later, beras is expired
+    expect(availableStock(batches, "beras", 200)).toBe(0);
+  });
+
+  it("returns 0 for ingredient with no batches", () => {
+    expect(availableStock(batches, "gula", 1)).toBe(0);
+  });
+});
+
+describe("canMakeDish (§9 honest Habis)", () => {
+  const batches: StockBatch[] = [
+    { ingredientId: "beras", quantity: 10, quality: 1.0, receivedDay: 1, expiresDay: 91, storageType: "kering", unitCost: 12_000 },
+    { ingredientId: "telur", quantity: 50, quality: 1.0, receivedDay: 1, expiresDay: 22, storageType: "dingin", unitCost: 2_500 },
+    { ingredientId: "minyak", quantity: 2, quality: 1.0, receivedDay: 1, expiresDay: 181, storageType: "kering", unitCost: 15_000 },
+    { ingredientId: "bumbu", quantity: 5, quality: 1.0, receivedDay: 1, expiresDay: 61, storageType: "kering", unitCost: 8_000 },
+  ];
+
+  it("returns true when all ingredients available", () => {
+    // Nasi Goreng needs: 0.15 beras, 1 telur, 0.02 minyak, 0.1 bumbu
+    expect(canMakeDish("nasi_goreng", batches, 1)).toBe(true);
+  });
+
+  it("returns false when any ingredient missing", () => {
+    const insufficientBatches: StockBatch[] = [
+      { ingredientId: "beras", quantity: 0.1, quality: 1.0, receivedDay: 1, expiresDay: 91, storageType: "kering", unitCost: 12_000 },
+      { ingredientId: "telur", quantity: 50, quality: 1.0, receivedDay: 1, expiresDay: 22, storageType: "dingin", unitCost: 2_500 },
+      { ingredientId: "minyak", quantity: 2, quality: 1.0, receivedDay: 1, expiresDay: 181, storageType: "kering", unitCost: 15_000 },
+      { ingredientId: "bumbu", quantity: 5, quality: 1.0, receivedDay: 1, expiresDay: 61, storageType: "kering", unitCost: 8_000 },
+    ];
+    // Only 0.1 kg beras, need 0.15 kg
+    expect(canMakeDish("nasi_goreng", insufficientBatches, 1)).toBe(false);
+  });
+
+  it("returns true for dishes with no ingredients", () => {
+    expect(canMakeDish("kopi_susu", [], 1)).toBe(true);
+  });
+});
+
+describe("countServingsAvailable (§9 limit policy)", () => {
+  const batches: StockBatch[] = [
+    { ingredientId: "beras", quantity: 1.5, quality: 1.0, receivedDay: 1, expiresDay: 91, storageType: "kering", unitCost: 12_000 }, // 1.5 kg
+    { ingredientId: "telur", quantity: 50, quality: 1.0, receivedDay: 1, expiresDay: 22, storageType: "dingin", unitCost: 2_500 },
+    { ingredientId: "minyak", quantity: 2, quality: 1.0, receivedDay: 1, expiresDay: 181, storageType: "kering", unitCost: 15_000 },
+    { ingredientId: "bumbu", quantity: 5, quality: 1.0, receivedDay: 1, expiresDay: 61, storageType: "kering", unitCost: 8_000 },
+  ];
+
+  it("counts servings limited by scarcest ingredient", () => {
+    // Nasi Goreng needs: 0.15 beras, 1 telur, 0.02 minyak, 0.1 bumbu
+    // Beras: 1.5 / 0.15 = 10 servings
+    // Telur: 50 / 1 = 50 servings
+    // Minyak: 2 / 0.02 = 100 servings
+    // Bumbu: 5 / 0.1 = 50 servings
+    // Min = 10
+    expect(countServingsAvailable("nasi_goreng", batches, 1)).toBe(10);
+  });
+
+  it("returns 0 when any ingredient is missing", () => {
+    const noBeras: StockBatch[] = batches.filter((b) => b.ingredientId !== "beras");
+    expect(countServingsAvailable("nasi_goreng", noBeras, 1)).toBe(0);
+  });
+
+  it("returns Infinity for dishes with no ingredients", () => {
+    expect(countServingsAvailable("kopi_susu", [], 1)).toBe(Infinity);
+  });
+});
+
+describe("consumeIngredients (§9 FEFO consumption)", () => {
+  it("successfully consumes ingredients using FEFO", () => {
+    const batches: StockBatch[] = [
+      { ingredientId: "beras", quantity: 10, quality: 1.0, receivedDay: 1, expiresDay: 91, storageType: "kering", unitCost: 12_000 },
+      { ingredientId: "telur", quantity: 50, quality: 1.0, receivedDay: 1, expiresDay: 22, storageType: "dingin", unitCost: 2_500 },
+      { ingredientId: "minyak", quantity: 2, quality: 1.0, receivedDay: 1, expiresDay: 181, storageType: "kering", unitCost: 15_000 },
+      { ingredientId: "bumbu", quantity: 5, quality: 1.0, receivedDay: 1, expiresDay: 61, storageType: "kering", unitCost: 8_000 },
+    ];
+
+    const result = consumeIngredients("nasi_goreng", batches, 1);
+
+    expect(result.success).toBe(true);
+    expect(result.avgQuality).toBeGreaterThan(0);
+    expect(result.cogs).toBeGreaterThan(0);
+    expect(result.missing).toBeUndefined();
+
+    // Check quantities decreased
+    const berasAfter = result.batches.find((b) => b.ingredientId === "beras");
+    expect(berasAfter?.quantity).toBeCloseTo(10 - 0.15, 10); // 9.85 kg left
+  });
+
+  it("fails when ingredients insufficient", () => {
+    const batches: StockBatch[] = [
+      { ingredientId: "beras", quantity: 0.1, quality: 1.0, receivedDay: 1, expiresDay: 91, storageType: "kering", unitCost: 12_000 },
+    ];
+
+    const result = consumeIngredients("nasi_goreng", batches, 1);
+
+    expect(result.success).toBe(false);
+    expect(result.missing).toBeDefined();
+    expect(result.missing).toContain("telur");
+    expect(result.missing).toContain("minyak");
+    expect(result.missing).toContain("bumbu");
+  });
+
+  it("consumes from earliest-expiring batch first (FEFO)", () => {
+    const batches: StockBatch[] = [
+      { ingredientId: "beras", quantity: 10, quality: 1.0, receivedDay: 1, expiresDay: 100, storageType: "kering", unitCost: 12_000 }, // expires later
+      { ingredientId: "beras", quantity: 10, quality: 1.0, receivedDay: 1, expiresDay: 50, storageType: "kering", unitCost: 12_000 }, // expires sooner
+      { ingredientId: "telur", quantity: 50, quality: 1.0, receivedDay: 1, expiresDay: 22, storageType: "dingin", unitCost: 2_500 },
+      { ingredientId: "minyak", quantity: 2, quality: 1.0, receivedDay: 1, expiresDay: 181, storageType: "kering", unitCost: 15_000 },
+      { ingredientId: "bumbu", quantity: 5, quality: 1.0, receivedDay: 1, expiresDay: 61, storageType: "kering", unitCost: 8_000 },
+    ];
+
+    const result = consumeIngredients("nasi_goreng", batches, 1);
+
+    // Should consume from batch expiring day 50 first
+    const earlierBatch = result.batches.find((b) => b.ingredientId === "beras" && b.expiresDay === 50);
+    const laterBatch = result.batches.find((b) => b.ingredientId === "beras" && b.expiresDay === 100);
+
+    expect(earlierBatch?.quantity).toBeCloseTo(10 - 0.15, 10); // consumed from this one
+    expect(laterBatch?.quantity).toBe(10); // untouched
+  });
+
+  it("removes empty batches", () => {
+    const batches: StockBatch[] = [
+      { ingredientId: "beras", quantity: 0.15, quality: 1.0, receivedDay: 1, expiresDay: 91, storageType: "kering", unitCost: 12_000 }, // exact amount
+      { ingredientId: "telur", quantity: 50, quality: 1.0, receivedDay: 1, expiresDay: 22, storageType: "dingin", unitCost: 2_500 },
+      { ingredientId: "minyak", quantity: 2, quality: 1.0, receivedDay: 1, expiresDay: 181, storageType: "kering", unitCost: 15_000 },
+      { ingredientId: "bumbu", quantity: 5, quality: 1.0, receivedDay: 1, expiresDay: 61, storageType: "kering", unitCost: 8_000 },
+    ];
+
+    const result = consumeIngredients("nasi_goreng", batches, 1);
+
+    // Beras batch should be removed (0 quantity left)
+    const berasBatch = result.batches.find((b) => b.ingredientId === "beras");
+    expect(berasBatch).toBeUndefined();
+  });
+
+  it("tracks COGS correctly", () => {
+    const batches: StockBatch[] = [
+      { ingredientId: "beras", quantity: 10, quality: 1.0, receivedDay: 1, expiresDay: 91, storageType: "kering", unitCost: 12_000 },
+      { ingredientId: "telur", quantity: 50, quality: 1.0, receivedDay: 1, expiresDay: 22, storageType: "dingin", unitCost: 2_500 },
+      { ingredientId: "minyak", quantity: 2, quality: 1.0, receivedDay: 1, expiresDay: 181, storageType: "kering", unitCost: 15_000 },
+      { ingredientId: "bumbu", quantity: 5, quality: 1.0, receivedDay: 1, expiresDay: 61, storageType: "kering", unitCost: 8_000 },
+    ];
+
+    const result = consumeIngredients("nasi_goreng", batches, 1);
+
+    // COGS = 0.15×12000 + 1×2500 + 0.02×15000 + 0.1×8000
+    //      = 1800 + 2500 + 300 + 800 = 5400
+    expect(result.cogs).toBeCloseTo(5400, 0);
+  });
+});
+
+describe("recommendReorder (§9 lines 3170-3171)", () => {
+  const batches: StockBatch[] = [
+    { ingredientId: "beras", quantity: 5, quality: 1.0, receivedDay: 1, expiresDay: 91, storageType: "kering", unitCost: 12_000 },
+    { ingredientId: "telur", quantity: 20, quality: 1.0, receivedDay: 1, expiresDay: 22, storageType: "dingin", unitCost: 2_500 },
+    { ingredientId: "minyak", quantity: 1, quality: 1.0, receivedDay: 1, expiresDay: 181, storageType: "kering", unitCost: 15_000 },
+    { ingredientId: "bumbu", quantity: 2, quality: 1.0, receivedDay: 1, expiresDay: 61, storageType: "kering", unitCost: 8_000 },
+  ];
+
+  it("calculates reorder for forecast servings", () => {
+    // Forecast 100 servings of Nasi Goreng
+    const recommendations = recommendReorder("nasi_goreng", 100, batches, 1, "seimbang");
+
+    expect(recommendations).toHaveLength(4);
+
+    // Beras: 100 × 0.15 × 1.15 - 5 = 17.25 - 5 = 12.25 kg
+    const beras = recommendations.find((r) => r.ingredientId === "beras");
+    expect(beras?.qty).toBeCloseTo(12.25, 1);
+    expect(beras?.currentStock).toBe(5);
+  });
+
+  it("safety levels affect quantities", () => {
+    const hemat = recommendReorder("nasi_goreng", 100, batches, 1, "hemat");
+    const seimbang = recommendReorder("nasi_goreng", 100, batches, 1, "seimbang");
+    const aman = recommendReorder("nasi_goreng", 100, batches, 1, "aman");
+
+    // Hemat (1.0) < Seimbang (1.15) < Aman (1.35)
+    const berasHemat = hemat.find((r) => r.ingredientId === "beras")?.qty ?? 0;
+    const berasSeimbang = seimbang.find((r) => r.ingredientId === "beras")?.qty ?? 0;
+    const berasAman = aman.find((r) => r.ingredientId === "beras")?.qty ?? 0;
+
+    expect(berasHemat).toBeLessThan(berasSeimbang);
+    expect(berasSeimbang).toBeLessThan(berasAman);
+  });
+
+  it("subtracts confirmed incoming stock", () => {
+    const recommendations = recommendReorder("nasi_goreng", 100, batches, 1, "seimbang", 10);
+
+    // Beras: 100 × 0.15 × 1.15 - 5 - 10 = 2.25 kg
+    const beras = recommendations.find((r) => r.ingredientId === "beras");
+    expect(beras?.qty).toBeCloseTo(2.25, 1);
+  });
+
+  it("never recommends negative quantities", () => {
+    const largeBatches: StockBatch[] = [
+      { ingredientId: "beras", quantity: 100, quality: 1.0, receivedDay: 1, expiresDay: 91, storageType: "kering", unitCost: 12_000 },
+      { ingredientId: "telur", quantity: 200, quality: 1.0, receivedDay: 1, expiresDay: 22, storageType: "dingin", unitCost: 2_500 },
+      { ingredientId: "minyak", quantity: 50, quality: 1.0, receivedDay: 1, expiresDay: 181, storageType: "kering", unitCost: 15_000 },
+      { ingredientId: "bumbu", quantity: 50, quality: 1.0, receivedDay: 1, expiresDay: 61, storageType: "kering", unitCost: 8_000 },
+    ];
+
+    const recommendations = recommendReorder("nasi_goreng", 10, largeBatches, 1, "seimbang");
+
+    for (const rec of recommendations) {
+      expect(rec.qty).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  it("estimates cost based on base price", () => {
+    const recommendations = recommendReorder("nasi_goreng", 100, batches, 1, "seimbang");
+
+    const beras = recommendations.find((r) => r.ingredientId === "beras");
+    // Beras needs ~12.25 kg × 12000 Rp/kg ≈ 147,000 Rp
+    expect(beras?.estimatedCost).toBeGreaterThan(140_000);
+    expect(beras?.estimatedCost).toBeLessThan(160_000);
   });
 });
