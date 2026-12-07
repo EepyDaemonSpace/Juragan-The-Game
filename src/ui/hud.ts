@@ -58,7 +58,8 @@ import { SHOP_BY_ID, SHOP_ITEMS, canBuy, itemCash, type ShopItem, type ShopItemI
 import { paymentProvider, priceLabel } from "@game/tycoon/payments";
 import { DAILY_MINUTES, REP_MAX, STAR_LEVELS, dailyGift, dailyStatus, dishStars, nextStarLevel, repBonus, repLevel, repProgress, repTitleIndex } from "@game/tycoon/progression";
 import { S, fmt, lang, onLangChange, setLang } from "@i18n/tycoon";
-import { persistTycoon, useTycoon } from "@state/tycoon-store";
+import { persistTycoon, useTycoon, type OfflineReport } from "@state/tycoon-store";
+import type { OfflineBranch } from "@game/tycoon/ledger";
 import { emit, on, type UiTab } from "./bus";
 import { cityMapSvg } from "./cityMaps";
 import { loginWithGoogle, signOut } from "@sb/auth";
@@ -414,7 +415,7 @@ export class Hud {
       if (this.modal.querySelector(".hud-calendar") && dialogOpen) this.showCalendar();
       const profileOpen = this.modal.querySelector(".hud-profile");
       if (profileOpen && this.modal.getAttribute("aria-hidden") === "false") this.showProfile(!useTycoon.getState().game.profile);
-      else if (off && this.modal.getAttribute("aria-hidden") === "false") this.showOffline(off.amount, off.hours);
+      else if (off && this.modal.getAttribute("aria-hidden") === "false") this.showOffline(off);
     });
 
     if (!useTycoon.getState().game.profile) this.showProfile(true);
@@ -1819,7 +1820,7 @@ export class Hud {
   /** Show the welcome-back earnings, if any are waiting. */
   private showPendingOffline(): void {
     const offline = useTycoon.getState().offline;
-    if (offline) this.showOffline(offline.amount, offline.hours);
+    if (offline) this.showOffline(offline);
     else this.modal.setAttribute("aria-hidden", "true");
   }
 
@@ -2096,15 +2097,34 @@ export class Hud {
     this.modal.setAttribute("aria-hidden", "false");
   }
 
-  private showOffline(amount: number, hours: number): void {
+  /** Welcome back: what each open branch netted while the player was away (§7.6). */
+  private showOffline(report: OfflineReport): void {
     const s = S().ui;
+    const b = S().books;
+    const rows = (Object.entries(report.branches) as [BranchId, OfflineBranch][])
+      .map(
+        ([id, r]) => `<li>
+          <span class="hud-offline__where"><b>${escapeHtml(BRANCH_BY_ID[id].name)}</b><small>${escapeHtml(
+            fmt(b.offlineLine, { time: formatHours(r.hours), pct: Math.round(r.efficiency * 100) }),
+          )}</small></span>
+          <span class="hud-offline__nums"><small>${escapeHtml(b.gross)} ${escapeHtml(formatMoney(r.gross))}</small><small>${escapeHtml(b.offlineCosts)} −${escapeHtml(
+            formatMoney(r.cogs + r.costs),
+          )}</small><b class="${r.net > 0 ? "is-profit" : "is-loss"}">+${escapeHtml(formatMoney(r.net))}</b></span>
+        </li>`,
+      )
+      .join("");
+    const boost = report.mult > 1 && report.amount > 0 ? `<p class="hud-offline__boost">${escapeHtml(fmt(b.offlineBoost, { mult: report.mult }))}</p>` : "";
     this.modal.innerHTML = `
-      <div class="hud-modal__card" role="dialog" aria-modal="true" aria-labelledby="offline-title">
+      <div class="hud-modal__card hud-offline" role="dialog" aria-modal="true" aria-labelledby="offline-title">
         <div class="hud-modal__icon">${icon("moon")}</div>
         <h2 id="offline-title">${escapeHtml(s.welcomeBack)}</h2>
-        <p>${fmt(escapeHtml(s.awayFor), { time: `<b>${escapeHtml(formatHours(hours))}</b>` })}</p>
-        <div class="hud-modal__amount">+${escapeHtml(formatMoney(amount))}</div>
-        <button type="button" class="btn btn--gold" data-action="claim-offline">${escapeHtml(s.collect)}</button>
+        <p>${fmt(escapeHtml(s.awayFor), { time: `<b>${escapeHtml(formatHours(report.hours))}</b>` })}</p>
+        <div class="hud-modal__amount">+${escapeHtml(formatMoney(report.amount))}</div>
+        ${report.amount > 0 ? "" : `<p class="hud-offline__none">${escapeHtml(b.offlineNone)}</p>`}
+        <ul class="hud-offline__list">${rows}</ul>
+        ${boost}
+        <p class="hud-offline__hint">${escapeHtml(b.offlineHint)}</p>
+        <button type="button" class="btn btn--gold" data-action="claim-offline">${escapeHtml(report.amount > 0 ? s.collect : b.offlineOk)}</button>
       </div>`;
     this.modal.setAttribute("aria-hidden", "false");
   }

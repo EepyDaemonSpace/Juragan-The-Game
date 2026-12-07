@@ -38,6 +38,7 @@ import {
   type ActionResult,
   type Failure,
   type GameState,
+  type OfflineResult,
 } from "@game/tycoon/state";
 import { updatePlayTime } from "@game/tycoon/statistics";
 import { applySignature, applyStyle, buyStyle, deleteSignature, moveDecor, moveStove, moveTable, placeDecor, removeDecor, resetLayout, saveSignature } from "@game/tycoon/design";
@@ -49,9 +50,12 @@ import { readResume, writeResume } from "./resume";
 import { applyChallengeResult, payStake, type ChallengeResult } from "@game/tycoon/rushChallenge";
 import { claimMission, recordPlay, rerollMission, type MissionMetric, type PlayProgress } from "@game/tycoon/missions";
 
-export interface OfflineReport {
-  readonly amount: number;
-  readonly hours: number;
+/** The welcome-back result (state.ts `computeOffline`): net per branch, never negative. */
+export type OfflineReport = OfflineResult;
+
+/** Show the welcome-back card when any open branch ran while the player was away, even at Rp0 (it says why). */
+function pending(report: OfflineResult): OfflineResult | null {
+  return Object.keys(report.branches).length > 0 ? report : null;
 }
 
 interface StoreShape {
@@ -345,7 +349,7 @@ export async function hydrateLocal(): Promise<void> {
   const report = computeOffline(local, Date.now());
   useTycoon.setState({
     game: { ...local, lastOnlineAt: Date.now() },
-    offline: report.amount > 0 ? report : null,
+    offline: pending(report),
   });
 }
 
@@ -366,7 +370,7 @@ export async function syncCloud(signIn: () => Promise<void>, attempt = 0): Promi
     const saved = parseState(online.state);
     const report = computeOffline(saved, Date.now());
     bootSavedAt = online.playedAt;
-    useTycoon.setState({ game: { ...saved, lastOnlineAt: Date.now() }, offline: report.amount > 0 ? report : null });
+    useTycoon.setState({ game: { ...saved, lastOnlineAt: Date.now() }, offline: pending(report) });
     emit("cloud-loaded", {});
   }
   // e.g. the first visit after a guest linked Google: their device save goes online now

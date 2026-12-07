@@ -28,7 +28,7 @@ import {
   hireCost,
   level,
   lotCost,
-  offlineEarnings,
+  isOpen,
   ratePerMin,
   branchParams,
   throughput,
@@ -44,7 +44,7 @@ import { recordTip } from "./statistics";
 import { eventMods, type DisasterEvent } from "./disasters";
 import { addReviews } from "./rating";
 import { CLOCK, advanceClock, emptyDayStats, gameTime, type DayStats } from "./calendar";
-import { closeDay, cogsPerMin, costsPerMin, dayClosed, emptyLedger, recordOpenTime, recordTake, type DayStatement, type Ledger } from "./ledger";
+import { closeDay, cogsPerMin, costsPerMin, dayClosed, emptyLedger, offlineBranch, recordOpenTime, recordTake, type DayStatement, type Ledger, type OfflineBranch } from "./ledger";
 import type { SpotIssue } from "./layout";
 import type { Signature } from "./designCatalog";
 import type { MissionDay } from "./missions";
@@ -375,17 +375,32 @@ export function claimGoal(s: GameState, goalId: string): ActionResult {
   };
 }
 
-/** Earnings across every open branch for time spent away. */
-export function computeOffline(s: GameState, now: number): { amount: number; hours: number } {
+/** What the chain made while the player was away (§7.6, T1c). */
+export interface OfflineResult {
+  /** Cash to collect: the branches' net × the shop's offline multiplier, floored. */
+  readonly amount: number;
+  readonly hours: number;
+  /** Each open branch's result; empty when the player was away under a minute. */
+  readonly branches: Readonly<Partial<Record<BranchId, OfflineBranch>>>;
+  /** The shop's offline multiplier applied to the total (1 without the item). */
+  readonly mult: number;
+}
+
+/** Net earnings across every open branch for time spent away: never gross, never negative. */
+export function computeOffline(s: GameState, now: number): OfflineResult {
   const hours = Math.max(0, (now - s.lastOnlineAt) / 3_600_000);
-  if (hours < 1 / 60) return { amount: 0, hours };
-  let amount = 0;
+  const mult = offlineMult(s);
+  if (hours < 1 / 60) return { amount: 0, hours, branches: {}, mult };
+  const branches: Partial<Record<BranchId, OfflineBranch>> = {};
+  let net = 0;
   for (const def of BRANCHES) {
     const b = s.branches[def.id];
-    if (b) amount += offlineEarnings(b, s.menu, def.id, hours, incomeBonus(s));
+    if (!b || !isOpen(b)) continue;
+    const r = offlineBranch(b, s.menu, def.id, incomeBonus(s), hours);
+    branches[def.id] = r;
+    net += r.net;
   }
-  amount = Math.floor(amount * offlineMult(s));
-  return { amount, hours };
+  return { amount: Math.floor(net * mult), hours, branches, mult };
 }
 
 /** The player's price bonus from reputation. */

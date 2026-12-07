@@ -4,7 +4,7 @@ import { netModel } from "@game/tycoon/harness";
 import { COSTS, closeDay, dailyCosts, dishCost, openStatement, recordTake, statementTotal } from "@game/tycoon/ledger";
 import { CLOCK } from "@game/tycoon/calendar";
 import { parseState } from "@game/tycoon/save";
-import { earnTip, initialState, sell, tickClock, type GameState } from "@game/tycoon/state";
+import { computeOffline, earnTip, initialState, netIncomePerMin, sell, tickClock, type GameState } from "@game/tycoon/state";
 
 const warung: BranchState = { lots: 1, facilities: { kitchen: 2, dining: 3 }, chefs: 2, waiters: 2 };
 
@@ -127,5 +127,46 @@ describe("books in the save (v8)", () => {
     const back = parseState(raw, 1_000);
     expect(back.ledger.day).toBe(2);
     expect(tickClock(back, 1).money).toBe(back.money);
+  });
+});
+
+describe("offline earnings are net (GDD §7.6, T1c)", () => {
+  const HOUR = 3_600_000;
+  const away = (b: BranchState, hours: number) => computeOffline({ ...initialState(0), branches: { kemang: b } }, hours * HOUR);
+
+  it("pays sales minus ingredients and running costs, × the offline efficiency", () => {
+    const r = away(warung, 1);
+    const k = r.branches.kemang;
+    expect(k).toBeDefined();
+    if (!k) return;
+    expect(k.efficiency).toBe(0.4);
+    expect(k.net).toBeCloseTo(k.gross - k.cogs - k.costs);
+    expect(k.cogs).toBeGreaterThan(0);
+    expect(k.costs).toBeGreaterThan(0);
+    expect(r.amount).toBe(Math.floor(k.net));
+    // the old formula paid gross × efficiency; net is less
+    expect(r.amount).toBeLessThan(k.gross);
+  });
+
+  it("is never negative: an overstaffed warung earns nothing offline, and still says so", () => {
+    const idle: BranchState = { lots: 1, facilities: { kitchen: 6, dining: 1 }, chefs: 6, waiters: 10 };
+    const r = away(idle, 2);
+    expect(r.branches.kemang?.net).toBe(0);
+    expect(r.amount).toBe(0);
+  });
+
+  it("stops at the offline cap", () => {
+    expect(away(warung, 50)).toEqual({ ...away(warung, 2), hours: 50 });
+  });
+
+  it("a warung that isn't open earns nothing and isn't listed", () => {
+    const r = away({ lots: 1, facilities: { kitchen: 1 }, chefs: 1, waiters: 0 }, 2);
+    expect(r.branches).toEqual({});
+    expect(r.amount).toBe(0);
+  });
+
+  it("an hour away earns less than an hour of active play", () => {
+    const g = { ...initialState(0), branches: { kemang: warung } };
+    expect(computeOffline(g, HOUR).amount).toBeLessThan(netIncomePerMin(g, 0) * 60);
   });
 });

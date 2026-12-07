@@ -327,6 +327,12 @@ interface Strings {
     readonly bannerProfit: string;
     readonly bannerLoss: string;
     readonly rateHint: string;
+    readonly offlineHint: string;
+    readonly offlineLine: string;
+    readonly offlineCosts: string;
+    readonly offlineNone: string;
+    readonly offlineBoost: string;
+    readonly offlineOk: string;
   };
   readonly design: {
     readonly title: string;
@@ -817,6 +823,12 @@ const id: Strings = {
     bannerProfit: "Laba bersih {money}",
     bannerLoss: "Rugi {money}",
     rateHint: "Perkiraan laba bersih per menit: penjualan dikurangi bahan dan biaya harian",
+    offlineHint: "Ini laba bersih: penjualan dikurangi bahan, gaji, sewa dan listrik. Tanpa kamu, warung bekerja lebih pelan dan ada batas jamnya.",
+    offlineLine: "{time} · efisiensi {pct}%",
+    offlineCosts: "Bahan & biaya",
+    offlineNone: "Biaya lebih besar dari penjualan, jadi warung tidak untung selama kamu pergi. Kurangi staf yang menganggur atau tarik lebih banyak tamu.",
+    offlineBoost: "Shift Malam ×{mult}",
+    offlineOk: "Mengerti",
   },
   design: {
     title: "Desain",
@@ -1342,6 +1354,12 @@ const en: Strings = {
     bannerProfit: "Net profit {money}",
     bannerLoss: "Net loss {money}",
     rateHint: "Estimated net profit per minute: sales minus ingredients and daily running costs",
+    offlineHint: "This is net profit: sales minus ingredients, wages, rent and power. Without you the warung runs slower, for a limited number of hours.",
+    offlineLine: "{time} · {pct}% efficiency",
+    offlineCosts: "Ingredients & costs",
+    offlineNone: "Costs were higher than sales, so the warung made no profit while you were away. Cut idle staff or bring in more guests.",
+    offlineBoost: "Night Shift ×{mult}",
+    offlineOk: "Got it",
   },
   design: {
     title: "Design",
