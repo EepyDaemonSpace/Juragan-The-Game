@@ -381,6 +381,18 @@ interface Strings {
     readonly loanRepaid: string;
     readonly reserveWarn: string;
   };
+  /** First-time coach marks and the Panduan dialog (gameplay-loop.md §3.7 U8a). */
+  readonly coach: {
+    readonly tips: Readonly<Record<"build" | "staff" | "menu" | "goals" | "finance" | "level", string>>;
+    readonly ok: string;
+    readonly skipAll: string;
+    readonly guide: string;
+    readonly guideHint: string;
+    readonly glossaryTitle: string;
+    readonly glossary: readonly { readonly term: string; readonly def: string }[];
+    readonly replay: string;
+    readonly replayDone: string;
+  };
   readonly explain: {
     readonly limitPrice: string;
     readonly limitArrivals: string;
@@ -1001,6 +1013,34 @@ const id: Strings = {
     loanDelayed: "Kas kurang, cicilan {money} ditunda seminggu.",
     loanRepaid: "Utang keluarga lunas!",
     reserveWarn: "Memakai cadangan modal kerja: sisa kas di bawah biaya 2 hari",
+  },
+  coach: {
+    tips: {
+      build: "Ini batas warungmu hari ini. Ketuk untuk langsung ke kartu ★ Saran: pembelian yang paling menambah tamu.",
+      staff: "Bilah merah adalah yang membatasi tamumu. Kalau Pelayanan atau Dapur yang merah, rekrut di kartu bawah.",
+      menu: "Atur harga tiap menu: 🙂 Murah menarik lebih banyak tamu, 🤩 Mahal untung lebih per porsi. Ikuti lencana \"paling untung\".",
+      goals: "Selesaikan misi harian untuk uang dan poin Juragan. Lima misi baru setiap hari.",
+      finance: "Laba hari ini = penjualan dikurangi Bahan, Gaji, Sewa dan lainnya. Hijau untung, merah rugi.",
+      level: "Laba dan misi menaikkan level. Hadiah level berikutnya ada di daftar ini.",
+    },
+    ok: "Oke",
+    skipAll: "Lewati semua",
+    guide: "Panduan",
+    guideHint: "Kata-kata yang sering muncul, dan petunjuk untuk pemain baru.",
+    glossaryTitle: "Kamus",
+    glossary: [
+      { term: "Laba", def: "Uang yang tersisa: penjualan dikurangi semua biaya." },
+      { term: "Bahan", def: "Biaya bahan masakan, dibayar tiap porsi terjual." },
+      { term: "Gaji", def: "Bayaran koki dan pelayan setiap hari." },
+      { term: "Sewa", def: "Biaya tempat setiap hari: lahan dan kursi." },
+      { term: "Lainnya", def: "Listrik, air, gas, perawatan dan kebersihan." },
+      { term: "Tamu/hari", def: "Berapa tamu yang dilayani warungmu dalam sehari." },
+      { term: "Batas", def: "Hal yang paling menahan jumlah tamumu: kursi, dapur, pelayan, tamu datang atau harga." },
+      { term: "★ Saran", def: "Pembelian yang paling menambah tamu hari ini." },
+      { term: "Poin Juragan", def: "Dari laba dan misi; menaikkan level Juragan." },
+    ],
+    replay: "Tampilkan petunjuk lagi",
+    replayDone: "Petunjuk akan muncul lagi di tiap panel",
   },
   explain: {
     limitPrice: "Harga di atas anggaran tamu ({bill} vs {budget}): {pct}% tamu urung datang. Saran: naikkan rating atau suasana, atau tahan dulu upgrade resep.",
@@ -1657,6 +1697,34 @@ const en: Strings = {
     loanDelayed: "Cash is short: the {money} installment moves a week.",
     loanRepaid: "The family loan is paid off!",
     reserveWarn: "Dips into working capital: cash left would cover under 2 days of costs",
+  },
+  coach: {
+    tips: {
+      build: "This is what holds your warung back today. Tap it to jump to the ★ Suggested card: the purchase that adds the most guests.",
+      staff: "The red bar is what limits your guests. If Service or Kitchen is red, hire on the cards below.",
+      menu: "Set each dish's price: 🙂 Cheap draws more guests, 🤩 Premium earns more per plate. Follow the \"most profit\" badge.",
+      goals: "Finish daily missions for cash and Juragan points. Five new missions every day.",
+      finance: "Today's profit = sales minus Ingredients, Wages, Rent and other costs. Green is profit, red is a loss.",
+      level: "Profit and missions raise your level. The next level rewards are in this list.",
+    },
+    ok: "OK",
+    skipAll: "Skip all",
+    guide: "Guide",
+    guideHint: "Words you'll see often, and the tips for new players.",
+    glossaryTitle: "Glossary",
+    glossary: [
+      { term: "Profit", def: "What's left: sales minus every cost." },
+      { term: "Ingredients", def: "What the food costs, paid for each plate sold." },
+      { term: "Wages", def: "What cooks and servers are paid each day." },
+      { term: "Rent", def: "The daily cost of the place: land and seats." },
+      { term: "Other", def: "Power, water, gas, upkeep and cleaning." },
+      { term: "Guests/day", def: "How many guests your warung serves in a day." },
+      { term: "Limit", def: "What holds your guests back most: seats, kitchen, servers, arrivals or price." },
+      { term: "★ Suggested", def: "The purchase that adds the most guests today." },
+      { term: "Juragan points", def: "From profit and missions; they raise your Juragan level." },
+    ],
+    replay: "Show the tips again",
+    replayDone: "Tips will show again in each panel",
   },
   explain: {
     limitPrice: "Prices are above the guests' budget ({bill} vs {budget}): {pct}% of guests stay away. Suggestion: raise the rating or ambience, or hold off on recipe upgrades.",

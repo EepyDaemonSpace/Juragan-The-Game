@@ -95,6 +95,7 @@ import { DesignPanel } from "./designPanel";
 import { boardAbout, boardBody, boardTabs, loadBoard, type BoardData } from "./leaderboard";
 import { statisticsBody } from "./statistics";
 import { AlertQueue, alertText, type Tone } from "./alerts";
+import { COACH_IDS, getSeen, markSeen, resetSeen, type CoachId } from "./coach";
 import { financeBody, liveParts, todayNet } from "./finance";
 import type { BoardType } from "@sb/leaderboards";
 import { TEXT_SCALES, applyTextScale, getTextScale, parseTextScale, setTextScale } from "./textScale";
@@ -441,6 +442,9 @@ export class Hud {
     this.renderChrome();
     this.watchLayout();
     this.watchLayers();
+    // the first-time tip follows its target as panels scroll or the window resizes (§3.7 U8a)
+    document.addEventListener("scroll", () => this.placeCoach(), { capture: true, passive: true });
+    window.addEventListener("resize", () => this.placeCoach());
     // a tap outside closes what's open (§3.7 U8b): the ☰ menu, a dialog with a ✕, the side panel
     let downOnBackdrop = false;
     let worldDown: { x: number; y: number } | null = null;
@@ -647,6 +651,7 @@ export class Hud {
             <button type="button" data-action="leaderboard">${icon("trophy")}<span>${escapeHtml(s.leaderboardTitle)}</span></button>
             <button type="button" data-action="statistics">${icon("chart")}<span>${escapeHtml(s.statisticsTitle)}</span></button>
             <button type="button" data-action="settings">${icon("settings")}<span>${escapeHtml(s.settingsTitle)}</span></button>
+            <button type="button" data-action="guide">${icon("star")}<span>${escapeHtml(S().coach.guide)}</span></button>
           </div>
         </details>
       </div>`;
@@ -732,6 +737,10 @@ export class Hud {
       return;
     }
     if (e.key !== "Escape") return;
+    if (this.coachEl) {
+      this.endCoach(true);
+      return;
+    }
     const more = this.top.querySelector<HTMLDetailsElement>("details.hud-more");
     if (more?.open) {
       more.open = false;
@@ -789,6 +798,7 @@ export class Hud {
     reserveNow = workingReserve(g);
     this.renderCash(g);
     this.refreshFinance(g);
+    this.placeCoach();
 
     setText(this.top.querySelector("[data-branch]"), `${def.name}, ${CITY_BY_ID[def.city].name}`);
     setText(this.top.querySelector("[data-money]"), formatMoney(g.money));
@@ -1097,6 +1107,15 @@ export class Hud {
       case "limit":
         this.goToSaran(target);
         break;
+      case "guide":
+        playSfx("open");
+        this.showGuide();
+        break;
+      case "coach-reset":
+        resetSeen();
+        this.toast(S().coach.replayDone, "good");
+        this.modal.setAttribute("aria-hidden", "true");
+        break;
       case "claim-goal":
         if (store.claimGoal(id)) {
           playSfx("goal");
@@ -1326,6 +1345,7 @@ export class Hud {
         break;
     }
     this.refresh();
+    if (tab === "build" || tab === "staff" || tab === "menu" || tab === "goals") this.coach(tab);
 
     if (focus) {
       const card = this.panelBody.querySelector<HTMLElement>(`[data-card="${focus}"]`);
@@ -2103,6 +2123,98 @@ export class Hud {
         <p class="hud-dlg__note">${escapeHtml(u.levelNote)}</p>`,
       foot: `<button type="button" class="btn btn--ghost" data-action="edit-profile">${icon("user")}${escapeHtml(u.editProfile)}</button>`,
     });
+    this.coach("level");
+  }
+
+  /** Panduan (§3.7 U8a): the glossary the panels' words follow, and a way to see the tips again. */
+  private showGuide(): void {
+    const c = S().coach;
+    const terms = c.glossary.map((t) => `<div><dt>${escapeHtml(t.term)}</dt><dd>${escapeHtml(t.def)}</dd></div>`).join("");
+    this.renderDialog({
+      cls: "hud-guide",
+      id: "guide-title",
+      icon: "star",
+      title: escapeHtml(c.guide),
+      body: `<p class="hud-dlg__note">${escapeHtml(c.guideHint)}</p><section><h3>${escapeHtml(c.glossaryTitle)}</h3><dl class="hud-guide__terms">${terms}</dl></section>`,
+      foot: `<button type="button" class="btn btn--ghost" data-action="coach-reset">${escapeHtml(c.replay)}</button>`,
+    });
+  }
+
+  // ------------------------------------------------------------ first-time tips
+
+  /** Where each panel's tip points (§3.7 U8a): the one thing to look at or do there. */
+  private static readonly COACH_TARGET: Readonly<Record<CoachId, string>> = {
+    build: ".hud-panel__body .hud-limit__chip",
+    staff: ".hud-panel__body .hud-flow",
+    menu: ".hud-panel__body .hud-tiers:not([hidden])",
+    goals: ".hud-panel__body .hud-card",
+    finance: ".hud-modal .hud-fin__hero",
+    level: ".hud-modal .hud-lvl__track",
+  };
+
+  private coachEl: HTMLElement | null = null;
+  private coachTarget: HTMLElement | null = null;
+  private coachId: CoachId | null = null;
+
+  /** Shows a panel's tip the first time it opens: one bubble at a time, pointing at its target. */
+  private coach(id: CoachId): void {
+    if (this.coachEl || getSeen().has(id)) return;
+    requestAnimationFrame(() => {
+      if (this.coachEl) return;
+      const target = this.root.querySelector<HTMLElement>(Hud.COACH_TARGET[id]);
+      if (!target || target.getClientRects().length === 0) return;
+      const c = S().coach;
+      const bubble = el("div", "hud-coach");
+      bubble.setAttribute("role", "dialog");
+      bubble.setAttribute("aria-live", "polite");
+      bubble.setAttribute("aria-label", c.guide);
+      bubble.innerHTML = `<p>${escapeHtml(c.tips[id])}</p>
+        <div class="hud-coach__row"><button type="button" class="hud-coach__skip" data-coach="skip">${escapeHtml(c.skipAll)}</button><button type="button" class="btn btn--gold" data-coach="ok">${escapeHtml(c.ok)}</button></div>`;
+      bubble.addEventListener("click", (e) => {
+        const pick = (e.target as HTMLElement).closest<HTMLElement>("[data-coach]")?.dataset.coach;
+        if (pick === "skip") {
+          markSeen(COACH_IDS);
+          this.endCoach(false);
+        } else if (pick === "ok") this.endCoach(true);
+      });
+      this.root.append(bubble);
+      target.scrollIntoView({ block: "nearest" });
+      target.classList.add("is-coached");
+      this.coachEl = bubble;
+      this.coachTarget = target;
+      this.coachId = id;
+      this.placeCoach();
+    });
+  }
+
+  /** Puts the bubble under its target (above it when there is no room), or ends it if the target is gone. */
+  private placeCoach(): void {
+    const bubble = this.coachEl;
+    const target = this.coachTarget;
+    if (!bubble || !target) return;
+    if (!target.isConnected || target.getClientRects().length === 0) {
+      this.endCoach(false);
+      return;
+    }
+    const r = target.getBoundingClientRect();
+    const b = bubble.getBoundingClientRect();
+    const below = r.bottom + 12 + b.height <= window.innerHeight - 8;
+    const top = below ? r.bottom + 12 : Math.max(8, r.top - 12 - b.height);
+    const left = Math.min(Math.max(8, r.left + r.width / 2 - b.width / 2), window.innerWidth - b.width - 8);
+    bubble.style.top = `${Math.round(top)}px`;
+    bubble.style.left = `${Math.round(left)}px`;
+    bubble.style.setProperty("--arrow-x", `${Math.round(Math.min(Math.max(16, r.left + r.width / 2 - left), b.width - 16))}px`);
+    bubble.classList.toggle("is-above", !below);
+  }
+
+  /** Removes the bubble; `seen` records the tip so it doesn't come back (a closed panel just hides it for now). */
+  private endCoach(seen: boolean): void {
+    if (seen && this.coachId) markSeen([this.coachId]);
+    this.coachTarget?.classList.remove("is-coached");
+    this.coachEl?.remove();
+    this.coachEl = null;
+    this.coachTarget = null;
+    this.coachId = null;
   }
 
   /** Shows a dialog in the one panel pattern; redrawing the same dialog keeps where its body was scrolled. */
@@ -2762,6 +2874,7 @@ export class Hud {
       body: financeBody(g, this.financePlan, detailsOpen),
     });
     this.financeLive = liveParts(g);
+    this.coach("finance");
   }
 
   /** While Keuangan is open, today's profit, the bar and the chips stay live; the parts with buttons refresh on the next action or reopen. */

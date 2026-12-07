@@ -5421,3 +5421,102 @@ body {
 .hud-dlg__foot .btn > .i {
   margin-right: 0.375em;
 }
+
+/* ---------------------------------------------- first-time tips (§3.7 U8a) */
+
+.hud-coach {
+  position: fixed;
+  z-index: 9;
+  width: min(18rem, calc(100vw - 1rem));
+  padding: 0.75rem 0.875rem 0.625rem;
+  border-radius: var(--t-radius);
+  background: var(--hud-ink);
+  color: #fff;
+  box-shadow: var(--t-shadow);
+  pointer-events: auto;
+  animation: toast-in var(--dur-base) var(--ease);
+}
+
+/* the arrow points at the target: up from under it, down from above it */
+.hud-coach::before {
+  content: "";
+  position: absolute;
+  top: -0.4375rem;
+  left: calc(var(--arrow-x, 50%) - 0.5rem);
+  border: 0.5rem solid transparent;
+  border-top: 0;
+  border-bottom-color: var(--hud-ink);
+}
+
+.hud-coach.is-above::before {
+  top: auto;
+  bottom: -0.4375rem;
+  border: 0.5rem solid transparent;
+  border-bottom: 0;
+  border-top-color: var(--hud-ink);
+}
+
+.hud-coach p {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.hud-coach__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.625rem;
+}
+
+.hud-coach__row .btn {
+  width: auto;
+  min-height: 2.25rem;
+  padding-inline: 1.125rem;
+}
+
+.hud-coach__skip {
+  min-height: 2.25rem;
+  padding: 0 0.25rem;
+  border: 0;
+  background: none;
+  color: #f2e6cf;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.hud-coach button:focus-visible {
+  outline: 3px solid var(--t-gold);
+  outline-offset: 2px;
+}
+
+/* what the tip points at gets a gold ring */
+.is-coached {
+  outline: 3px solid var(--t-gold);
+  outline-offset: 3px;
+  border-radius: var(--t-radius);
+}
+
+/* Panduan: the glossary */
+.hud-guide__terms {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.hud-guide__terms dt {
+  font-size: 0.875rem;
+  font-weight: 800;
+}
+
+.hud-guide__terms dd {
+  margin: 0.0625rem 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--t-ink-soft);
+}
