@@ -351,14 +351,6 @@ interface Strings {
     readonly offlineNone: string;
     readonly offlineBoost: string;
     readonly offlineOk: string;
-    readonly sheet: string;
-    readonly sheetHint: string;
-    readonly assets: string;
-    readonly cash: string;
-    readonly debt: string;
-    readonly reserve: string;
-    readonly loanLine: string;
-    readonly loanDelays: string;
     readonly repay: string;
     readonly loanPaid: string;
     readonly loanDelayed: string;
@@ -379,8 +371,6 @@ interface Strings {
     readonly tiers: Readonly<Record<"murah" | "normal" | "mahal", string>>;
     readonly tierProfit: string;
     readonly tierGroup: string;
-    readonly forecastTitle: string;
-    readonly forecastLine: string;
     readonly forecastHint: string;
     readonly estimate: string;
     readonly gap: Readonly<Record<"partDay" | "walkouts" | "busier" | "quieter", string>>;
@@ -410,6 +400,27 @@ interface Strings {
     readonly sell: string;
     readonly sold: string;
     readonly pausedTip: string;
+    /** The Keuangan panel opened from the cash (§3.7 U1). */
+    readonly money: {
+      readonly title: string;
+      readonly open: string;
+      readonly today: string;
+      readonly yesterday: string;
+      readonly firstDay: string;
+      readonly where: string;
+      readonly noSales: string;
+      readonly parts: Readonly<Record<"cogs" | "wages" | "rent" | "other" | "net", string>>;
+      readonly assets: string;
+      readonly cash: string;
+      readonly debt: string;
+      readonly noDebt: string;
+      readonly safe: string;
+      readonly week: string;
+      readonly weekLine: string;
+      readonly loanLine: string;
+      readonly details: string;
+      readonly warnTitle: string;
+    };
   };
   readonly design: {
     readonly title: string;
@@ -931,14 +942,6 @@ const id: Strings = {
     offlineNone: "Biaya lebih besar dari penjualan, jadi warung tidak untung selama kamu pergi. Kurangi staf yang menganggur atau tarik lebih banyak tamu.",
     offlineBoost: "Shift Malam ×{mult}",
     offlineOk: "Mengerti",
-    sheet: "Neraca warung",
-    sheetHint: "Aset adalah harga peralatan dan lahan. Kas di atas cadangan modal kerja aman untuk dibelanjakan.",
-    assets: "Aset (peralatan & lahan)",
-    cash: "Kas",
-    debt: "Utang keluarga",
-    reserve: "Cadangan modal kerja",
-    loanLine: "Cicilan {money} dibayar saat tutup buku hari Minggu",
-    loanDelays: "Boleh ditunda {n}× lagi",
     repay: "Lunasi",
     loanPaid: "Cicilan utang keluarga {money} dibayar. Sisa {left}.",
     loanDelayed: "Kas kurang, cicilan {money} ditunda seminggu.",
@@ -959,8 +962,6 @@ const id: Strings = {
     tiers: { murah: "Murah", normal: "Normal", mahal: "Mahal" },
     tierProfit: "Laba/hari di cabang ini: Murah {murah} · Normal {normal} · Mahal {mahal}",
     tierGroup: "Harga {dish}",
-    forecastTitle: "Biaya 7 hari ke depan",
-    forecastLine: "Biaya tetap {fixed} + cicilan {installments} = {total}",
     forecastHint: "Bahan, lembur dan kebersihan ikut jumlah tamu dan dipotong dari penjualan.",
     estimate: "Perkiraan (hari penuh)",
     gap: {
@@ -995,6 +996,26 @@ const id: Strings = {
     sell: "Jual · +{money}",
     sold: "{name} dijual: +{money}",
     pausedTip: "Cabang ini tutup sementara: tanpa tamu dan gaji; sewa dan perawatan tetap jalan.",
+    money: {
+      title: "Keuangan",
+      open: "Buka keuangan",
+      today: "Laba hari ini",
+      yesterday: "Kemarin",
+      firstDay: "Hari pertama",
+      where: "Ke mana uang penjualan hari ini",
+      noSales: "Belum ada penjualan hari ini.",
+      parts: { cogs: "Bahan", wages: "Gaji", rent: "Sewa", other: "Lainnya", net: "Laba" },
+      assets: "Aset",
+      cash: "Kas",
+      debt: "Utang",
+      noDebt: "Lunas",
+      safe: "Aman dibelanjakan: {money}",
+      week: "Minggu ini",
+      weekLine: "Biaya tetap {fixed} untuk 7 hari",
+      loanLine: "Cicilan {money} hari Minggu · sisa utang {left}",
+      details: "Rincian",
+      warnTitle: "Perlu perhatian",
+    },
   },
   design: {
     title: "Desain",
@@ -1551,14 +1572,6 @@ const en: Strings = {
     offlineNone: "Costs were higher than sales, so the warung made no profit while you were away. Cut idle staff or bring in more guests.",
     offlineBoost: "Night Shift ×{mult}",
     offlineOk: "Got it",
-    sheet: "Balance sheet",
-    sheetHint: "Assets are what the equipment and lots cost. Cash above the working-capital reserve is safe to spend.",
-    assets: "Assets (equipment & lots)",
-    cash: "Cash",
-    debt: "Family loan",
-    reserve: "Working-capital reserve",
-    loanLine: "{money} paid when Minggu's books close",
-    loanDelays: "Can be put off {n}× more",
     repay: "Repay",
     loanPaid: "Family loan installment {money} paid. {left} left.",
     loanDelayed: "Cash is short: the {money} installment moves a week.",
@@ -1579,8 +1592,6 @@ const en: Strings = {
     tiers: { murah: "Cheap", normal: "Normal", mahal: "Premium" },
     tierProfit: "Profit/day at this branch: Cheap {murah} · Normal {normal} · Premium {mahal}",
     tierGroup: "{dish} price",
-    forecastTitle: "Costs for the next 7 days",
-    forecastLine: "Fixed costs {fixed} + installments {installments} = {total}",
     forecastHint: "Ingredients, overtime and cleaning follow guests and come off sales.",
     estimate: "Estimate (full day)",
     gap: {
@@ -1615,6 +1626,26 @@ const en: Strings = {
     sell: "Sell · +{money}",
     sold: "{name} sold: +{money}",
     pausedTip: "This branch is closed for now: no guests and no wages; rent and upkeep continue.",
+    money: {
+      title: "Money",
+      open: "Open money",
+      today: "Today's profit",
+      yesterday: "Yesterday",
+      firstDay: "First day",
+      where: "Where today's sales went",
+      noSales: "No sales yet today.",
+      parts: { cogs: "Ingredients", wages: "Wages", rent: "Rent", other: "Other", net: "Profit" },
+      assets: "Assets",
+      cash: "Cash",
+      debt: "Debt",
+      noDebt: "Paid off",
+      safe: "Safe to spend: {money}",
+      week: "This week",
+      weekLine: "Fixed costs {fixed} over 7 days",
+      loanLine: "Installment {money} on Minggu · {left} still owed",
+      details: "Details",
+      warnTitle: "Needs attention",
+    },
   },
   design: {
     title: "Design",
