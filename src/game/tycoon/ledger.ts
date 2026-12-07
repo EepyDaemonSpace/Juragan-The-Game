@@ -50,8 +50,11 @@ export const COSTS = {
   utilitiesPerStove: 15_000,
   utilitiesPerSeat: 2_000,
   utilitiesPerGuest: 500,
-  /** Upkeep and wear per day, as a share of what the equipment and lots cost. */
-  maintenanceRate: 0.004,
+  /**
+   * Upkeep and wear per facility level per day. Per level, not a share of what it cost:
+   * top levels cost hundreds of millions, which would make a built-up warung's upkeep absurd.
+   */
+  maintenancePerLevel: 4_500,
   /** Cleaning supplies per guest served (not × location). */
   cleaningPerGuest: 300,
 } as const;
@@ -119,6 +122,11 @@ export function assetValue(b: BranchState, branch: BranchId): number {
   return v;
 }
 
+/** Every facility level the branch has built. */
+function facilityLevels(b: BranchState): number {
+  return Object.values(b.facilities).reduce<number>((s, l) => s + (l ?? 0), 0);
+}
+
 /** A branch's fixed running costs for one full game day (guest-driven costs are `guestCosts`). */
 export function dailyCosts(b: BranchState, branch: BranchId): { wages: number; rent: number; utilities: number; maintenance: number } {
   const mult = BRANCH_BY_ID[branch].mult;
@@ -132,7 +140,7 @@ export function dailyCosts(b: BranchState, branch: BranchId): { wages: number; r
     wages: Math.round(wages),
     rent: Math.round(rent),
     utilities: Math.round(utilities),
-    maintenance: Math.round(assetValue(b, branch) * COSTS.maintenanceRate),
+    maintenance: Math.round(facilityLevels(b) * COSTS.maintenancePerLevel * mult),
   };
 }
 

@@ -69,8 +69,12 @@ export const DISH_LEVEL_PRICE = 0.08;
  * can lower profit (player decision, T1f).
  */
 export const GUEST_BUDGET = {
-  /** An average guest's budget per visit at Kemang, × the location's multiplier. */
-  base: 13_000,
+  /**
+   * What guests will pay over the menu's own base prices, × the location's multiplier: a
+   * menu of Es Teh and Nasi Goreng (Rp9.5k on average) gives a Kemang budget of about Rp13k,
+   * and a pricier dish brings a matching budget, so a bigger menu is never punished.
+   */
+  tolerance: 1.35,
   /** Budget added per rating star above 3.5 (a well-loved warung can charge more). */
   perStar: 0.15,
   /** How much of the venue's price lift (interior, storage, restroom, decor) and of the menu's stars wealthier guests follow. */
@@ -79,10 +83,16 @@ export const GUEST_BUDGET = {
   elasticity: 2,
 } as const;
 
-/** The guests' budget for this branch, and the share of guests who still come at this average bill. */
-export function priceDemand(avgBill: number, branch: BranchId, rating: number, venueMult: number, starQuality: number): { budget: number; factor: number } {
+/**
+ * The guests' budget for this branch, and the share of guests who still come at this average
+ * bill. `menuBase` is the menu's average base price (level 1, before any multiplier).
+ */
+export function priceDemand(avgBill: number, menuBase: number, branch: BranchId, rating: number, venueMult: number, starQuality: number): { budget: number; factor: number } {
   const standard = Math.pow(venueMult * starQuality, GUEST_BUDGET.standardPower);
-  const budget = GUEST_BUDGET.base * BRANCH_BY_ID[branch].mult * Math.max(0.5, 1 + GUEST_BUDGET.perStar * (rating - 3.5)) * standard;
+  const ratingAdj = Math.max(0.5, 1 + GUEST_BUDGET.perStar * (rating - 3.5));
+  // fully in step with the menu: a weaker link traps a warung whose recipe levels (which can't be
+  // undone) priced it out, until price tiers give the player a way back (§5.4, T2)
+  const budget = menuBase * GUEST_BUDGET.tolerance * BRANCH_BY_ID[branch].mult * ratingAdj * standard;
   const factor = avgBill <= budget || avgBill <= 0 ? 1 : Math.pow(budget / avgBill, GUEST_BUDGET.elasticity);
   return { budget, factor };
 }
@@ -227,7 +237,9 @@ export function branchParams(b: BranchState, menu: MenuState, branch: BranchId, 
 
   // guests past their budget stay away (§5.4): the bill against what this crowd spends
   const starQuality = weightSum === 0 ? 1 : dishes.reduce((s, d) => s + starMult(menu[d.id] ?? 0) * dishWeight(branch, d.id), 0) / weightSum;
-  const demand = priceDemand(avgPrice * priceMult, branch, rating, venueMult, starQuality);
+  // the menu's own base prices (specialty included), so a pricier dish brings a matching budget
+  const menuBase = weightSum === 0 ? 0 : dishes.reduce((s, d) => s + d.basePrice * localPriceMult(branch, d.id) * dishWeight(branch, d.id), 0) / weightSum;
+  const demand = priceDemand(avgPrice * priceMult, menuBase, branch, rating, venueMult, starQuality);
   const arrivalsPerMin =
     BASE_ARRIVALS_PER_MIN * parkingMult * billboardMult * interiorArrivalsMult * ratingMult * demand.factor * mods.arrivals;
 
