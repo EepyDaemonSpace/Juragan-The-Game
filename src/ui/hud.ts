@@ -48,7 +48,7 @@ import {
 import { formatHours, formatMoney } from "@game/tycoon/format";
 import { GOALS, nextGoal, type GoalId } from "@game/tycoon/goals";
 import { MISSION_METRICS, allDoneBonus, missionDone, type Mission, type MissionMetric } from "@game/tycoon/missions";
-import { branchCount, cityUnlocked, incomeBonus, isVisiting, totalIncomePerMin, type Failure, type GameState } from "@game/tycoon/state";
+import { branchCount, cityUnlocked, incomeBonus, isVisiting, netIncomePerMin, totalIncomePerMin, type Failure, type GameState } from "@game/tycoon/state";
 import { DisasterType, FATIGUE, eventMods, isEventActive, treatCost } from "@game/tycoon/disasters";
 import { canRestBreak } from "@game/tycoon/staffCare";
 import { branchRating } from "@game/tycoon/rating";
@@ -222,8 +222,14 @@ function branchOf(g: GameState): BranchState {
   return g.branches[g.activeBranch] ?? emptyBranch();
 }
 
-function totalRate(g: GameState): number {
-  return totalIncomePerMin(g, Date.now());
+
+/** Tonight's net result on the closed-for-the-night banner, once the books for `day` are settled. */
+function closedResult(g: GameState, day: number): string {
+  const st = g.lastStatement;
+  if (!st || st.day !== day) return "";
+  const b = S().books;
+  const text = fmt(st.net >= 0 ? b.bannerProfit : b.bannerLoss, { money: formatMoney(Math.abs(st.net)) });
+  return `<small class="hud-day__net${st.net < 0 ? " is-loss" : ""}">${escapeHtml(text)}</small>`;
 }
 
 function prevCity(city: CityId): CityId | undefined {
@@ -381,6 +387,12 @@ export class Hud {
       this.showPendingOffline();
       this.refresh();
     });
+    on("day-closed", ({ statement }) => {
+      const b = S().books;
+      const text = fmt(statement.net >= 0 ? b.closedProfit : b.closedLoss, { n: statement.day, money: formatMoney(Math.abs(statement.net)) });
+      this.toast(text, statement.net >= 0 ? "good" : "error");
+      this.refresh();
+    });
     on("fatigue", ({ branchId, level }) => {
       this.toast(fmt(S().ui.fatigueWarn, { branch: BRANCH_BY_ID[branchId].name, pct: level }), "info");
       this.refresh();
@@ -500,7 +512,7 @@ export class Hud {
         <span class="hud-res__coin">${icon("coin")}</span>
         <span class="hud-res__nums">
           <b data-money></b>
-          <small class="hud-res__rate">+<span data-rate></span>${escapeHtml(s.perMin)}</small>
+          <small class="hud-res__rate" title="${escapeHtml(S().books.rateHint)}"><span data-rate></span>${escapeHtml(s.perMin)}</small>
         </span>
       </div>
       <button type="button" class="hud-clock" data-action="calendar">
@@ -668,7 +680,10 @@ export class Hud {
         ratingChip.title = fmt(s.ui.ratingAbout, { r, n: here.reviews?.length ?? 0 });
       }
     }
-    setText(this.top.querySelector("[data-rate]"), formatMoney(totalRate(g)))
+    // net, not gross: what the warung keeps per minute after ingredients and running costs (§7)
+    const net = netIncomePerMin(g, Date.now());
+    setText(this.top.querySelector("[data-rate]"), `${net >= 0 ? "+" : ""}${formatMoney(net)}`);
+    this.top.querySelector(".hud-res__rate")?.classList.toggle("is-loss", net < 0);
 
     // reputation and today's gift
     const lv = repLevel(g.lifetimeEarned);
@@ -2018,7 +2033,7 @@ export class Hud {
       const d = g.dayStats;
       this.dayBanner.innerHTML = `${badge("moon", "hud-event__icon")}<span class="hud-event__text"><b>${escapeHtml(
         fmt(c.closedTitle, { weekday: c.weekday[t.weekday] ?? "", n: t.day }),
-      )}</b><small>${escapeHtml(fmt(c.summary, { served: d.served, money: formatMoney(d.earned), walkouts: d.walkouts }))}</small><small>${escapeHtml(c.reopen)}</small></span>`;
+      )}</b><small>${escapeHtml(fmt(c.summary, { served: d.served, money: formatMoney(d.earned), walkouts: d.walkouts }))}</small>${closedResult(g, t.day)}<small>${escapeHtml(c.reopen)}</small></span>`;
     }
   }
 

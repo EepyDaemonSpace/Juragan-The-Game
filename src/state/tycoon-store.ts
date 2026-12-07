@@ -5,7 +5,8 @@
 
 import { create } from "zustand";
 import { BRANCHES, type BranchId, type DishId, type FacilityId, type StaffRole } from "@game/tycoon/data";
-import { ratePerMin } from "@game/tycoon/economy";
+import { branchParams, ratePerMin, throughput } from "@game/tycoon/economy";
+import { cogsPerMin, recordTake } from "@game/tycoon/ledger";
 import { loadTycoon, parseState, writeTycoon } from "@game/tycoon/save";
 import { pullTycoonCloud, pushTycoonCloud } from "@sb/tycoonCloud";
 import { syncLeaderboards } from "@sb/leaderboards";
@@ -24,6 +25,7 @@ import {
   setProfile,
   earn,
   earnTip,
+  sell,
   hire,
   initialState,
   openBranch,
@@ -77,7 +79,8 @@ interface StoreShape {
   /** Use the day's free reroll on an unclaimed mission. */
   rerollMission: (metric: MissionMetric) => boolean;
   /** Sales from the scene: counts toward daily missions (`extra`: VIP and rush guests). */
-  earn: (amount: number, guests: number, extra?: PlayProgress) => void;
+  /** Guests at the branch on screen paid `amount` for food whose ingredients cost `cogs`. */
+  earn: (amount: number, guests: number, extra?: PlayProgress, cogs?: number) => void;
   /** Play progress that isn't money: dishes sold. */
   recordPlay: (p: PlayProgress) => void;
   /** Pay a rush challenge's stake on accepting it; false when the player can't cover it. */
@@ -176,13 +179,21 @@ export const useTycoon = create<StoreShape>((set, get) => {
     claimMission: (metric) => apply(claimMission(get().game, metric)),
     rerollMission: (metric) => apply(rerollMission(get().game, metric)),
 
-    earn(amount, guests, extra = {}) {
-      set({ game: settle(addDayStats(recordPlay(earn(get().game, amount, guests), { ...extra, serve: guests, earn: amount, branch: get().game.activeBranch }), { served: guests, earned: amount })) });
+    earn(amount, guests, extra = {}, cogs = 0) {
+      const g = get().game;
+      const sold = sell(g, g.activeBranch, amount, cogs, guests);
+      set({ game: settle(addDayStats(recordPlay(sold, { ...extra, serve: guests, earn: amount, branch: g.activeBranch }), { served: guests, earned: amount })) });
     },
 
     payStake: (amount) => apply(payStake(get().game, amount)),
     tickClock(realSec) {
-      set({ game: tickClock(get().game, realSec) });
+      const before = get().game.lastStatement;
+      const g = tickClock(get().game, realSec);
+      set({ game: g });
+      if (g.lastStatement && g.lastStatement !== before) {
+        emit("day-closed", { statement: g.lastStatement });
+        void persistTycoon();
+      }
     },
     recordWalkouts(n) {
       if (n > 0) set({ game: addDayStats(get().game, { walkouts: n }) });
@@ -209,15 +220,22 @@ export const useTycoon = create<StoreShape>((set, get) => {
     },
 
     tickBackground(dtSec) {
-      const g = get().game;
+      let g = get().game;
       const now = Date.now();
       let amount = 0;
       for (const def of BRANCHES) {
         const b = g.branches[def.id];
         if (!b || def.id === g.activeBranch) continue;
-        amount += (ratePerMin(b, g.menu, def.id, incomeBonus(g), eventMods(g.activeDisasters, def.id, now)) / 60) * dtSec;
+        const mods = eventMods(g.activeDisasters, def.id, now);
+        const gross = (ratePerMin(b, g.menu, def.id, incomeBonus(g), mods) / 60) * dtSec;
+        if (gross <= 0) continue;
+        const cogs = (cogsPerMin(b, g.menu, def.id, mods) / 60) * dtSec;
+        const guests = (throughput(branchParams(b, g.menu, def.id, 1, mods)).served / 60) * dtSec;
+        // background guests aren't counted as served (as before); the ledger keeps them for cleaning
+        g = recordTake(sell(g, def.id, gross, cogs, 0), def.id, { guests });
+        amount += gross;
       }
-      if (amount > 0) set({ game: settle(addDayStats(recordPlay(earn(g, amount, 0), { earn: amount }), { earned: amount })) });
+      if (amount > 0) set({ game: settle(addDayStats(recordPlay(g, { earn: amount }), { earned: amount })) });
     },
 
     tickPlayTime(dtSec) {

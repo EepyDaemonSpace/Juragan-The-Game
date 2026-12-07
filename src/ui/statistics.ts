@@ -5,7 +5,8 @@
  */
 
 import { formatHours, formatMoney } from "@game/tycoon/format";
-import { DISH_BY_ID, type DishId } from "@game/tycoon/data";
+import { BRANCH_BY_ID, DISH_BY_ID, type BranchId, type DishId } from "@game/tycoon/data";
+import { openStatement, statementTotal, type BranchStatement, type DayStatement } from "@game/tycoon/ledger";
 import type { GameState } from "@game/tycoon/state";
 import { busiestHour } from "@game/tycoon/statistics";
 import { S, fmt, lang } from "@i18n/tycoon";
@@ -52,6 +53,42 @@ function sales(sold: Readonly<Partial<Record<DishId, number>>>): string {
     .join("")}</ol>`;
 }
 
+/** "Today so far" beside the last closed day (§7 Terms): sales, costs, net profit. */
+function books(g: GameState): string {
+  const b = S().books;
+  const today = statementTotal(openStatement(g));
+  const last = g.lastStatement ? statementTotal(g.lastStatement) : null;
+  const money = (n: number, cost = false): string => (cost && n > 0 ? `−${formatMoney(n)}` : formatMoney(n));
+  const row = (label: string, key: keyof BranchStatement, cost = false): string =>
+    `<tr><th scope="row">${label}</th><td>${money(today[key], cost)}</td>${last ? `<td>${money(last[key], cost)}</td>` : ""}</tr>`;
+  const net = (n: number): string => `<td class="${n < 0 ? "is-loss" : "is-profit"}">${formatMoney(n)}</td>`;
+  const head = `<tr><td></td><th scope="col">${b.today}</th>${g.lastStatement ? `<th scope="col">${fmt(b.dayN, { n: g.lastStatement.day })}</th>` : ""}</tr>`;
+  const rows = [
+    row(b.gross, "gross"),
+    row(b.cogs, "cogs", true),
+    today.tips > 0 || (last?.tips ?? 0) > 0 ? row(b.tips, "tips") : "",
+    row(b.wages, "wages", true),
+    row(b.rent, "rent", true),
+    row(b.utilities, "utilities", true),
+    row(b.cleaning, "cleaning", true),
+    `<tr class="hud-books__net"><th scope="row">${b.net}</th>${net(today.net)}${last ? net(last.net) : ""}</tr>`,
+  ].join("");
+  return `<section class="hud-stats__section hud-books"><h3>${b.title}</h3>
+    <p class="hud-stats__empty">${b.hint}</p>
+    <table class="hud-books__table"><thead>${head}</thead><tbody>${rows}</tbody></table>
+    ${g.lastStatement ? branchNets(g.lastStatement) : `<p class="hud-stats__empty">${b.none}</p>`}</section>`;
+}
+
+/** Each branch's net for the last closed day, when there is more than one branch. */
+function branchNets(st: DayStatement): string {
+  const lines = Object.entries(st.branches) as [BranchId, BranchStatement][];
+  if (lines.length < 2) return "";
+  const items = lines
+    .map(([id, l]) => `<li><span>${BRANCH_BY_ID[id].name}</span><b class="${l.net < 0 ? "is-loss" : "is-profit"}">${formatMoney(l.net)}</b></li>`)
+    .join("");
+  return `<h4>${S().books.byBranch}</h4><ul class="hud-books__branches">${items}</ul>`;
+}
+
 /** Everything below the dialog's title. */
 export function statisticsBody(g: GameState): string {
   const s = S().stats;
@@ -71,7 +108,7 @@ export function statisticsBody(g: GameState): string {
     tile("arrive", s.busiest, anyOrders ? clock(top) : "—", anyOrders ? fmt(s.orders, { n: count(st.ordersByHour[top] ?? 0) }) : ""),
     tile("flame", s.fastest, st.fastestOrderSec ? fmt(s.seconds, { n: count(st.fastestOrderSec, 1) }) : "—"),
   ].join("");
-  return `<ul class="hud-stats__tiles">${tiles}</ul>
+  return `${books(g)}<ul class="hud-stats__tiles">${tiles}</ul>
     <section class="hud-stats__section"><h3>${s.byHour}</h3>${chart(st.ordersByHour, top)}</section>
     <section class="hud-stats__section"><h3>${s.sales}</h3>${sales(st.dishSales)}</section>`;
 }

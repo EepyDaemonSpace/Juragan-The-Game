@@ -11,6 +11,7 @@ import { formatMoney } from "@game/tycoon/format";
 import { LOT_RECTS, ROOMS, pointInRect, seatsFor, stovesFor } from "@game/tycoon/layout";
 import { RestaurantSim, type Agent, type SimConfig, type SimEvent } from "@game/tycoon/sim";
 import { setResumeSimSource, takeResumeSim } from "@state/resume";
+import { dishCost } from "@game/tycoon/ledger";
 import { incomeBonus, totalIncomePerMin, type GameState } from "@game/tycoon/state";
 import { eventMods } from "@game/tycoon/disasters";
 import { SYSTEM_TICK_SEC } from "@game/tycoon/systems";
@@ -597,6 +598,7 @@ export class RestaurantScene extends Phaser.Scene {
   /** Sim events into money, missions, reviews, sounds and pops (each frame, and restored time). */
   private applySimEvents(events: readonly SimEvent[]): void {
     let paid = 0;
+    let cogs = 0;
     let guests = 0;
     let vipGuests = 0;
     const reviews: number[] = [];
@@ -613,6 +615,7 @@ export class RestaurantScene extends Phaser.Scene {
         // a sale counts when the guest pays, never at the order (JUR-019): walk-outs aren't sales
         if (e.dish) {
           const state = useTycoon.getState().game;
+          cogs += dishCost(e.dish, state.menu[e.dish] ?? 0);
           useTycoon.setState({ game: recordOrderByHour(recordDishSale(state, e.dish), gameTime(state.worldMinutes).hour) });
           useTycoon.getState().recordPlay({ sell: 1, dish: e.dish });
         }
@@ -643,7 +646,7 @@ export class RestaurantScene extends Phaser.Scene {
     }
     if (reviews.length > 0) useTycoon.getState().recordReviews(reviews);
     if (paid > 0 || guests > 0) {
-      useTycoon.getState().earn(paid, guests, { vip: vipGuests, rush: this.rushOn ? guests : 0 });
+      useTycoon.getState().earn(paid, guests, { vip: vipGuests, rush: this.rushOn ? guests : 0 }, cogs);
       emit("earned", { amount: paid });
     }
   }

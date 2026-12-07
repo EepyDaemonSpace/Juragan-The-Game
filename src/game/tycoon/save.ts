@@ -5,7 +5,7 @@
  */
 
 import { get as idbGet, set as idbSet } from "idb-keyval";
-import { BRANCHES, DISHES, cityReleased, FACILITIES, LEGACY_BRANCH_IDS, LOTS, type BranchId, type DishId, type FacilityId } from "./data";
+import { BRANCHES, BRANCH_BY_ID, DISHES, cityReleased, FACILITIES, LEGACY_BRANCH_IDS, LOTS, type BranchId, type DishId, type FacilityId } from "./data";
 import { emptyBranch, type BranchState } from "./economy";
 import { REP_MAX, repLevel } from "./progression";
 import { SHOP_BY_ID } from "./shop";
@@ -33,6 +33,7 @@ import { DisasterType, type DisasterEvent } from "./disasters";
 import { parseMissionDay } from "./missions";
 import { RATING } from "./rating";
 import { CLOCK, gameTime } from "./calendar";
+import { emptyLedger, type BranchStatement, type BranchTake, type DayStatement, type Ledger } from "./ledger";
 
 const SAVE_KEY = "warung-mimpi:tycoon:v1";
 /**
@@ -44,9 +45,10 @@ const SAVE_KEY = "warung-mimpi:tycoon:v1";
  * v5: added the game clock `worldMinutes` and today's `dayStats` (calendar.ts).
  * v6: added `kitchenFatigue` per branch; events may carry `cookSpeed` and `treated` (§10.3.1).
  * v7: added `level10PlaySec`, the speed board's play-time clock (JUR-022).
+ * v8: added the day's `ledger` (takings per branch) and the `lastStatement` (ledger.ts, §7).
  * Older saves parse through the same validators: missing fields take their defaults.
  */
-export const TYCOON_SAVE_VERSION = 7;
+export const TYCOON_SAVE_VERSION = 8;
 
 interface SaveFile {
   readonly version: number;
@@ -220,7 +222,54 @@ export function parseState(raw: unknown, now: number = Date.now()): GameState {
     kitchenFatigue: parseFatigue(raw.kitchenFatigue, branches),
     // unknown for saves from before v7: those never post a speed time (they can't prove one)
     level10PlaySec: typeof raw.level10PlaySec === "number" && Number.isFinite(raw.level10PlaySec) && raw.level10PlaySec >= 0 ? raw.level10PlaySec : null,
+    ...parseBooks(raw.ledger, raw.lastStatement, branches, num(raw.worldMinutes, CLOCK.startMinutes, CLOCK.startMinutes, Number.MAX_SAFE_INTEGER)),
   };
+}
+
+/** Takings with finite, non-negative numbers, or null. */
+function parseTake(v: unknown): BranchTake | null {
+  if (!isRecord(v)) return null;
+  const n = (x: unknown): number | null => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : null);
+  const [gross, cogs, tips, guests] = [n(v.gross), n(v.cogs), n(v.tips), n(v.guests)];
+  if (gross === null || cogs === null || tips === null || guests === null) return null;
+  return { gross, cogs, tips, guests, openSec: n(v.openSec) ?? 0 };
+}
+
+/**
+ * The open day's books and the last statement. A save from before v8 (or a broken ledger)
+ * opens a ledger for the day on the clock, or for tomorrow if it was saved after closing,
+ * so loading never charges a day the player didn't see.
+ */
+function parseBooks(
+  rawLedger: unknown,
+  rawStatement: unknown,
+  branches: Partial<Record<BranchId, BranchState>>,
+  worldMinutes: number,
+): Pick<GameState, "ledger" | "lastStatement"> {
+  const t = gameTime(worldMinutes);
+  const fresh = emptyLedger(t.phase === "tutup" ? t.day + 1 : t.day);
+  let ledger: Ledger = fresh;
+  if (isRecord(rawLedger) && typeof rawLedger.day === "number" && Number.isInteger(rawLedger.day) && rawLedger.day >= fresh.day - 1 && rawLedger.day <= fresh.day && isRecord(rawLedger.branches)) {
+    const takes: Partial<Record<BranchId, BranchTake>> = {};
+    for (const [id, v] of Object.entries(rawLedger.branches)) {
+      const take = parseTake(v);
+      if (take && branches[id as BranchId]) takes[id as BranchId] = take;
+    }
+    ledger = { day: rawLedger.day, branches: takes };
+  }
+  let lastStatement: DayStatement | null = null;
+  if (isRecord(rawStatement) && typeof rawStatement.day === "number" && typeof rawStatement.net === "number" && Number.isFinite(rawStatement.net) && isRecord(rawStatement.branches)) {
+    const lines: Partial<Record<BranchId, BranchStatement>> = {};
+    for (const [id, v] of Object.entries(rawStatement.branches)) {
+      const take = parseTake(v);
+      if (!take || !isRecord(v) || !BRANCH_BY_ID[id as BranchId]) continue;
+      const cost = (x: unknown): number => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : 0);
+      const net = typeof v.net === "number" && Number.isFinite(v.net) ? v.net : 0;
+      lines[id as BranchId] = { ...take, wages: cost(v.wages), rent: cost(v.rent), utilities: cost(v.utilities), cleaning: cost(v.cleaning), net };
+    }
+    lastStatement = { day: rawStatement.day, branches: lines, net: rawStatement.net };
+  }
+  return { ledger, lastStatement };
 }
 
 /** The clock and today's counters; an old save starts at Senin, day 1, 06:00. */
