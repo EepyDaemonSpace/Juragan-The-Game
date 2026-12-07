@@ -8,7 +8,7 @@
  * and rewards never count.
  */
 
-import { BRANCHES, DISH_BY_ID, type DishId } from "./data";
+import { BRANCHES, BRANCH_BY_ID, DISH_BY_ID, type BranchId, type DishId } from "./data";
 import { branchParams, seatCounts, throughput, unlockedDishes } from "./economy";
 import { TIP_CHANCE, TIP_MULT, dayKey, daysBetween } from "./progression";
 import { earn, fail, incomeBonus, totalIncomePerMin, type ActionResult, type GameState } from "./state";
@@ -28,6 +28,8 @@ export interface Mission {
   readonly reward: number;
   /** For "sell": the dish to sell. */
   readonly dish?: DishId;
+  /** Scope (A2-009): set for guest-based missions, which count only this branch; unset = the whole chain. */
+  readonly branch?: BranchId;
   readonly claimed: boolean;
 }
 
@@ -42,7 +44,11 @@ export interface MissionDay {
 }
 
 /** Progress from play: amounts per metric; `dish` names the dish for "sell". */
-export type PlayProgress = Partial<Record<MissionMetric, number>> & { readonly dish?: DishId };
+/** Progress from play: amounts per metric; `dish` names the dish for "sell"; `branch` is where it happened. */
+export type PlayProgress = Partial<Record<MissionMetric, number>> & { readonly dish?: DishId; readonly branch?: BranchId };
+
+/** Guest-based metrics count in one branch (guests are only simulated where the player is); money and growth count chain-wide. */
+export const BRANCH_METRICS: ReadonlySet<MissionMetric> = new Set(["serve", "rush", "vip", "sell", "tips", "tipMoney"]);
 
 /** Tuning (§8.3, §10.7, §12.6). */
 export const MISSIONS = {
@@ -132,20 +138,29 @@ function shuffle<T>(xs: readonly T[], rand: () => number): T[] {
   return a;
 }
 
-/** The busiest owned branch sets guest rates; income counts every branch. */
-function rates(s: GameState): Rates {
-  let guests = 0;
-  let vipShare = 0;
+/** The branch guest-based missions are set for: the one on screen if owned, else the busiest. */
+function homeBranchOf(s: GameState): BranchId | undefined {
+  if (s.branches[s.activeBranch]) return s.activeBranch;
+  let best: BranchId | undefined;
+  let bestServed = -1;
   for (const def of BRANCHES) {
     const b = s.branches[def.id];
     if (!b) continue;
     const served = throughput(branchParams(b, s.menu, def.id, incomeBonus(s))).served;
-    if (served > guests) {
-      guests = served;
-      const seats = seatCounts(b);
-      vipShare = seats.total > 0 ? seats.vip / seats.total : 0;
+    if (served > bestServed) {
+      bestServed = served;
+      best = def.id;
     }
   }
+  return best;
+}
+
+/** Guest rates from the mission branch (same scope as their progress, A2-009); income counts every branch. */
+function rates(s: GameState, home: BranchId | undefined = homeBranchOf(s)): Rates {
+  const b = home ? s.branches[home] : undefined;
+  const guests = b && home ? throughput(branchParams(b, s.menu, home, incomeBonus(s))).served : 0;
+  const seats = b ? seatCounts(b) : null;
+  const vipShare = seats && seats.total > 0 ? seats.vip / seats.total : 0;
   return {
     guests: Math.max(MISSIONS.floorGuestsPerMin, guests),
     income: Math.max(MISSIONS.floorIncomePerMin, totalIncomePerMin(s)),
@@ -158,6 +173,7 @@ function makeMission(s: GameState, r: Rates, metric: MissionMetric, tier: Missio
   const minutes = MISSIONS.playMinutes[tier];
   const dishes = unlockedDishes(s.menu);
   const dish = metric === "sell" ? dishes[Math.floor(rand() * dishes.length)] : undefined;
+  const branch = BRANCH_METRICS.has(metric) ? homeBranchOf(s) : undefined;
   return {
     metric,
     tier,
@@ -165,6 +181,7 @@ function makeMission(s: GameState, r: Rates, metric: MissionMetric, tier: Missio
     progress: 0,
     reward: Math.max(MISSIONS.rewardFloor, nice(MISSIONS.rewardMinutes * r.income * MISSIONS.moneyMult[tier])),
     ...(dish ? { dish } : {}),
+    ...(branch ? { branch } : {}),
     claimed: false,
   };
 }
@@ -225,6 +242,7 @@ export function recordPlay(s: GameState, p: PlayProgress): GameState {
     const add = p[m.metric] ?? 0;
     if (m.claimed || add <= 0 || m.progress >= m.target) return m;
     if (m.metric === "sell" && m.dish !== p.dish) return m;
+    if (m.branch && m.branch !== p.branch) return m;
     changed = true;
     return { ...m, progress: Math.min(m.target, m.progress + add) };
   });
@@ -287,6 +305,7 @@ export function parseMissionDay(raw: unknown): MissionDay | null {
     if (typeof m.reward !== "number" || !Number.isFinite(m.reward) || m.reward < 0) continue;
     const dish = typeof m.dish === "string" && m.dish in DISH_BY_ID ? (m.dish as DishId) : undefined;
     if (m.metric === "sell" && !dish) continue;
+    const branch = typeof m.branch === "string" && m.branch in BRANCH_BY_ID ? (m.branch as BranchId) : undefined;
     seen.add(m.metric);
     const progress = typeof m.progress === "number" && Number.isFinite(m.progress) ? Math.min(m.target, Math.max(0, m.progress)) : 0;
     missions.push({
@@ -296,6 +315,7 @@ export function parseMissionDay(raw: unknown): MissionDay | null {
       progress,
       reward: m.reward,
       ...(dish ? { dish } : {}),
+      ...(branch ? { branch } : {}),
       claimed: m.claimed === true,
     });
   }

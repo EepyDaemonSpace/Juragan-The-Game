@@ -144,3 +144,23 @@ describe("reroll", () => {
     expect(rerollMission(r.state, swapped.metric)).toMatchObject({ ok: false, reason: "rerollUsed" });
   });
 });
+
+describe("mission scope (A2-009)", () => {
+  it("guest-based missions belong to the branch on screen; money and growth are chain-wide", () => {
+    const g = rollMissionDay({ ...game(), activeBranch: "kemang" }, new Date(2026, 11, 6, 9).getTime());
+    for (const m of g.missions?.missions ?? []) {
+      if (["serve", "rush", "vip", "sell", "tips", "tipMoney"].includes(m.metric)) expect(m.branch).toBe("kemang");
+      else expect(m.branch).toBeUndefined();
+    }
+  });
+
+  it("a branch mission only counts play in its own branch", () => {
+    const g = withDay([serve({ branch: "kemang" })]);
+    expect(recordPlay(g, { serve: 3, branch: "monas" }).missions?.missions[0]?.progress).toBe(0);
+    expect(recordPlay(g, { serve: 3, branch: "kemang" }).missions?.missions[0]?.progress).toBe(3);
+  });
+
+  it("an old mission without a branch still counts play anywhere", () => {
+    expect(recordPlay(withDay([serve()]), { serve: 2, branch: "monas" }).missions?.missions[0]?.progress).toBe(2);
+  });
+});

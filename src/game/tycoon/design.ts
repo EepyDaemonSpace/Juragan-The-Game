@@ -187,62 +187,60 @@ export function saveSignature(s: GameState, branchId: BranchId, name: string): A
   return { ok: true, state: { ...s, signatures: [...(s.signatures ?? []), sig] } };
 }
 
-/** Apply a signature to the current branch. Rooms not present in the branch are skipped. */
+/**
+ * Apply a signature to the current branch: every owned style, every saved table and stove
+ * position that fits, and the decor (bought as placed). Rooms or items the branch doesn't
+ * have are skipped. Each step builds on the state the previous one returned (A2-006), and
+ * every table and stove is restored by index, not just the first (A2-007).
+ */
 export function applySignature(s: GameState, branchId: BranchId, code: string): ActionResult {
-  const b = branch(s, branchId);
-  if (!b) return fail("noBranch");
-  const sig = s.signatures?.find((s) => s.code === code);
+  if (!branch(s, branchId)) return fail("noBranch");
+  const sig = s.signatures?.find((x) => x.code === code);
   if (!sig) return fail("noItem");
   const look = sig.look;
-  let cost = 0;
-  // Apply each component if the room exists in this branch
-  if (look.floors) {
-    for (const [room, id] of Object.entries(look.floors)) {
-      const res = applyStyle(s, branchId, room as DesignRoom, "floor", id);
-      if (res.ok && res.state) cost += res.state.money - s.money;
-    }
+  let state = s;
+  const step = (res: ActionResult): void => {
+    if (res.ok) state = res.state;
+  };
+
+  for (const [room, id] of Object.entries(look.floors ?? {})) step(applyStyle(state, branchId, room as DesignRoom, "floor", id));
+  for (const [room, id] of Object.entries(look.walls ?? {})) step(applyStyle(state, branchId, room as DesignRoom, "wall", id));
+  for (const [room, id] of Object.entries(look.furniture ?? {})) step(applyStyle(state, branchId, room as TableRoom, "furniture", id));
+  if (look.finish) step(applyStyle(state, branchId, "kitchen", "finish", look.finish));
+
+  // tables: the saved spot for each table this branch has, kept only if the whole set is valid
+  for (const [room, saved] of Object.entries(look.tables ?? {}) as [TableRoom, GridPt[]][]) {
+    const b = branch(state, branchId);
+    if (!b) break;
+    const current = tablesFor(b, room);
+    const next = current.map((t, i) => {
+      const p = saved[i];
+      // saved spots are kept exactly (default slots sit off the snap grid); validity is checked below
+      return p ? { x: p.x, y: p.y } : t;
+    });
+    if (next.some((t, i) => tableIssue(room, next, i, t))) continue;
+    const bLook = b.look ?? {};
+    const moved: BranchState = { ...b, look: { ...bLook, tables: { ...bLook.tables, [room]: next } } };
+    state = withLook(state, branchId, b, { ...moved.look, decor: validDecor(moved) ?? [] });
   }
-  if (look.walls) {
-    for (const [room, id] of Object.entries(look.walls)) {
-      const res = applyStyle(s, branchId, room as DesignRoom, "wall", id);
-      if (res.ok && res.state) cost += res.state.money - s.money;
-    }
-  }
-  if (look.furniture) {
-    for (const [room, id] of Object.entries(look.furniture)) {
-      const res = applyStyle(s, branchId, room as TableRoom, "furniture", id);
-      if (res.ok && res.state) cost += res.state.money - s.money;
-    }
-  }
-  if (look.finish) {
-    const res = applyStyle(s, branchId, "kitchen", "finish", look.finish);
-    if (res.ok && res.state) cost += res.state.money - s.money;
-  }
-  // Tables and stoves are layout, applied if rooms exist
-  let newState = s;
-  if (look.tables) {
-    for (const [room, tables] of Object.entries(look.tables)) {
-      const res = moveTable(newState, branchId, room as TableRoom, 0, tables[0] ?? { x: 0, y: 0 });
-      if (res.ok && res.state) newState = res.state;
-    }
-  }
+
+  // stoves: every saved position that fits the stoves this branch has
   if (look.stoves) {
-    const res = moveStove(newState, branchId, 0, look.stoves[0] ?? 0);
-    if (res.ok && res.state) newState = res.state;
-  }
-  // Decor placed if valid
-  if (look.decor) {
-    for (const d of look.decor) {
-      const res = placeDecor(newState, branchId, d.id, { x: d.x, y: d.y });
-      if (res.ok && res.state) newState = res.state;
+    const b = branch(state, branchId);
+    if (b) {
+      const n = stovesFor(b).length;
+      const next = resolveStoves(n, look.stoves.slice(0, n));
+      if (!next.some((x, i) => stoveIssue(next, i, x))) state = withLook(state, branchId, b, { ...(b.look ?? {}), stoves: next });
     }
   }
-  return { ok: true, state: newState };
+
+  for (const d of look.decor ?? []) step(placeDecor(state, branchId, d.id, { x: d.x, y: d.y }));
+  return { ok: true, state };
 }
 
 /** Delete a saved signature. */
 export function deleteSignature(s: GameState, code: string): ActionResult {
   const idx = s.signatures?.findIndex((sig) => sig.code === code) ?? -1;
   if (idx < 0) return fail("noItem");
-  return { ok: true, state: { ...s, signatures: s.signatures!.filter((_, i) => i !== idx) } };
+  return { ok: true, state: { ...s, signatures: s.signatures.filter((_, i) => i !== idx) } };
 }

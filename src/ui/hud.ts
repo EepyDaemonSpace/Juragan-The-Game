@@ -49,9 +49,10 @@ import { formatHours, formatMoney } from "@game/tycoon/format";
 import { GOALS, nextGoal, type GoalId } from "@game/tycoon/goals";
 import { MISSION_METRICS, allDoneBonus, missionDone, type Mission, type MissionMetric } from "@game/tycoon/missions";
 import { branchCount, cityUnlocked, incomeBonus, isVisiting, totalIncomePerMin, type Failure, type GameState } from "@game/tycoon/state";
-import { BURNOUT, eventMods, isEventActive } from "@game/tycoon/disasters";
+import { DisasterType, FATIGUE, eventMods, isEventActive, treatCost } from "@game/tycoon/disasters";
+import { canRestBreak } from "@game/tycoon/staffCare";
 import { branchRating } from "@game/tycoon/rating";
-import { CLOCK, PHASES, WEEKEND, eligibleRushes, gameTime } from "@game/tycoon/calendar";
+import { CLOCK, PHASES, WEEKEND, eligibleRushes, gameTime, phaseAt } from "@game/tycoon/calendar";
 import { RUSH_CHALLENGE, type ChallengeResult, type RushChallenge } from "@game/tycoon/rushChallenge";
 import { SHOP_BY_ID, SHOP_ITEMS, canBuy, itemCash, type ShopItem, type ShopItemId } from "@game/tycoon/shop";
 import { paymentProvider, priceLabel } from "@game/tycoon/payments";
@@ -99,8 +100,8 @@ const GOAL_ICON: Readonly<Record<GoalId, IconName>> = {
   hire_chef: "chef",
   hire_waiter: "waiter",
   serve_25: "guests",
-  decor_1: "design",
-  menu_3: "kopi_susu",
+  decor_1: "interior",
+  dish_star: "star",
   tables_4: "seat",
   tools_3: "tools",
   lot_2: "lot2",
@@ -147,7 +148,9 @@ const MISSION_ICON: Readonly<Record<MissionMetric, IconName>> = {
 
 function missionTitle(m: Mission): string {
   const money = m.metric === "earn" || m.metric === "tipMoney";
-  return fmt(S().mission[m.metric], { n: money ? formatMoney(m.target) : m.target, dish: m.dish ? DISH_BY_ID[m.dish].name : "" });
+  const title = fmt(S().mission[m.metric], { n: money ? formatMoney(m.target) : m.target, dish: m.dish ? DISH_BY_ID[m.dish].name : "" });
+  // guest-based missions count in one branch only (A2-009), so the card says which
+  return m.branch ? fmt(S().ui.missionAt, { title, branch: BRANCH_BY_ID[m.branch].name }) : title;
 }
 
 /** Changes when a mission is claimed, rerolled or replaced, or the path step moves: the Misi tab is rebuilt. */
@@ -371,6 +374,15 @@ export class Hud {
       const s = S().ui;
       this.toast(fmt(s.eventStarted, { title: s.eventBurnoutTitle, branch: BRANCH_BY_ID[branchId].name }), "error");
       playSfx("deny");
+      this.refresh();
+    });
+    on("cloud-loaded", () => {
+      this.toast(S().ui.cloudLoaded, "info");
+      this.showPendingOffline();
+      this.refresh();
+    });
+    on("fatigue", ({ branchId, level }) => {
+      this.toast(fmt(S().ui.fatigueWarn, { branch: BRANCH_BY_ID[branchId].name, pct: level }), "info");
       this.refresh();
     });
     on("star-up", ({ dish, stars }) => {
@@ -719,25 +731,70 @@ export class Hud {
     }
   }
 
-  /** The event running in the branch on screen: what it does, how long, and how to answer it. */
+  /**
+   * The branch's staff state (gameplay-loop.md §10.3.1): a burnout or a rotating break with its
+   * time left, or a fatigue warning. Says honestly whether the kitchen is the bottleneck and
+   * offers only the responses that can be used now (never "hire" when chefs are at the cap).
+   */
   private renderEvent(g: GameState): void {
     const now = Date.now();
-    const e = g.activeDisasters.find((x) => x.branchId === g.activeBranch && isEventActive(x, now));
-    this.eventBanner.hidden = !e;
-    if (!e) return;
     const s = S().ui;
-    if (this.eventBanner.dataset.type !== e.type) {
-      this.eventBanner.dataset.type = e.type;
-      // the fix line is dropped on phones to keep the restaurant in view; it stays as the tooltip
-      this.eventBanner.title = s.eventBurnoutFix;
+    const b = g.branches[g.activeBranch];
+    const e = g.activeDisasters.find((x) => x.branchId === g.activeBranch && isEventActive(x, now));
+    const fatigue = Math.round(g.kitchenFatigue[g.activeBranch] ?? 0);
+    const warn = !e && b && fatigue >= (FATIGUE.warnAt[0] ?? 70);
+    this.eventBanner.hidden = !e && !warn;
+    if (!b || (!e && !warn)) {
+      this.eventKey = "";
+      return;
+    }
+    const burnout = e?.type === DisasterType.STAFF_BURNOUT;
+    const onBreak = e?.type === DisasterType.STAFF_BREAK;
+    const live = eventMods(g.activeDisasters, g.activeBranch, now);
+    const t = throughput(branchParams(b, g.menu, g.activeBranch, incomeBonus(g), { ...live, arrivals: live.arrivals * CLOCK.traffic[phaseAt(g.worldMinutes)] }));
+    const tight = t.bottleneck === "kitchen";
+    const roomForChef = b.chefs < staffCap("chef", b);
+    const canBreak = canRestBreak(g, g.activeBranch, now);
+    const cost = treatCost(ratePerMin(b, g.menu, g.activeBranch, incomeBonus(g)));
+    const key = [e?.type ?? "warn", e?.treated, tight, roomForChef, canBreak, formatMoney(cost), lang()].join("|");
+    if (key !== this.eventKey) {
+      this.eventKey = key;
+      const pct = Math.round((1 - (e ? live.cookSpeed : 1)) * 100);
+      let title = s.eventBurnoutTitle;
+      let line = `${escapeHtml(fmt(s.eventBurnoutEffect, { pct }))} · <span data-event-left></span>`;
+      let fix = roomForChef ? s.eventBurnoutFix : s.eventBurnoutFixFull;
+      if (onBreak) {
+        title = s.eventBreakTitle;
+        fix = s.eventBreakFix;
+      } else if (!e) {
+        title = fmt(s.fatigueTitle, { pct: fatigue });
+        line = escapeHtml(s.fatigueFix);
+        fix = "";
+      }
+      const note = burnout ? `<small class="hud-event__note">${escapeHtml(tight ? s.eventBurnoutTight : s.eventBurnoutLoose)}</small>` : "";
+      const actions = [
+        !onBreak && canBreak ? `<button type="button" class="hud-event__btn" data-action="staff-break">${escapeHtml(s.actionBreak)}</button>` : "",
+        burnout && !e?.treated
+          ? `<button type="button" class="hud-event__btn" data-action="staff-treat"${g.money < cost ? " disabled" : ""}>${escapeHtml(fmt(s.actionTreat, { cost: formatMoney(cost) }))}</button>`
+          : "",
+      ].join("");
+      this.eventBanner.title = fix;
+      this.eventBanner.classList.toggle("has-actions", actions !== "");
       this.eventBanner.innerHTML = `${badge("staff", "hud-event__icon")}
-        <span class="hud-event__text"><b>${escapeHtml(s.eventBurnoutTitle)}</b>
-        <small>${escapeHtml(fmt(s.eventBurnoutEffect, { pct: Math.round((1 - BURNOUT.cookSpeedMult) * 100) }))} · <span data-event-left></span></small>
-        <small class="hud-event__fix">${escapeHtml(s.eventBurnoutFix)}</small></span>`;
+        <span class="hud-event__text"><b data-event-title>${escapeHtml(title)}</b>
+        <small>${line}</small>${note}
+        ${fix ? `<small class="hud-event__fix">${escapeHtml(fix)}</small>` : ""}
+        ${actions ? `<span class="hud-event__actions">${actions}</span>` : ""}</span>`;
+    }
+    if (!e) {
+      setText(this.eventBanner.querySelector("[data-event-title]"), fmt(s.fatigueTitle, { pct: fatigue }));
+      return;
     }
     const left = Math.max(0, Math.ceil((e.endsAt - now) / 1000));
     setText(this.eventBanner.querySelector("[data-event-left]"), fmt(s.eventLeft, { time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` }));
   }
+
+  private eventKey = "";
 
   /** Banner shown while looking around a location you don't own. */
   private refreshVisit(g: GameState, visiting: boolean): void {
@@ -905,6 +962,12 @@ export class Hud {
           playSfx("goal");
           this.toast(s.goalDone, "good");
         }
+        break;
+      case "staff-break":
+        if (store.restBreak()) playSfx("click");
+        break;
+      case "staff-treat":
+        if (store.treatTeam()) playSfx("coin");
         break;
       case "challenge-tier": {
         const tier = (["mudah", "sedang", "sulit"] as const).find((x) => x === id);
@@ -1176,6 +1239,7 @@ export class Hud {
         ];
         const max = Math.max(1, ...rows.map((r) => r[2]));
         const firstMissing = missingToOpen(b)[0];
+        const fatigue = Math.round(g.kitchenFatigue[g.activeBranch] ?? 0);
         const tips: Record<typeof t.bottleneck, string> = {
           closed: fmt(s.ui.tipClosed, { what: firstMissing ? s.missing[firstMissing] : s.ui.addDish }),
           arrivals: s.ui.tipArrivals,
@@ -1195,6 +1259,11 @@ export class Hud {
             </div>`,
             )
             .join("")}
+          <div class="hud-flow__row hud-flow__fatigue ${fatigue >= (FATIGUE.warnAt[0] ?? 70) ? "is-bottleneck" : ""}">
+            <span class="hud-flow__label">${icon("chef")}${escapeHtml(s.ui.fatigueLabel)}</span>
+            <div class="hud-flow__bar"><i style="width:${fatigue}%"></i></div>
+            <b>${fatigue}%</b>
+          </div>
           <p class="hud-flow__tip">${escapeHtml(tips[t.bottleneck])}</p>`;
       },
     });
@@ -1358,7 +1427,7 @@ export class Hud {
     c.btn.dataset.id = m.metric;
     let reroll: HTMLButtonElement | null = null;
     if (!rerolled) {
-      reroll = el("button", "hud-card__reroll", escapeHtml(s.ui.reroll)) as HTMLButtonElement;
+      reroll = el("button", "hud-card__reroll", escapeHtml(s.ui.reroll));
       reroll.type = "button";
       reroll.dataset.action = "reroll-mission";
       reroll.dataset.id = m.metric;

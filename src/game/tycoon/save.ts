@@ -42,9 +42,11 @@ const SAVE_KEY = "warung-mimpi:tycoon:v1";
  * v3: added `missions` (today's Misi Harian with targets, progress and claimed flags).
  * v4: branch `satisfaction` replaced by `reviews` (the last guest reviews; rating.ts).
  * v5: added the game clock `worldMinutes` and today's `dayStats` (calendar.ts).
+ * v6: added `kitchenFatigue` per branch; events may carry `cookSpeed` and `treated` (§10.3.1).
+ * v7: added `level10PlaySec`, the speed board's play-time clock (JUR-022).
  * Older saves parse through the same validators: missing fields take their defaults.
  */
-export const TYCOON_SAVE_VERSION = 5;
+export const TYCOON_SAVE_VERSION = 7;
 
 interface SaveFile {
   readonly version: number;
@@ -215,6 +217,9 @@ export function parseState(raw: unknown, now: number = Date.now()): GameState {
     nextEventCheckAt: num(raw.nextEventCheckAt, now, 0, Number.MAX_SAFE_INTEGER),
     missions: parseMissionDay(raw.missions),
     ...parseClock(raw.worldMinutes, raw.dayStats),
+    kitchenFatigue: parseFatigue(raw.kitchenFatigue, branches),
+    // unknown for saves from before v7: those never post a speed time (they can't prove one)
+    level10PlaySec: typeof raw.level10PlaySec === "number" && Number.isFinite(raw.level10PlaySec) && raw.level10PlaySec >= 0 ? raw.level10PlaySec : null,
   };
 }
 
@@ -235,6 +240,16 @@ function parseClock(rawMinutes: unknown, rawStats: unknown): Pick<GameState, "wo
   };
 }
 
+/** Fatigue 0–100 for owned branches only. */
+function parseFatigue(raw: unknown, branches: Partial<Record<BranchId, BranchState>>): Partial<Record<BranchId, number>> {
+  if (!isRecord(raw)) return {};
+  const out: Partial<Record<BranchId, number>> = {};
+  for (const [id, v] of Object.entries(raw)) {
+    if (branches[id as BranchId] && typeof v === "number" && Number.isFinite(v)) out[id as BranchId] = Math.min(100, Math.max(0, v));
+  }
+  return out;
+}
+
 const EVENT_TYPES: ReadonlySet<string> = new Set(Object.values(DisasterType));
 
 /** Events still running, of a known type, in a branch the player owns. Old event kinds are dropped. */
@@ -253,7 +268,11 @@ function parseEvents(raw: unknown, branches: Partial<Record<BranchId, BranchStat
         Number.isFinite(e.endsAt) &&
         e.endsAt > now,
     )
-    .map((e) => ({ type: e.type, branchId: e.branchId, triggeredAt: e.triggeredAt, endsAt: e.endsAt }));
+    .map((e) => {
+      const r = e as unknown as Record<string, unknown>;
+      const speed = typeof r.cookSpeed === "number" && Number.isFinite(r.cookSpeed) ? Math.min(1, Math.max(0.1, r.cookSpeed)) : undefined;
+      return { type: e.type, branchId: e.branchId, triggeredAt: e.triggeredAt, endsAt: e.endsAt, ...(speed !== undefined ? { cookSpeed: speed } : {}), ...(r.treated === true ? { treated: true } : {}) };
+    });
 }
 
 function parseCooldowns(raw: unknown, now: number): Record<string, number> {

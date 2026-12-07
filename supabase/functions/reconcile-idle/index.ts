@@ -1,13 +1,14 @@
 // deno-lint-ignore-file no-explicit-any
 /**
- * reconcile-idle Edge Function.
- * Spec: blueprint/08_BACKEND.md §7
+ * reconcile-idle Edge Function — STUB, NOT ANTI-CHEAT (A2-003).
  *
- * Called by the client on sign-in and on every shift-end to independently
- * verify stats deltas. Overwrites client-reported stats if they exceed the
- * server-computed legitimate maximum.
+ * Intended to verify stats deltas server-side. Today it only clamps values the client
+ * reports with simple maximum deltas; it does not replay the game economy, and the
+ * client does not call it. Nothing in the game relies on it, and every leaderboard is
+ * labelled casual (unverified) until real server validation exists
+ * (design/gdd/gameplay-loop.md §0.1 G, §12.7).
  *
- * Runs on Supabase's Deno runtime. This is a stub — the math is minimal.
+ * Runs on Supabase's Deno runtime.
  */
 
 import { createClient } from "jsr:@supabase/supabase-js@2";

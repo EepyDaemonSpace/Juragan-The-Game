@@ -220,7 +220,7 @@ export class DesignPanel {
       case "design-copy-code": {
         const code = target.dataset.code ?? "";
         if (code) {
-          navigator.clipboard.writeText(code);
+          void navigator.clipboard.writeText(code);
           playSfx("click");
         }
         break;

@@ -11,7 +11,7 @@ import {
   ambienceMult,
   decorCharm,
 } from "@game/tycoon/designCatalog";
-import { applyStyle, buyStyle, moveDecor, moveStove, moveTable, placeDecor, removeDecor, resetLayout, styleOwned } from "@game/tycoon/design";
+import { applySignature, applyStyle, buyStyle, moveDecor, moveStove, moveTable, placeDecor, removeDecor, resetLayout, saveSignature, styleOwned } from "@game/tycoon/design";
 import { emptyBranch, branchParams, type BranchState } from "@game/tycoon/economy";
 import {
   TABLE_ROWS,
@@ -259,5 +259,43 @@ describe("styles", () => {
         expect(a.y1).toBeLessThan(b.y0);
       }
     }
+  });
+});
+
+describe("signatures (A2-006, A2-007)", () => {
+  it("applying a signature restores every style and every table and stove position", () => {
+    let s = game();
+    // two tables away from their default spots
+    s = ok(moveTable(s, "kemang", "dining", 0, { x: 11.1, y: 11.5 }));
+    const original = tablesFor(s.branches.kemang as BranchState, "dining")[1];
+    for (let x = 1; x <= 12 && tablesFor(s.branches.kemang as BranchState, "dining")[1]?.x === original?.x; x += 0.5) {
+      for (const y of TABLE_ROWS.dining) {
+        const r = moveTable(s, "kemang", "dining", 1, { x, y });
+        if (r.ok && (x !== original?.x || y !== original?.y)) {
+          s = r.state;
+          break;
+        }
+      }
+    }
+    s = ok(moveStove(s, "kemang", 4, 7));
+    // a bought floor and wall on the dining room
+    const floor = FLOOR_STYLES.find((f) => f.place === "indoor" && f.price > 0);
+    const wall = WALL_STYLES.find((w) => w.price > 0);
+    if (!floor || !wall) throw new Error("catalog needs priced styles");
+    s = ok(buyStyle(s, "floor", floor.id));
+    s = ok(applyStyle(s, "kemang", "dining", "floor", floor.id));
+    s = ok(buyStyle(s, "wall", wall.id));
+    s = ok(applyStyle(s, "kemang", "dining", "wall", wall.id));
+    s = ok(saveSignature(s, "kemang", "Gaya saya"));
+    const saved = s.branches.kemang as BranchState;
+    const code = s.signatures[0]?.code ?? "";
+
+    // the same branch with the default look, keeping the owned styles and the signature
+    const fresh: GameState = { ...s, branches: { kemang: bigBranch() } };
+    const applied = ok(applySignature(fresh, "kemang", code)).branches.kemang as BranchState;
+    expect(tablesFor(applied, "dining")).toEqual(tablesFor(saved, "dining"));
+    expect(stovesFor(applied)).toEqual(stovesFor(saved));
+    expect(applied.look?.floors?.dining).toBe(floor.id);
+    expect(applied.look?.walls?.dining).toBe(wall.id);
   });
 });

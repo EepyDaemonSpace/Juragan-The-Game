@@ -5,6 +5,7 @@
  */
 
 import { BRANCHES, BRANCH_BY_ID, cityReleased, featureReleased, type CityId, type Feature } from "./data";
+import { dishStars } from "./progression";
 import { level, type BranchState } from "./economy";
 import type { GameState } from "./state";
 
@@ -15,7 +16,7 @@ export type GoalId =
   | "hire_waiter"
   | "serve_25"
   | "decor_1"
-  | "menu_3"
+  | "dish_star"
   | "tables_4"
   | "tools_3"
   | "lot_2"
@@ -62,8 +63,14 @@ export const GOALS: readonly Goal[] = [
   { id: "hire_waiter", reward: 3_000, done: (s) => anyBranch(s, (b) => b.waiters >= 1) },
   { id: "serve_25", reward: 10_000, done: (s) => s.customersServed >= 25 },
   // first taste of making the warung your own (design/GAME_DESIGN.md §3)
-  { id: "decor_1", reward: 20_000, feature: "design", done: (s) => Object.values(s.branches).some((b) => (b?.look?.decor?.length ?? 0) >= 1) },
-  { id: "menu_3", reward: 15_000, done: (s) => Object.values(s.menu).filter((v) => (v ?? 0) > 0).length >= 3 },
+  // while Design is gated, a first interior level stands in for the first decor item (JUR-024)
+  {
+    id: "decor_1",
+    reward: 20_000,
+    done: (s) => anyBranch(s, (b) => (b.look?.decor?.length ?? 0) >= 1 || (!featureReleased("design") && level(b, "interior") >= 1)),
+  },
+  // was "add a third dish", which lowered income while dish choice averages the bill (P-3, JUR-024)
+  { id: "dish_star", reward: 15_000, done: (s) => Object.values(s.menu).some((lvl) => dishStars(lvl ?? 0) >= 1) },
   { id: "tables_4", reward: 25_000, done: (s) => anyBranch(s, (b) => level(b, "dining") >= 4) },
   { id: "tools_3", reward: 60_000, done: (s) => anyBranch(s, (b) => level(b, "tools") >= 3) },
   { id: "lot_2", reward: 120_000, done: (s) => anyBranch(s, (b) => b.lots >= 2) },

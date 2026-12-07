@@ -4,42 +4,97 @@
  * the result once, so no update can overwrite another.
  */
 
-import { BRANCHES } from "./data";
-import { EVENT_CHECK_MS, EVENT_COOLDOWN_MS, checkStaffBurnout, cooldownKey, isEventActive, type DisasterEvent } from "./disasters";
+import { BRANCHES, type BranchId } from "./data";
+import { CLOCK, phaseAt } from "./calendar";
+import {
+  DisasterType,
+  EVENT_COOLDOWN_MS,
+  FATIGUE,
+  cooldownKey,
+  crossedWarning,
+  eventMods,
+  isEventActive,
+  nextFatigue,
+  startBurnout,
+  type DisasterEvent,
+} from "./disasters";
+import { branchParams, level, throughput } from "./economy";
 import { rollMissionDay } from "./missions";
-import type { GameState } from "./state";
+import { incomeBonus, type GameState } from "./state";
 
 /** Seconds of simulated time between system ticks (`SAT_TICK_SEC`, §12.6). */
 export const SYSTEM_TICK_SEC = 5;
+
+/** Kitchen load measured in the branch on screen over the last tick (busy chef time ÷ chef time). */
+export interface LiveLoad {
+  readonly branch: BranchId;
+  readonly load: number;
+}
+
+export interface FatigueWarning {
+  readonly branchId: BranchId;
+  readonly level: number;
+}
 
 export interface SystemsResult {
   readonly state: GameState;
   /** Events that began on this tick, for the HUD to announce. */
   readonly started: readonly DisasterEvent[];
+  /** Fatigue warnings crossed on this tick (§10.3.1). */
+  readonly warnings: readonly FatigueWarning[];
 }
 
-export function advanceSystems(s: GameState, now: number, rand: () => number): SystemsResult {
+/** A branch off screen: served ÷ kitchen capacity at the current phase traffic (§10.3.1). */
+function analyticLoad(g: GameState, id: BranchId, now: number): number {
+  const b = g.branches[id];
+  if (!b) return 0;
+  const ev = eventMods(g.activeDisasters, id, now);
+  const p = branchParams(b, g.menu, id, incomeBonus(g), { ...ev, arrivals: ev.arrivals * CLOCK.traffic[phaseAt(g.worldMinutes)] });
+  const t = throughput(p);
+  return t.kitchen > 0 ? Math.min(1, t.served / t.kitchen) : 0;
+}
+
+export function advanceSystems(s: GameState, now: number, _rand: () => number, live?: LiveLoad): SystemsResult {
   // a new Misi Harian set at local midnight (only when the date changed)
   let g = rollMissionDay(s, now);
 
-  // ended events leave, and start their cooldown
+  // ended events leave; a burnout leaves the meter low, other events start a cooldown
   const ended = g.activeDisasters.filter((e) => !isEventActive(e, now));
   if (ended.length > 0) {
     const cooldowns = { ...g.eventCooldownUntil };
-    for (const e of ended) cooldowns[cooldownKey(e.branchId, e.type)] = e.endsAt + EVENT_COOLDOWN_MS;
-    g = { ...g, activeDisasters: g.activeDisasters.filter((e) => isEventActive(e, now)), eventCooldownUntil: cooldowns };
+    const fatigue = { ...g.kitchenFatigue };
+    for (const e of ended) {
+      if (e.type === DisasterType.STAFF_BURNOUT) fatigue[e.branchId] = e.treated ? 0 : FATIGUE.afterBurnout;
+      else if (e.type !== DisasterType.STAFF_BREAK) cooldowns[cooldownKey(e.branchId, e.type)] = e.endsAt + EVENT_COOLDOWN_MS;
+    }
+    g = { ...g, activeDisasters: g.activeDisasters.filter((e) => isEventActive(e, now)), eventCooldownUntil: cooldowns, kitchenFatigue: fatigue };
   }
 
-  // roll for new events once per interval, at most one active per branch
+  // kitchen fatigue: fills only with real work; burnout when it is full (§10.3.1)
   const started: DisasterEvent[] = [];
-  if (now >= g.nextEventCheckAt) {
-    for (const def of BRANCHES) {
-      const b = g.branches[def.id];
-      if (!b || g.activeDisasters.some((e) => e.branchId === def.id)) continue;
-      const e = checkStaffBurnout(b, def.id, now, rand);
-      if (e && now >= (g.eventCooldownUntil[cooldownKey(def.id, e.type)] ?? 0)) started.push(e);
-    }
-    g = { ...g, activeDisasters: [...g.activeDisasters, ...started], nextEventCheckAt: now + EVENT_CHECK_MS };
+  const warnings: FatigueWarning[] = [];
+  const fatigue = { ...g.kitchenFatigue };
+  let changed = false;
+  for (const def of BRANCHES) {
+    const b = g.branches[def.id];
+    if (!b) continue;
+    const burning = g.activeDisasters.some((e) => e.branchId === def.id && e.type === DisasterType.STAFF_BURNOUT);
+    if (burning) continue; // the meter waits at full until the burnout ends
+    const before = fatigue[def.id] ?? 0;
+    const load = live && live.branch === def.id ? live.load : analyticLoad(g, def.id, now);
+    const after = b.chefs > 0 ? nextFatigue(before, load, SYSTEM_TICK_SEC, level(b, "staffroom")) : 0;
+    if (after === before) continue;
+    changed = true;
+    fatigue[def.id] = after;
+    const warn = crossedWarning(before, after);
+    if (warn !== null && after < FATIGUE.max) warnings.push({ branchId: def.id, level: warn });
+    if (after >= FATIGUE.max) started.push(startBurnout(def.id, now));
+  }
+  if (changed) g = { ...g, kitchenFatigue: fatigue };
+  if (started.length > 0) {
+    // a running break gives way to the burnout it couldn't prevent
+    const startedIn = new Set(started.map((e) => e.branchId));
+    g = { ...g, activeDisasters: [...g.activeDisasters.filter((e) => !startedIn.has(e.branchId)), ...started] };
   }
 
   // drop cooldowns that have passed so the save stays small
@@ -48,5 +103,5 @@ export function advanceSystems(s: GameState, now: number, rand: () => number): S
     g = { ...g, eventCooldownUntil: Object.fromEntries(Object.entries(g.eventCooldownUntil).filter(([, until]) => until > now)) };
   }
 
-  return { state: g, started };
+  return { state: g, started, warnings };
 }

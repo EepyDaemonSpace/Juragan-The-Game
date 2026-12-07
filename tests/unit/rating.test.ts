@@ -103,5 +103,7 @@ describe("walk-outs in the sim", () => {
     const paid = run(sim, 90).filter((e): e is Extract<SimEvent, { type: "paid" }> => e.type === "paid");
     expect(paid.length).toBeGreaterThan(0);
     for (const p of paid) expect(p.review).toBeGreaterThanOrEqual(4);
+    // the payment is the completed customer: it names the dish sold (JUR-019)
+    for (const p of paid) expect(p.dish).toBe("es_teh");
   });
 });

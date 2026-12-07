@@ -76,7 +76,8 @@ export interface Agent {
 }
 
 export type SimEvent =
-  | { readonly type: "paid"; readonly amount: number; readonly x: number; readonly y: number; readonly vip?: boolean; readonly review?: number }
+  /** A guest paid: the one completed-customer event, which drives sales, dish stats and reviews (§0.1 D). */
+  | { readonly type: "paid"; readonly amount: number; readonly x: number; readonly y: number; readonly vip?: boolean; readonly review?: number; readonly dish?: DishId }
   /** A seated guest gave up waiting: no payment, a 1★ review (gameplay-loop.md §5.5). */
   | { readonly type: "walkout"; readonly x: number; readonly y: number; readonly vip: boolean }
   /** A guest waiting at the door for a seat gave up: no payment, no review (§5.5 "turned away"). */
@@ -228,7 +229,9 @@ export class RestaurantSim {
    */
   restore(s: SimSnapshot): boolean {
     const seats = new Set(this.cfg.seats.map((x) => x.id));
-    if (!Array.isArray(s.agents) || !Number.isFinite(s.nextId)) return false;
+    // checked through `unknown`: Array.isArray on a readonly array narrows it to any[]
+    const raw: { readonly agents: unknown } = s;
+    if (!Array.isArray(raw.agents) || !Number.isFinite(s.nextId)) return false;
     const seated = (a: Agent): boolean => a.kind === "guest" && a.guestState !== "leaving" && a.guestState !== "queued";
     if (s.agents.some((a) => seated(a) && (!a.seatId || !seats.has(a.seatId)))) return false;
     this.agents.clear();
@@ -646,7 +649,7 @@ export class RestaurantSim {
             const amount = guestBill(price, this.cfg.params, seat?.vip ?? false);
             const stars = a.dish ? (this.cfg.dishStars?.[a.dish] ?? 0) : 0;
             const review = reviewStars(guestSatisfaction(a.waited ?? 0, a.patience ?? GUESTS.patienceSec, stars));
-            events.push({ type: "paid", amount, x: a.x, y: a.y, vip: seat?.vip ?? false, review });
+            events.push({ type: "paid", amount, x: a.x, y: a.y, vip: seat?.vip ?? false, review, ...(a.dish ? { dish: a.dish } : {}) });
           }
           if (a.seatId) this.occupied.delete(a.seatId);
           a.guestState = "leaving";

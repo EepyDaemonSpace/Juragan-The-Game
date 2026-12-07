@@ -1,6 +1,10 @@
 /**
- * Leaderboard and statistics client functions for Juragan.
- * Syncs player progress to global leaderboards and tracks statistics.
+ * Leaderboard client functions for Juragan.
+ *
+ * These boards are **casual**: scores come from the player's own device and the
+ * database only checks that a row belongs to its player, not that the score is real
+ * (JUR-021, A2-002). The UI labels them as unverified. Competitive boards need
+ * server-verified scores first (design/gdd/gameplay-loop.md §0.1 G, §12.7).
  */
 
 import { getSupabase } from "./client";
@@ -89,14 +93,14 @@ export async function fetchLeaderboard(
   // Fetch user's own entry if authenticated
   let userEntry: LeaderboardEntry | null = null;
   if (user) {
-    const { data: userData } = await supabase
+    const mine = await supabase
       .from("leaderboards")
       .select("*")
       .eq("board_type", boardType)
       .eq("user_id", user.id)
       .maybeSingle();
 
-    userEntry = userData as LeaderboardEntry | null;
+    userEntry = mine.data as LeaderboardEntry | null;
   }
 
   return { entries, userEntry };
@@ -105,7 +109,7 @@ export async function fetchLeaderboard(
 /**
  * Sync game state to leaderboards (debounced, call on save or milestone).
  */
-export async function syncLeaderboards(state: GameState, sessionStartedAt: number): Promise<void> {
+export async function syncLeaderboards(state: GameState): Promise<void> {
   const supabase = getSupabase();
   if (!supabase || !state.profile) return;
 
@@ -115,9 +119,9 @@ export async function syncLeaderboards(state: GameState, sessionStartedAt: numbe
   // Lifetime board: total reputation (lifetime earned)
   await updateLeaderboard("lifetime", state.lifetimeEarned, displayName, { level });
 
-  // Speed board: minutes to reach level 10 (only record once)
-  if (level >= 10) {
-    const minutesToLevel10 = Math.floor((Date.now() - sessionStartedAt) / 60_000);
+  // Speed board: minutes of play to first reach level 10, recorded once (JUR-022)
+  if (state.level10PlaySec !== null) {
+    const minutesToLevel10 = Math.max(1, Math.round(state.level10PlaySec / 60));
     // Only update if we don't have a speed entry yet or this is faster
     const userId = (await supabase.auth.getUser()).data.user?.id;
     if (!userId) return;

@@ -35,7 +35,7 @@ function fullState(): GameState {
       dishesMastered: 1,
     },
     sessionStartedAt: NOW - 3_600_000,
-    activeDisasters: [{ type: DisasterType.STAFF_BURNOUT, branchId: "kemang", triggeredAt: NOW - 1_000, endsAt: NOW + 60_000 }],
+    activeDisasters: [{ type: DisasterType.STAFF_BURNOUT, branchId: "kemang", triggeredAt: NOW - 1_000, endsAt: NOW + 60_000, treated: true }],
     eventCooldownUntil: { "kemang:staff_burnout": NOW + 120_000 },
     nextEventCheckAt: NOW + 30_000,
     missions: {
@@ -49,6 +49,8 @@ function fullState(): GameState {
     },
     worldMinutes: 8_140,
     dayStats: { day: 6, served: 40, earned: 120_000, walkouts: 2 },
+    kitchenFatigue: { kemang: 72.5 },
+    level10PlaySec: 1_800,
   };
 }
 

@@ -190,6 +190,17 @@ interface Strings {
     readonly eventBurnoutTitle: string;
     readonly eventBurnoutEffect: string;
     readonly eventBurnoutFix: string;
+    readonly eventBurnoutFixFull: string;
+    readonly eventBurnoutTight: string;
+    readonly eventBurnoutLoose: string;
+    readonly eventBreakTitle: string;
+    readonly eventBreakFix: string;
+    readonly fatigueTitle: string;
+    readonly fatigueFix: string;
+    readonly fatigueWarn: string;
+    readonly fatigueLabel: string;
+    readonly actionBreak: string;
+    readonly actionTreat: string;
     readonly eventLeft: string;
     readonly eventStarted: string;
     readonly localSaveFailed: string;
@@ -207,6 +218,8 @@ interface Strings {
     readonly pathStep: string;
     readonly pathDone: string;
     readonly walkoutPop: string;
+    readonly cloudLoaded: string;
+    readonly missionAt: string;
     readonly ratingChip: string;
     readonly ratingAbout: string;
     readonly turnedAwayPop: string;
@@ -265,6 +278,7 @@ interface Strings {
   readonly board: {
     readonly tabs: Readonly<Record<BoardType, string>>;
     readonly about: Readonly<Record<BoardType, string>>;
+    readonly casual: string;
     readonly loading: string;
     readonly empty: string;
     readonly offline: string;
@@ -521,7 +535,18 @@ const id: Strings = {
     tapToOpen: "ketuk untuk membuka cabang",
     eventBurnoutTitle: "Staf kelelahan",
     eventBurnoutEffect: "Masak {pct}% lebih lambat",
-    eventBurnoutFix: "Tambah koki agar beban terbagi, atau tunggu sampai pulih.",
+    eventBurnoutFix: "Istirahatkan bergantian, traktir tim, atau tambah koki.",
+    eventBurnoutFixFull: "Dapur sudah penuh: istirahatkan bergantian atau traktir tim.",
+    eventBurnoutTight: "Dapur jadi hambatan sekarang.",
+    eventBurnoutLoose: "Dapur masih longgar: efeknya kecil.",
+    eventBreakTitle: "Koki istirahat bergantian",
+    eventBreakFix: "Kelelahan sudah turun; dapur kembali normal setelah istirahat.",
+    fatigueTitle: "Koki mulai lelah · {pct}%",
+    fatigueFix: "Dapur sibuk terus. Beri istirahat sebelum mereka kelelahan.",
+    fatigueWarn: "Koki di {branch} mulai lelah ({pct}%)",
+    fatigueLabel: "Lelah dapur",
+    actionBreak: "Istirahat 30 dtk",
+    actionTreat: "Traktir tim · {cost}",
     eventLeft: "sisa {time}",
     eventStarted: "{title} di {branch}!",
     localSaveFailed: "Gagal menyimpan di perangkat ini. Kami coba lagi otomatis.",
@@ -539,6 +564,8 @@ const id: Strings = {
     pathStep: "Langkah {n} / {total}",
     pathDone: "Semua langkah Jalan Juragan selesai!",
     walkoutPop: "😠 Kelamaan!",
+    cloudLoaded: "Simpanan online yang lebih baru sudah dimuat.",
+    missionAt: "{title} di {branch}",
     ratingChip: "★ {r}",
     turnedAwayPop: "🚪 Penuh!",
     challengeGoal: "Layani {n} tamu sebelum ramai selesai, maksimal {w} tamu pergi",
@@ -601,8 +628,8 @@ const id: Strings = {
     hire_chef: "Rekrut seorang koki",
     hire_waiter: "Rekrut pelayan dan buka pintu",
     serve_25: "Layani 25 tamu",
-    decor_1: "Hias warungmu: taruh 1 hiasan (menu Desain)",
-    menu_3: "Tambahkan menu ketiga",
+    decor_1: "Percantik warungmu: bangun interior Lv 1",
+    dish_star: "Naikkan satu menu ke ★1 (level 5)",
     tables_4: "Perbesar ruang makan jadi 4 meja",
     tools_3: "Tingkatkan peralatan dapur ke level 3",
     lot_2: "Beli Lahan Timur",
@@ -644,6 +671,9 @@ const id: Strings = {
     badSpot: "Tidak bisa ditaruh di situ",
     noItem: "Barang itu tidak ada",
     rerollUsed: "Ganti misi sudah dipakai hari ini",
+    notTired: "Koki belum lelah",
+    onBreak: "Koki sedang istirahat",
+    treated: "Tim sudah ditraktir",
   },
   missing: {
     kitchen: "Bangun dapur",
@@ -712,6 +742,7 @@ const id: Strings = {
   },
   board: {
     tabs: { lifetime: "Terkaya", speed: "Tercepat Lv 10", weekly: "Minggu ini" },
+    casual: "Papan santai: skor dari perangkat pemain, belum diverifikasi server.",
     about: {
       lifetime: "Total pendapatan sepanjang masa.",
       speed: "Waktu tersingkat sampai mencapai Lv 10.",
@@ -1008,7 +1039,18 @@ const en: Strings = {
     tapToOpen: "tap to open a branch",
     eventBurnoutTitle: "Staff burnout",
     eventBurnoutEffect: "Cooking {pct}% slower",
-    eventBurnoutFix: "Hire another chef to share the load, or wait it out.",
+    eventBurnoutFix: "Rotate breaks, treat the team, or hire another chef.",
+    eventBurnoutFixFull: "The kitchen is full: rotate breaks or treat the team.",
+    eventBurnoutTight: "The kitchen is the bottleneck right now.",
+    eventBurnoutLoose: "The kitchen has room to spare: little effect for now.",
+    eventBreakTitle: "Chefs taking turns to rest",
+    eventBreakFix: "Fatigue is already down; the kitchen is back to normal after the break.",
+    fatigueTitle: "Chefs getting tired · {pct}%",
+    fatigueFix: "The kitchen has been flat out. Give them a break before they burn out.",
+    fatigueWarn: "Chefs at {branch} are getting tired ({pct}%)",
+    fatigueLabel: "Kitchen fatigue",
+    actionBreak: "Break 30s",
+    actionTreat: "Treat the team · {cost}",
     eventLeft: "{time} left",
     eventStarted: "{title} at {branch}!",
     localSaveFailed: "Couldn't save on this device. Retrying automatically.",
@@ -1026,6 +1068,8 @@ const en: Strings = {
     pathStep: "Step {n} / {total}",
     pathDone: "Every step of Juragan's Path is done!",
     walkoutPop: "😠 Too slow!",
+    cloudLoaded: "A newer online save was loaded.",
+    missionAt: "{title} at {branch}",
     ratingChip: "★ {r}",
     turnedAwayPop: "🚪 Full!",
     challengeGoal: "Serve {n} guests before the rush ends, with at most {w} walk-outs",
@@ -1088,8 +1132,8 @@ const en: Strings = {
     hire_chef: "Hire a chef",
     hire_waiter: "Hire a waiter and open the doors",
     serve_25: "Serve 25 guests",
-    decor_1: "Make it yours: place 1 decor item (Design menu)",
-    menu_3: "Add a third dish to the menu",
+    decor_1: "Make it yours: build interior Lv 1",
+    dish_star: "Get one dish to ★1 (level 5)",
     tables_4: "Grow the dining hall to 4 tables",
     tools_3: "Upgrade kitchen tools to level 3",
     lot_2: "Buy the East Lot",
@@ -1131,6 +1175,9 @@ const en: Strings = {
     badSpot: "It can't go there",
     noItem: "That item doesn't exist",
     rerollUsed: "Today's swap is already used",
+    notTired: "The chefs aren't tired yet",
+    onBreak: "The chefs are already on a break",
+    treated: "The team has already been treated",
   },
   missing: {
     kitchen: "Build a kitchen",
@@ -1199,6 +1246,7 @@ const en: Strings = {
   },
   board: {
     tabs: { lifetime: "Richest", speed: "Fastest to Lv 10", weekly: "This week" },
+    casual: "Casual board: scores come from players' devices and aren't server-verified.",
     about: {
       lifetime: "All-time earnings.",
       speed: "Quickest time to reach Lv 10.",
