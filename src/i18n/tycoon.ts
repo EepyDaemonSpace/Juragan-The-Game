@@ -344,7 +344,6 @@ interface Strings {
     readonly closedLoss: string;
     readonly bannerProfit: string;
     readonly bannerLoss: string;
-    readonly rateHint: string;
     readonly offlineHint: string;
     readonly offlineLine: string;
     readonly offlineCosts: string;
@@ -404,6 +403,8 @@ interface Strings {
     readonly money: {
       readonly title: string;
       readonly open: string;
+      /** After today's running profit on the cash chip (§3.7 U2). */
+      readonly chipToday: string;
       readonly today: string;
       readonly yesterday: string;
       readonly firstDay: string;
@@ -935,7 +936,6 @@ const id: Strings = {
     closedLoss: "Tutup buku hari ke-{n}: rugi {money}",
     bannerProfit: "Laba bersih {money}",
     bannerLoss: "Rugi {money}",
-    rateHint: "Perkiraan laba bersih per menit: penjualan dikurangi bahan dan biaya harian",
     offlineHint: "Ini laba bersih: penjualan dikurangi bahan, gaji, sewa dan listrik. Tanpa kamu, warung bekerja lebih pelan dan ada batas jamnya.",
     offlineLine: "{time} · efisiensi {pct}%",
     offlineCosts: "Bahan & biaya",
@@ -999,6 +999,7 @@ const id: Strings = {
     money: {
       title: "Keuangan",
       open: "Buka keuangan",
+      chipToday: "hari ini",
       today: "Laba hari ini",
       yesterday: "Kemarin",
       firstDay: "Hari pertama",
@@ -1565,7 +1566,6 @@ const en: Strings = {
     closedLoss: "Books closed for day {n}: net loss {money}",
     bannerProfit: "Net profit {money}",
     bannerLoss: "Net loss {money}",
-    rateHint: "Estimated net profit per minute: sales minus ingredients and daily running costs",
     offlineHint: "This is net profit: sales minus ingredients, wages, rent and power. Without you the warung runs slower, for a limited number of hours.",
     offlineLine: "{time} · {pct}% efficiency",
     offlineCosts: "Ingredients & costs",
@@ -1629,6 +1629,7 @@ const en: Strings = {
     money: {
       title: "Money",
       open: "Open money",
+      chipToday: "today",
       today: "Today's profit",
       yesterday: "Yesterday",
       firstDay: "First day",

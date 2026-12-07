@@ -469,7 +469,7 @@ body {
   text-overflow: ellipsis;
 }
 
-/* money: a coin badge, the balance, and what it earns a minute underneath */
+/* money: a coin badge, the balance, and today's running profit underneath (§3.7 U2) */
 .hud-res {
   display: flex;
   align-items: center;
@@ -4525,28 +4525,61 @@ body {
   font-size: 0.8rem;
 }
 
-/* Low cash and recovery (gameplay-loop.md §7.2) */
-.hud-cash-alert {
-  align-self: flex-start;
-  border: 0;
-  border-radius: 99px;
-  padding: 0.2rem 0.6rem;
-  font: inherit;
-  font-size: 0.72rem;
-  font-weight: 800;
-  cursor: pointer;
-  background: #ffe9a8;
-  color: #6b4b00;
+/* The cash chip's warning (§3.7 U2, §7.2): red for recovery and low cash, amber for a branch closed for now */
+.hud-res[data-alert="recovery"],
+.hud-res[data-alert="low"] {
+  background: #ffe1de;
+  box-shadow: var(--hud-lift), inset 0 0 0 2px #b3261e;
 }
 
-.hud-cash-alert[data-kind="recovery"] {
+.hud-res[data-alert="paused"] {
+  background: #fff1c9;
+  box-shadow: var(--hud-lift), inset 0 0 0 2px #b07800;
+}
+
+.hud-res__alert {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.375rem;
+  height: 1.375rem;
+  border-radius: 50%;
   background: #b3261e;
   color: #fff;
+  font-size: 0.75rem;
+  font-weight: 800;
 }
 
-.hud-cash-alert[data-kind="paused"] {
-  background: #e8eef7;
-  color: #234;
+.hud-res[data-alert="paused"] .hud-res__alert {
+  background: #b07800;
+}
+
+.hud-res__alert[hidden] {
+  display: none;
+}
+
+/* read by screen readers, not shown */
+.hud-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* a reward or the day's close lands on the cash (§3.7 U2) */
+.hud-res.is-pulse {
+  animation: cash-pulse 0.9s ease-out;
+}
+
+@keyframes cash-pulse {
+  0% {
+    box-shadow: var(--hud-lift), 0 0 0 0 rgb(245 158 11 / 0.9);
+  }
+  100% {
+    box-shadow: var(--hud-lift), 0 0 0 0.875rem rgb(245 158 11 / 0);
+  }
 }
 
 .hud-finance {

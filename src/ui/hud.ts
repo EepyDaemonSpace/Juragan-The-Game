@@ -8,7 +8,6 @@
  */
 
 import {
-  BRANCHES,
   BRANCH_BY_ID,
   CITIES,
   CITY_BY_ID,
@@ -53,7 +52,7 @@ import {
 import { formatHours, formatMoney } from "@game/tycoon/format";
 import { GOALS, nextGoal, type GoalId } from "@game/tycoon/goals";
 import { MISSION_METRICS, allDoneBonus, missionDone, type Mission, type MissionMetric } from "@game/tycoon/missions";
-import { branchCount, buyFacility, buyNextLot, cityUnlocked, hire, isVisiting, eraOf, netIncomePerMin, setPriceTier, upgradeDish, workingReserve, type Failure, type GameState } from "@game/tycoon/state";
+import { branchCount, buyFacility, buyNextLot, cityUnlocked, hire, isVisiting, eraOf, setPriceTier, upgradeDish, workingReserve, type Failure, type GameState } from "@game/tycoon/state";
 import { DisasterType, FATIGUE, eventMods, isEventActive, treatCost } from "@game/tycoon/disasters";
 import { canRestBreak } from "@game/tycoon/staffCare";
 import { branchRating } from "@game/tycoon/rating";
@@ -65,7 +64,7 @@ import { DAILY_DAYS, REP_MAX, STAR_LEVELS, currentWeek, dailyPoints, dailyStatus
 import { S, fmt, lang, onLangChange, setLang } from "@i18n/tycoon";
 import { persistTycoon, useTycoon, type OfflineReport } from "@state/tycoon-store";
 import { COSTS, type OfflineBranch } from "@game/tycoon/ledger";
-import { lowCash, recoveryPlan, sellValue, type RecoveryAction } from "@game/tycoon/recovery";
+import { cashAlert, recoveryPlan, sellValue, type RecoveryAction } from "@game/tycoon/recovery";
 import { limiter, preview, type Preview } from "@game/tycoon/explain";
 import { chainDayNet } from "@game/tycoon/estimate";
 import { DEFAULT_START, START_MODES, startSetup, type StartModeId } from "@game/tycoon/startModes";
@@ -426,6 +425,7 @@ export class Hud {
       const b = S().books;
       const text = fmt(statement.net >= 0 ? b.closedProfit : b.closedLoss, { n: statement.day, money: formatMoney(Math.abs(statement.net)) });
       this.toast(text, statement.net >= 0 ? "good" : "error");
+      this.pulseCash();
       this.refresh();
     });
     on("fatigue", ({ branchId, level }) => {
@@ -548,10 +548,10 @@ export class Hud {
         <span class="hud-res__coin">${icon("coin")}</span>
         <span class="hud-res__nums">
           <b data-money></b>
-          <small class="hud-res__rate" title="${escapeHtml(S().books.rateHint)}"><span data-rate></span>${escapeHtml(s.perMin)}</small>
+          <small class="hud-res__rate"><span data-trend aria-hidden="true"></span><span data-rate></span> ${escapeHtml(S().finance.money.chipToday)}</small>
         </span>
+        <span class="hud-res__alert" data-cash-alert hidden><span aria-hidden="true">⚠</span><span class="hud-sr" data-cash-alert-text></span></span>
       </button>
-      <button type="button" class="hud-cash-alert" data-action="finance" hidden></button>
       <button type="button" class="hud-clock" data-action="calendar">
         <span class="hud-clock__icon" data-clock-icon></span>
         <span class="hud-clock__text"><b data-clock-time></b><small><span data-clock-wd></span><span class="hud-clock__phase" data-clock-phase></span></small></span>
@@ -704,7 +704,7 @@ export class Hud {
     const s = S();
     const def = BRANCH_BY_ID[g.activeBranch];
     reserveNow = workingReserve(g);
-    this.renderCashAlert(g);
+    this.renderCash(g);
     this.refreshFinance(g);
 
     setText(this.top.querySelector("[data-branch]"), `${def.name}, ${CITY_BY_ID[def.city].name}`);
@@ -720,10 +720,6 @@ export class Hud {
         ratingChip.title = fmt(s.ui.ratingAbout, { r, n: here.reviews?.length ?? 0 });
       }
     }
-    // net, not gross: what the warung keeps per minute after ingredients and running costs (§7)
-    const net = netIncomePerMin(g, Date.now());
-    setText(this.top.querySelector("[data-rate]"), `${net >= 0 ? "+" : ""}${formatMoney(net)}`);
-    this.top.querySelector(".hud-res__rate")?.classList.toggle("is-loss", net < 0);
 
     // reputation and today's gift
     const lv = repLevel(g.juraganPoints);
@@ -1018,6 +1014,7 @@ export class Hud {
         if (store.claimGoal(id)) {
           playSfx("goal");
           this.toast(s.goalDone, "good");
+          this.pulseCash();
         }
         break;
       case "staff-break":
@@ -1037,6 +1034,7 @@ export class Hud {
         if (metric && store.claimMission(metric)) {
           playSfx("goal");
           this.toast(fmt(s.missionClaimed, { amount: formatMoney(reward) }), "good");
+          this.pulseCash();
           const day = useTycoon.getState().game.missions;
           if (day?.missions.every((m) => m.claimed)) this.toast(fmt(s.missionBonus, { amount: formatMoney(allDoneBonus(day)) }), "good");
         }
@@ -1147,6 +1145,7 @@ export class Hud {
           const got = useTycoon.getState().game.money - before;
           playSfx("tip");
           this.toast(fmt(s.dailyGot, { money: formatMoney(got) }), "good");
+          this.pulseCash();
           this.showDaily();
         }
         break;
@@ -1164,6 +1163,7 @@ export class Hud {
         store.claimOffline();
         this.modal.setAttribute("aria-hidden", "true");
         this.toast(s.collected, "good");
+        this.pulseCash();
         break;
       default:
         break;
@@ -1788,6 +1788,7 @@ export class Hud {
       if (c.status === "won") {
         this.challengeCleared = true;
         this.toast(fmt(result.stakeBack > 0 ? ui.challengeWonStake : ui.challengeWon, { amount: formatMoney(result.money) }), "good");
+        this.pulseCash();
       } else if (result.failReviews > 0 && offer && offer.stake > 0 && !c.observe) {
         this.toast(fmt(ui.challengeLostCost, { stake: formatMoney(offer.stake), n: result.failReviews }), "error");
       } else if (result.failReviews > 0) {
@@ -2427,17 +2428,33 @@ export class Hud {
   /** The recovery plan the finance sheet shows, so its buttons know which move they are. */
   private financePlan: RecoveryAction[] = [];
 
-  /** The alert under the money chip: recovery, low cash, or a branch closed for now (§7.2). */
-  private renderCashAlert(g: GameState): void {
-    const alert = this.top.querySelector<HTMLButtonElement>(".hud-cash-alert");
-    if (!alert) return;
+  /**
+   * The cash chip (§3.7 U2): today's running profit with ▲/▼ under the cash, and the chip
+   * itself turns red for recovery or low cash, amber for a branch closed for now (§7.2).
+   */
+  private renderCash(g: GameState): void {
+    const chip = this.top.querySelector<HTMLElement>(".hud-res");
+    if (!chip) return;
+    const today = todayNet(g);
+    setText(chip.querySelector("[data-trend]"), today < 0 ? "▼" : "▲");
+    setText(chip.querySelector("[data-rate]"), formatMoney(today));
+    chip.querySelector(".hud-res__rate")?.classList.toggle("is-loss", today < 0);
+    const kind = cashAlert(g);
+    const badge = chip.querySelector<HTMLElement>("[data-cash-alert]");
+    if (badge) badge.hidden = kind === null;
+    if (kind) chip.dataset.alert = kind;
+    else delete chip.dataset.alert;
     const f = S().finance;
-    const paused = BRANCHES.some((d) => g.branches[d.id]?.paused);
-    const kind = g.recovery ? "recovery" : lowCash(g) ? "low" : paused ? "paused" : null;
-    alert.hidden = kind === null;
-    if (!kind) return;
-    alert.dataset.kind = kind;
-    setText(alert, `⚠ ${kind === "recovery" ? f.alertRecovery : kind === "low" ? f.alertLow : f.alertPaused}`);
+    setText(chip.querySelector("[data-cash-alert-text]"), kind === "recovery" ? f.alertRecovery : kind === "low" ? f.alertLow : kind === "paused" ? f.alertPaused : "");
+  }
+
+  /** A gold pulse on the cash when a reward or the day's close lands (§3.7 U2); reduced motion stills it. */
+  private pulseCash(): void {
+    const chip = this.top.querySelector<HTMLElement>(".hud-res");
+    if (!chip) return;
+    chip.classList.remove("is-pulse");
+    void chip.offsetWidth; // restart the animation when rewards land back to back
+    chip.classList.add("is-pulse");
   }
 
   /** The Keuangan panel, opened from the cash (§3.7 U1): today's profit, where it went, the three ledgers, the week, and warnings and recovery moves (§7.2). */
