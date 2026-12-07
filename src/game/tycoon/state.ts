@@ -115,6 +115,46 @@ export interface GameState {
   readonly juraganPoints: number;
   /** The family loan (§7.3); null when there is none (older saves) or it is repaid. */
   readonly loan: Loan | null;
+  /** Mode Pemulihan (§7.2): set when cash is below zero at a day's close; null otherwise. */
+  readonly recovery: Recovery | null;
+}
+
+/** A recovery episode (§7.2). Purchases are locked until cash covers a day of fixed costs again. */
+export interface Recovery {
+  /** The game day it began. */
+  readonly since: number;
+  /** The one rescue loan an episode allows has been taken. */
+  readonly rescueUsed: boolean;
+}
+
+/** Tuning (§7.2). */
+export const RECOVERY = {
+  /** Cash under this many days of fixed costs shows the low-cash warning. */
+  reserveWarnDays: 2,
+  /** Recovery ends once cash covers this many days of fixed costs. */
+  exitDays: 1,
+} as const;
+
+/** Every branch's fixed running costs for one game day: open branches in full, closed-for-now ones their rent and upkeep. */
+export function fixedCostsPerDay(s: GameState): number {
+  let fixed = 0;
+  for (const def of BRANCHES) {
+    const b = s.branches[def.id];
+    if (!b) continue;
+    const c = dailyCosts(b, def.id);
+    if (b.paused) fixed += c.rent + c.maintenance;
+    else if (isOpen(b)) fixed += c.wages + c.rent + c.utilities + c.maintenance;
+  }
+  return fixed;
+}
+
+/**
+ * Enters recovery when a day closes with cash below zero (`settling`), and leaves it as soon as
+ * cash covers a day of fixed costs. A save is never deleted; nothing is taken away.
+ */
+export function updateRecovery(s: GameState, day: number, settling: boolean): GameState {
+  if (s.recovery) return s.money >= RECOVERY.exitDays * fixedCostsPerDay(s) ? { ...s, recovery: null } : s;
+  return settling && s.money < 0 ? { ...s, recovery: { since: day, rescueUsed: false } } : s;
 }
 
 /** A loan with a weekly installment (§7.3). Installments are cash flow, never an expense. */
@@ -156,14 +196,7 @@ export function repayLoan(s: GameState): ActionResult {
  * fixed costs plus the next loan installment. Spending below it is allowed, with a warning.
  */
 export function workingReserve(s: GameState): number {
-  let fixed = 0;
-  for (const def of BRANCHES) {
-    const b = s.branches[def.id];
-    if (!b || !isOpen(b)) continue;
-    const c = dailyCosts(b, def.id);
-    fixed += c.wages + c.rent + c.utilities + c.maintenance;
-  }
-  return 2 * fixed + (s.loan ? Math.min(s.loan.installment, s.loan.balance) : 0);
+  return RECOVERY.reserveWarnDays * fixedCostsPerDay(s) + (s.loan ? Math.min(s.loan.installment, s.loan.balance) : 0);
 }
 
 export type ReasonCode =
@@ -193,6 +226,10 @@ export type ReasonCode =
   | "notTired"
   | "lastStaff"
   | "noLoan"
+  | "recovery"
+  | "notInRecovery"
+  | "rescueUsed"
+  | "keepOne"
   | "onBreak"
   | "treated";
 
@@ -259,6 +296,7 @@ export function initialState(now: number = Date.now()): GameState {
     lastStatement: null,
     juraganPoints: 0,
     loan: FAMILY_LOAN,
+    recovery: null,
   };
 }
 
@@ -275,6 +313,8 @@ function withBranch(s: GameState, id: BranchId, b: BranchState, cost: number): G
 }
 
 export function buyFacility(s: GameState, branchId: BranchId, id: FacilityId): ActionResult {
+  // Mode Pemulihan locks spending until cash recovers (§7.2)
+  if (s.recovery) return fail("recovery");
   const b = getBranch(s, branchId);
   if (!b) return fail("noBranch");
   const def = FACILITY_BY_ID[id];
@@ -288,6 +328,8 @@ export function buyFacility(s: GameState, branchId: BranchId, id: FacilityId): A
 }
 
 export function buyNextLot(s: GameState, branchId: BranchId): ActionResult {
+  // Mode Pemulihan locks spending until cash recovers (§7.2)
+  if (s.recovery) return fail("recovery");
   const b = getBranch(s, branchId);
   if (!b) return fail("noBranch");
   if (b.lots >= LOTS.length) return fail("allLand");
@@ -298,6 +340,8 @@ export function buyNextLot(s: GameState, branchId: BranchId): ActionResult {
 }
 
 export function hire(s: GameState, branchId: BranchId, role: StaffRole): ActionResult {
+  // Mode Pemulihan locks spending until cash recovers (§7.2)
+  if (s.recovery) return fail("recovery");
   const b = getBranch(s, branchId);
   if (!b) return fail("noBranch");
   const count = role === "chef" ? b.chefs : b.waiters;
@@ -323,6 +367,8 @@ export function dismiss(s: GameState, branchId: BranchId, role: StaffRole): Acti
 }
 
 export function upgradeDish(s: GameState, id: DishId): ActionResult {
+  // Mode Pemulihan locks spending until cash recovers (§7.2)
+  if (s.recovery) return fail("recovery");
   const def = DISH_BY_ID[id];
   const lvl = s.menu[id] ?? 0;
   if (lvl >= DISH_MAX_LEVEL) return fail("mastered");
@@ -349,6 +395,8 @@ export function cityUnlocked(s: GameState, city: CityId): boolean {
 }
 
 export function openBranch(s: GameState, id: BranchId): ActionResult {
+  // Mode Pemulihan locks spending until cash recovers (§7.2)
+  if (s.recovery) return fail("recovery");
   if (s.branches[id]) return fail("alreadyOpen");
   const def = BRANCH_BY_ID[id];
   if (!cityReleased(def.city)) return fail("comingSoon");
@@ -425,6 +473,8 @@ export function tickClock(s: GameState, realSec: number): GameState {
     g = addPoints(closed.state, profitPoints(closed.statement.net));
     // the night after Minggu, the week's loan installment falls due (§7.3)
     if ((closed.statement.day - 1) % 7 === 6) g = payInstallment(g).state;
+    // cash below zero after the close: Mode Pemulihan (§7.2)
+    g = updateRecovery(g, closed.statement.day, true);
   }
   return g;
 }

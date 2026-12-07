@@ -365,6 +365,32 @@ interface Strings {
     readonly loanRepaid: string;
     readonly reserveWarn: string;
   };
+  readonly finance: {
+    readonly title: string;
+    readonly recoveryTitle: string;
+    readonly status: string;
+    readonly locked: string;
+    readonly lowNote: string;
+    readonly biggest: string;
+    readonly plan: string;
+    readonly none: string;
+    readonly pauseAct: string;
+    readonly dismissAct: string;
+    readonly sellAct: string;
+    readonly rescueAct: string;
+    readonly branches: string;
+    readonly pause: string;
+    readonly reopen: string;
+    readonly closedNow: string;
+    readonly alertRecovery: string;
+    readonly alertLow: string;
+    readonly alertPaused: string;
+    readonly started: string;
+    readonly ended: string;
+    readonly sell: string;
+    readonly sold: string;
+    readonly pausedTip: string;
+  };
   readonly design: {
     readonly title: string;
     readonly hint: string;
@@ -752,6 +778,10 @@ const id: Strings = {
     treated: "Tim sudah ditraktir",
     lastStaff: "Warung butuh minimal satu orang di posisi ini",
     noLoan: "Tidak ada pinjaman",
+    recovery: "Mode Pemulihan: belanja dikunci sampai kas pulih",
+    notInRecovery: "Pinjaman darurat hanya ada saat Mode Pemulihan",
+    rescueUsed: "Pinjaman darurat sudah dipakai di pemulihan ini",
+    keepOne: "Warung butuh minimal satu, atau koki kehilangan kompor",
   },
   missing: {
     kitchen: "Bangun dapur",
@@ -894,6 +924,32 @@ const id: Strings = {
     loanDelayed: "Kas kurang, cicilan {money} ditunda seminggu.",
     loanRepaid: "Utang keluarga lunas!",
     reserveWarn: "Memakai cadangan modal kerja: sisa kas di bawah biaya 2 hari",
+  },
+  finance: {
+    title: "Keuangan menipis",
+    recoveryTitle: "Mode Pemulihan",
+    status: "Kas {cash} · biaya tetap {fixed}/hari · cukup untuk {days} hari",
+    locked: "Belanja dikunci sampai kas cukup untuk biaya satu hari. Progres dan warungmu aman; tidak ada yang dihapus.",
+    lowNote: "Kas tinggal sedikit. Potong biaya sekarang sebelum minus.",
+    biggest: "Biaya terbesar per hari",
+    plan: "Saran langkah",
+    none: "Belum ada saran: biarkan warung berjualan dulu.",
+    pauseAct: "Tutup {branch} sementara · hemat {money}/hari",
+    dismissAct: "Berhentikan 1 {role} di {branch} · hemat {money}/hari",
+    sellAct: "Jual {facility} di {branch} · +{money}",
+    rescueAct: "Pinjaman darurat {money} · total bayar {total} dalam 4 minggu",
+    branches: "Cabang",
+    pause: "Tutup sementara",
+    reopen: "Buka lagi",
+    closedNow: "tutup sementara",
+    alertRecovery: "Mode Pemulihan",
+    alertLow: "Kas menipis",
+    alertPaused: "Ada cabang tutup",
+    started: "Kas minus: Mode Pemulihan dimulai. Buka saran langkahnya.",
+    ended: "Kas pulih! Belanja dibuka lagi.",
+    sell: "Jual · +{money}",
+    sold: "{name} dijual: +{money}",
+    pausedTip: "Cabang ini tutup sementara: tanpa tamu dan gaji; sewa dan perawatan tetap jalan.",
   },
   design: {
     title: "Desain",
@@ -1317,6 +1373,10 @@ const en: Strings = {
     treated: "The team has already been treated",
     lastStaff: "The warung needs at least one person in this role",
     noLoan: "There is no loan",
+    recovery: "Recovery mode: spending is locked until cash recovers",
+    notInRecovery: "A rescue loan is only offered in recovery mode",
+    rescueUsed: "The rescue loan has already been used in this recovery",
+    keepOne: "The warung needs at least one, or a cook would lose their stove",
   },
   missing: {
     kitchen: "Build a kitchen",
@@ -1459,6 +1519,32 @@ const en: Strings = {
     loanDelayed: "Cash is short: the {money} installment moves a week.",
     loanRepaid: "The family loan is paid off!",
     reserveWarn: "Dips into working capital: cash left would cover under 2 days of costs",
+  },
+  finance: {
+    title: "Cash running low",
+    recoveryTitle: "Recovery mode",
+    status: "Cash {cash} · fixed costs {fixed}/day · covers {days} days",
+    locked: "Spending is locked until cash covers a day of costs. Your progress and warung are safe; nothing is deleted.",
+    lowNote: "Cash is low. Cut costs now, before it goes below zero.",
+    biggest: "Biggest costs per day",
+    plan: "Suggested moves",
+    none: "No suggestions yet: let the warung sell for a while.",
+    pauseAct: "Close {branch} for now · saves {money}/day",
+    dismissAct: "Let 1 {role} go at {branch} · saves {money}/day",
+    sellAct: "Sell {facility} at {branch} · +{money}",
+    rescueAct: "Rescue loan {money} · {total} to repay over 4 weeks",
+    branches: "Branches",
+    pause: "Close for now",
+    reopen: "Open again",
+    closedNow: "closed for now",
+    alertRecovery: "Recovery mode",
+    alertLow: "Cash running low",
+    alertPaused: "A branch is closed",
+    started: "Cash went below zero: recovery mode has begun. Open its suggested moves.",
+    ended: "Cash has recovered! Spending is unlocked.",
+    sell: "Sell · +{money}",
+    sold: "{name} sold: +{money}",
+    pausedTip: "This branch is closed for now: no guests and no wages; rent and upkeep continue.",
   },
   design: {
     title: "Design",

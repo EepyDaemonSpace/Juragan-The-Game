@@ -38,6 +38,8 @@ export interface BranchState {
   readonly reviews?: readonly number[];
   /** Runs from the owner's home kitchen (the Jualan dari rumah start, §7.1): no rent on its first lot. */
   readonly homeKitchen?: boolean;
+  /** Closed for now by the player (§7.2 recovery): no guests and no wages; rent and upkeep continue. */
+  readonly paused?: boolean;
 }
 
 export type MenuState = Readonly<Partial<Record<DishId, number>>>;
@@ -171,7 +173,7 @@ export function missingToOpen(b: BranchState): MissingCode[] {
 }
 
 export function isOpen(b: BranchState): boolean {
-  return missingToOpen(b).length === 0;
+  return missingToOpen(b).length === 0 && !b.paused;
 }
 
 export interface BranchParams {
