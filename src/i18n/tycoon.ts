@@ -91,7 +91,8 @@ interface Strings {
     readonly legendHere: string;
     readonly legendOrder: string;
     readonly repLevel: string;
-    readonly repBonus: string;
+    readonly repPoints: string;
+    readonly repPointsMax: string;
     readonly repUp: string;
     readonly repTitles: readonly string[];
     readonly repHint: string;
@@ -454,10 +455,11 @@ const id: Strings = {
     legendHere: "Kamu di sini",
     legendOrder: "Urutan buka",
     repLevel: "Lv {n}",
-    repBonus: "+{pct}% harga",
-    repUp: "Reputasi naik! Lv {n} · {title}",
+    repPoints: "{pts} / {next} poin",
+    repPointsMax: "{pts} poin",
+    repUp: "Level Juragan naik! Lv {n} · {title}",
     repTitles: ["Gerobak", "Warung Kaki Lima", "Warung Kampung", "Rumah Makan", "Restoran Keluarga", "Restoran Kota", "Kuliner Legendaris", "Ikon Nusantara"],
-    repHint: "Reputasi naik dari total pendapatanmu. Tiap level: harga +3% di semua cabang.",
+    repHint: "Level Juragan naik dari poin: 1 poin tiap Rp1.000 laba bersih, plus misi. Level membuka fitur baru, tidak menaikkan harga.",
     dailyTitle: "Hadiah Harian",
     dailyShort: "Hadiah",
     shopTitle: "Toko Warung",
@@ -985,10 +987,11 @@ const en: Strings = {
     legendHere: "You are here",
     legendOrder: "Unlock order",
     repLevel: "Lv {n}",
-    repBonus: "+{pct}% prices",
-    repUp: "Reputation up! Lv {n} · {title}",
+    repPoints: "{pts} / {next} points",
+    repPointsMax: "{pts} points",
+    repUp: "Juragan level up! Lv {n} · {title}",
     repTitles: ["Food Cart", "Street Stall", "Village Warung", "Eatery", "Family Restaurant", "City Restaurant", "Legendary Kitchen", "Icon of the Archipelago"],
-    repHint: "Reputation grows from everything you've earned. Each level: +3% prices at every branch.",
+    repHint: "Your Juragan level grows from points: 1 point per Rp1,000 of net profit, plus missions. Levels unlock new things; they don't raise prices.",
     dailyTitle: "Daily Gift",
     dailyShort: "Gifts",
     shopTitle: "Warung Shop",

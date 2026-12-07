@@ -4,7 +4,6 @@ import { dishPrice } from "../../src/game/tycoon/economy";
 import {
   DAILY_FLOOR,
   DAILY_MINUTES,
-  REP_BONUS,
   STAR_MULT,
   TIP_MAX,
   TIP_MIN_GAP_SEC,
@@ -12,9 +11,8 @@ import {
   dailyStatus,
   dayKey,
   dishStars,
-  levelUpGift,
   nextStarLevel,
-  repBonus,
+  profitPoints,
   repLevel,
   repProgress,
   repThreshold,
@@ -42,8 +40,8 @@ describe("dish stars", () => {
   });
 });
 
-describe("reputation", () => {
-  it("levels rise with lifetime earnings and never skip a threshold", () => {
+describe("Juragan level (GDD §8.2, T1d)", () => {
+  it("levels rise with Juragan points and never skip a threshold", () => {
     expect(repLevel(0)).toBe(1);
     expect(repLevel(repThreshold(2) - 1)).toBe(1);
     expect(repLevel(repThreshold(2))).toBe(2);
@@ -51,27 +49,35 @@ describe("reputation", () => {
     expect(repProgress(repThreshold(3))).toBe(0);
   });
 
-  it("each level above 1 adds the price bonus", () => {
-    expect(repBonus(1)).toBe(1);
-    expect(repBonus(5)).toBeCloseTo(1 + 4 * REP_BONUS);
+  it("1 point per Rp1,000 of net profit; a loss takes nothing away", () => {
+    expect(profitPoints(450_000)).toBe(450);
+    expect(profitPoints(-200_000)).toBe(0);
   });
 
-  it("pays each level's gift exactly once, one level at a time", () => {
-    let s = earn(initialState(0), repThreshold(4), 0);
+  it("celebrates each level once, one at a time, with no cash gift", () => {
+    let s = { ...initialState(0), juraganPoints: repThreshold(4) };
     const levels: number[] = [];
     for (let up = reputationUp(s); up; up = reputationUp(s)) {
       levels.push(up.level);
-      expect(up.gift).toBe(levelUpGift(up.level));
+      expect(up.state.money).toBe(s.money);
       s = up.state;
     }
     expect(levels).toEqual([2, 3, 4]);
     expect(reputationUp(s)).toBeNull();
   });
 
-  it("old saves start at their current level (no back-dated gifts)", () => {
-    const loaded = parseState({ lifetimeEarned: repThreshold(6), money: 100 }, 0);
+  it("gross sales alone no longer raise the level", () => {
+    expect(reputationUp(earn(initialState(0), 100_000_000, 0))).toBeNull();
+  });
+
+  it("old saves convert lifetime earnings at 1 point per Rp1,000 and never lose a level", () => {
+    const loaded = parseState({ lifetimeEarned: repThreshold(6) * 1_000, money: 100 }, 0);
+    expect(loaded.juraganPoints).toBeCloseTo(repThreshold(6));
     expect(loaded.repClaimed).toBe(6);
     expect(reputationUp(loaded)).toBeNull();
+    // a save just under the line by rounding keeps the level it already celebrated
+    const edge = parseState({ lifetimeEarned: repThreshold(6) * 1_000 - 1, repClaimed: 6, money: 100 }, 0);
+    expect(repLevel(edge.juraganPoints)).toBe(6);
   });
 });
 

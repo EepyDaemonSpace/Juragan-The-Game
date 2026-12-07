@@ -26,44 +26,43 @@ export function nextStarLevel(lvl: number): number | null {
 
 // ------------------------------------------------------------- reputation
 
-export const REP_BASE = 40_000;
+// The Juragan level (gameplay-loop.md §8.2): a business milestone from Juragan points,
+// with no price bonus and no cash gift (§7.0, §7.7). The warung's rating is separate (rating.ts).
+
+/** Juragan points for the first level step; each step after costs ×REP_GROWTH. */
+export const REP_BASE = 40;
 export const REP_GROWTH = 2.3;
 export const REP_MAX = 25;
-/** Price bonus per reputation level above 1. */
-export const REP_BONUS = 0.03;
-/** Share of a level's threshold paid as a gift on reaching it. */
-export const REP_GIFT = 0.08;
+/** Rupiah of net profit per Juragan point. */
+export const PROFIT_PER_POINT = 1_000;
 
-/** Lifetime earnings needed to reach `level` (level 1 needs nothing). */
+/** Juragan points for `net` rupiah of profit; a loss gives none and takes none away. */
+export function profitPoints(net: number): number {
+  return Math.max(0, net) / PROFIT_PER_POINT;
+}
+
+/** Juragan points needed to reach `level` (level 1 needs nothing). */
 export function repThreshold(level: number): number {
   if (level <= 1) return 0;
   let total = 0;
   for (let n = 1; n < level; n++) total += REP_BASE * Math.pow(REP_GROWTH, n - 1);
-  return Math.round(total);
+  return total;
 }
 
-export function repLevel(lifetime: number): number {
+/** The Juragan level for a number of Juragan points. */
+export function repLevel(points: number): number {
   let lvl = 1;
-  while (lvl < REP_MAX && lifetime >= repThreshold(lvl + 1)) lvl++;
+  while (lvl < REP_MAX && points >= repThreshold(lvl + 1)) lvl++;
   return lvl;
 }
 
 /** 0..1 progress from the current level to the next (1 at the cap). */
-export function repProgress(lifetime: number): number {
-  const lvl = repLevel(lifetime);
+export function repProgress(points: number): number {
+  const lvl = repLevel(points);
   if (lvl >= REP_MAX) return 1;
   const a = repThreshold(lvl);
   const b = repThreshold(lvl + 1);
-  return Math.min(1, Math.max(0, (lifetime - a) / (b - a)));
-}
-
-/** Price multiplier from reputation. */
-export function repBonus(level: number): number {
-  return 1 + REP_BONUS * Math.max(0, Math.min(REP_MAX, level) - 1);
-}
-
-export function levelUpGift(level: number): number {
-  return Math.round(repThreshold(level) * REP_GIFT);
+  return Math.min(1, Math.max(0, (points - a) / (b - a)));
 }
 
 /** Title index (into the i18n list): a new title every 3 levels. */

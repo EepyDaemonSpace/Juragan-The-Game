@@ -48,7 +48,7 @@ import {
 import { formatHours, formatMoney } from "@game/tycoon/format";
 import { GOALS, nextGoal, type GoalId } from "@game/tycoon/goals";
 import { MISSION_METRICS, allDoneBonus, missionDone, type Mission, type MissionMetric } from "@game/tycoon/missions";
-import { branchCount, cityUnlocked, incomeBonus, isVisiting, netIncomePerMin, totalIncomePerMin, type Failure, type GameState } from "@game/tycoon/state";
+import { branchCount, cityUnlocked, isVisiting, netIncomePerMin, totalIncomePerMin, type Failure, type GameState } from "@game/tycoon/state";
 import { DisasterType, FATIGUE, eventMods, isEventActive, treatCost } from "@game/tycoon/disasters";
 import { canRestBreak } from "@game/tycoon/staffCare";
 import { branchRating } from "@game/tycoon/rating";
@@ -56,7 +56,7 @@ import { CLOCK, PHASES, WEEKEND, eligibleRushes, gameTime, phaseAt } from "@game
 import { RUSH_CHALLENGE, type ChallengeResult, type RushChallenge } from "@game/tycoon/rushChallenge";
 import { SHOP_BY_ID, SHOP_ITEMS, canBuy, itemCash, type ShopItem, type ShopItemId } from "@game/tycoon/shop";
 import { paymentProvider, priceLabel } from "@game/tycoon/payments";
-import { DAILY_MINUTES, REP_MAX, STAR_LEVELS, dailyGift, dailyStatus, dishStars, nextStarLevel, repBonus, repLevel, repProgress, repTitleIndex } from "@game/tycoon/progression";
+import { DAILY_MINUTES, REP_MAX, STAR_LEVELS, dailyGift, dailyStatus, dishStars, nextStarLevel, repLevel, repProgress, repThreshold, repTitleIndex } from "@game/tycoon/progression";
 import { S, fmt, lang, onLangChange, setLang } from "@i18n/tycoon";
 import { persistTycoon, useTycoon, type OfflineReport } from "@state/tycoon-store";
 import type { OfflineBranch } from "@game/tycoon/ledger";
@@ -376,7 +376,7 @@ export class Hud {
     on("open", ({ tab, focus }) => this.open(tab, focus));
     on("rush", ({ rush }) => this.setRush(rush));
     on("challenge", ({ challenge, result }) => this.setChallenge(challenge, result));
-    on("rep-up", ({ level, gift }) => this.celebrate(level, gift));
+    on("rep-up", ({ level }) => this.celebrate(level));
     on("disaster", ({ branchId }) => {
       const s = S().ui;
       this.toast(fmt(s.eventStarted, { title: s.eventBurnoutTitle, branch: BRANCH_BY_ID[branchId].name }), "error");
@@ -687,12 +687,14 @@ export class Hud {
     this.top.querySelector(".hud-res__rate")?.classList.toggle("is-loss", net < 0);
 
     // reputation and today's gift
-    const lv = repLevel(g.lifetimeEarned);
+    const lv = repLevel(g.juraganPoints);
     setText(this.rep.querySelector("[data-rep-lv]"), fmt(s.ui.repLevel, { n: lv }));
     setText(this.rep.querySelector("[data-rep-title]"), s.ui.repTitles[repTitleIndex(lv)] ?? "");
-    setText(this.rep.querySelector("[data-rep-bonus]"), fmt(s.ui.repBonus, { pct: Math.round((repBonus(lv) - 1) * 100) }));
+    const pts = Math.floor(g.juraganPoints).toLocaleString(lang() === "id" ? "id-ID" : "en-US");
+    const next = Math.ceil(repThreshold(lv + 1)).toLocaleString(lang() === "id" ? "id-ID" : "en-US");
+    setText(this.rep.querySelector("[data-rep-bonus]"), lv >= REP_MAX ? fmt(s.ui.repPointsMax, { pts }) : fmt(s.ui.repPoints, { pts, next }));
     const bar = this.rep.querySelector<HTMLElement>("[data-rep-bar]");
-    if (bar) bar.style.width = `${(lv >= REP_MAX ? 1 : repProgress(g.lifetimeEarned)) * 100}%`;
+    if (bar) bar.style.width = `${(lv >= REP_MAX ? 1 : repProgress(g.juraganPoints)) * 100}%`;
     const dot = this.dock.querySelector<HTMLElement>("[data-gift-dot]");
     if (dot) dot.hidden = !dailyStatus(g.daily, Date.now()).available;
 
@@ -767,11 +769,11 @@ export class Hud {
     const burnout = e?.type === DisasterType.STAFF_BURNOUT;
     const onBreak = e?.type === DisasterType.STAFF_BREAK;
     const live = eventMods(g.activeDisasters, g.activeBranch, now);
-    const t = throughput(branchParams(b, g.menu, g.activeBranch, incomeBonus(g), { ...live, arrivals: live.arrivals * CLOCK.traffic[phaseAt(g.worldMinutes)] }));
+    const t = throughput(branchParams(b, g.menu, g.activeBranch, 1, { ...live, arrivals: live.arrivals * CLOCK.traffic[phaseAt(g.worldMinutes)] }));
     const tight = t.bottleneck === "kitchen";
     const roomForChef = b.chefs < staffCap("chef", b);
     const canBreak = canRestBreak(g, g.activeBranch, now);
-    const cost = treatCost(ratePerMin(b, g.menu, g.activeBranch, incomeBonus(g)));
+    const cost = treatCost(ratePerMin(b, g.menu, g.activeBranch));
     const key = [e?.type ?? "warn", e?.treated, tight, roomForChef, canBreak, formatMoney(cost), lang()].join("|");
     if (key !== this.eventKey) {
       this.eventKey = key;
@@ -1246,7 +1248,7 @@ export class Hud {
       node: flow,
       refresh: (g) => {
         const b = branchOf(g);
-        const t = throughput(branchParams(b, g.menu, g.activeBranch, incomeBonus(g), eventMods(g.activeDisasters, g.activeBranch, Date.now())));
+        const t = throughput(branchParams(b, g.menu, g.activeBranch, 1, eventMods(g.activeDisasters, g.activeBranch, Date.now())));
         const rows: [IconName, string, number, Exclude<typeof t.bottleneck, "closed">][] = [
           ["arrive", s.ui.flowArrivals, t.arrivals, "arrivals"],
           ["seat", s.ui.flowSeating, t.seating, "seating"],
@@ -1329,7 +1331,7 @@ export class Hud {
         refresh: (g) => {
           const lvl = g.menu[d.id] ?? 0;
           const local = localPriceMult(g.activeBranch, d.id);
-          const mult = branchParams(branchOf(g), g.menu, g.activeBranch, incomeBonus(g)).priceMult * local;
+          const mult = branchParams(branchOf(g), g.menu, g.activeBranch).priceMult * local;
           c.node.classList.toggle("is-locked", lvl === 0);
           c.node.classList.toggle("is-local", local > 1);
           const badge = local > 1 ? ` · ${fmt(s.ui.localBadge, { pct })}` : "";
@@ -1590,7 +1592,7 @@ export class Hud {
           }
           if (b) {
             const here = gs.activeBranch === l.id;
-            setText(c.meta, here ? s.ui.here : `${formatMoney(ratePerMin(b, gs.menu, l.id, incomeBonus(gs)))}${s.ui.perMin}`);
+            setText(c.meta, here ? s.ui.here : `${formatMoney(ratePerMin(b, gs.menu, l.id))}${s.ui.perMin}`);
             c.bar.style.width = `${(b.lots / 4) * 100}%`;
             c.btn.dataset.action = "branch-go";
             c.btn.dataset.id = l.id;
@@ -1834,7 +1836,7 @@ export class Hud {
     const typed = this.modal.querySelector<HTMLInputElement>("#profile-name")?.value;
     const name = typed ?? g.profile?.name ?? "";
     const picked = this.modal.querySelector<HTMLInputElement>("input[name=gender]:checked")?.value ?? g.profile?.gender ?? "";
-    const lv = repLevel(g.lifetimeEarned);
+    const lv = repLevel(g.juraganPoints);
     const option = (value: "pria" | "wanita", icon: string, label: string) => `
       <label class="hud-profile__gender">
         <input type="radio" name="gender" value="${value}" ${picked === value ? "checked" : ""} required />
@@ -1879,10 +1881,10 @@ export class Hud {
     });
   }
 
-  /** Reputation level-up: a big toast, a confetti burst and a fanfare. */
-  private celebrate(level: number, gift: number): void {
+  /** Juragan level-up: a big toast, a confetti burst and a fanfare (no cash gift, §8.2). */
+  private celebrate(level: number): void {
     const s = S().ui;
-    this.toast(`${fmt(s.repUp, { n: level, title: s.repTitles[repTitleIndex(level)] ?? "" })} · +${formatMoney(gift)}`, "good");
+    this.toast(fmt(s.repUp, { n: level, title: s.repTitles[repTitleIndex(level)] ?? "" }), "good");
     playSfx("levelup");
     const burst = el("div", "hud-confetti");
     burst.setAttribute("aria-hidden", "true");

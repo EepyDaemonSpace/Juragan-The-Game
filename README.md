@@ -35,6 +35,7 @@ You start with an empty plot in Kemang, Jakarta and build a restaurant from scra
 - **Service that can fail:** guests have patience; if the kitchen or waiters are too slow they walk out without paying and leave a 1★ review. Every branch has a rating from its last 50 reviews, and the rating raises or lowers how many guests come.
 - **A day and night clock:** one shared calendar (Senin–Minggu, 28-day months, seasons). A game day is about 10 minutes: morning, lunch, afternoon, night and late night each bring a different crowd, and the warung closes 02:00–06:00 with a summary of the day. The clock only runs while you play.
 - **Rush challenges:** rushes follow the calendar (office lunch on weekdays, Malam Minggu on Saturday night, tour groups at Kota Tua…). When one starts you pick Mudah, Sedang or Sulit for a bigger crowd, a bigger reward and a stake; guests who find no seat queue at the door.
+- **Juragan level:** grows from Juragan points (1 per Rp1,000 of net profit, plus missions) and unlocks new things; it never raises prices and pays no cash. Each branch's star rating comes only from its guests.
 - **Books:** sales aren't profit. Each dish costs its ingredients, and when the warung closes at 02:00 the day's wages, rent, utilities and cleaning are charged. The Statistik panel shows today's statement next to yesterday's, and the money chip shows net profit per minute.
 - **Kitchen fatigue:** a kitchen that's flat out for minutes gets tired and can burn out; rotate breaks or treat the team before it does.
 - **Missions:** five daily missions (Misi Harian, new each real day, one free swap) and the Jalan Juragan track, one step at a time.
@@ -201,7 +202,7 @@ npm run test:e2e   # Playwright E2E tests (starts dev server)
 **Honest limits:**
 - Leaderboards are **casual**: scores come from players' devices and are not verified by a server, and the boards say so.
 - `supabase/functions/reconcile-idle` is a stub: it doesn't replay the economy and the client doesn't call it, so it is not anti-cheat.
-- Running costs use an interim model: ingredients are a fixed share of the menu price, and wages, rent, utilities and cleaning are charged at closing time (02:00) at today's prices. Background branches pay them too, and time away earns the branch's net result at offline efficiency (never a loss). Prices, the reputation bonus and rewards haven't been retuned yet, so later in the game margins stay very high. `npm run sim:economy` shows the curve.
+- Running costs use an interim model: ingredients are a fixed share of the menu price, and wages, rent, utilities and cleaning are charged at closing time (02:00) at today's prices. Background branches pay them too, and time away earns the branch's net result at offline efficiency (never a loss). Recipe-level prices and rewards haven't been retuned yet, so later in the game margins stay high. `npm run sim:economy` shows the curve.
 
 ---
 

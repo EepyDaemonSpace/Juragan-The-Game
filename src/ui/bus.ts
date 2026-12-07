@@ -35,7 +35,7 @@ export interface BusEvents {
   /** A crowd rush started (`rush` set) or ended / the branch changed (`rush` null). */
   rush: { rush: { id: RushId; endsIn: number } | null };
   /** Reputation reached a new level (gift already paid). */
-  "rep-up": { level: number; gift: number };
+  "rep-up": { level: number };
   /** A dish earned a star. */
   "star-up": { dish: DishId; stars: number };
   /** A tip bubble was collected. */

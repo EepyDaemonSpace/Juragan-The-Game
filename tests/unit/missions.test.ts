@@ -5,6 +5,7 @@ import {
   allDoneBonus,
   claimMission,
   generateMissionDay,
+  missionPoints,
   missionKind,
   recordPlay,
   rerollMission,
@@ -162,5 +163,13 @@ describe("mission scope (A2-009)", () => {
 
   it("an old mission without a branch still counts play anywhere", () => {
     expect(recordPlay(withDay([serve()]), { serve: 2, branch: "monas" }).missions?.missions[0]?.progress).toBe(2);
+  });
+});
+
+describe("mission points (GDD §8.2, §8.3)", () => {
+  it("a claimed mission adds Juragan points by tier", () => {
+    const r = claimMission(withDay([serve({ progress: 10 }), sell()]), "serve");
+    expect(r.ok && r.state.juraganPoints).toBe(missionPoints("mudah"));
+    expect(missionPoints("sedang")).toBe(30);
   });
 });

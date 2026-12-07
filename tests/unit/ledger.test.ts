@@ -170,3 +170,21 @@ describe("offline earnings are net (GDD §7.6, T1c)", () => {
     expect(computeOffline(g, HOUR).amount).toBeLessThan(netIncomePerMin(g, 0) * 60);
   });
 });
+
+describe("Juragan points from the books (GDD §8.2, T1d)", () => {
+  it("closing a profitable day adds 1 point per Rp1,000 of net profit; a losing day adds none", () => {
+    const good = tickClock(sell(fullDay(game()), "kemang", 900_000, 342_000, 60), openSec(1201));
+    expect(good.lastStatement?.net).toBeGreaterThan(0);
+    expect(good.juraganPoints).toBeCloseTo((good.lastStatement?.net ?? 0) / 1_000);
+    const bad = tickClock(fullDay(game()), openSec(1201));
+    expect(bad.lastStatement?.net).toBeLessThan(0);
+    expect(bad.juraganPoints).toBe(0);
+  });
+
+  it("prices don't depend on lifetime earnings or the level (§8.2 acceptance)", () => {
+    const rich = game({ lifetimeEarned: 5_000_000_000, juraganPoints: 900_000 });
+    const fresh = game({ lifetimeEarned: 0, juraganPoints: 0 });
+    expect(netIncomePerMin(rich, 0)).toBe(netIncomePerMin(fresh, 0));
+    expect(netModel(rich)).toEqual(netModel(fresh));
+  });
+});

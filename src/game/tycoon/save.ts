@@ -7,7 +7,7 @@
 import { get as idbGet, set as idbSet } from "idb-keyval";
 import { BRANCHES, BRANCH_BY_ID, DISHES, cityReleased, FACILITIES, LEGACY_BRANCH_IDS, LOTS, type BranchId, type DishId, type FacilityId } from "./data";
 import { emptyBranch, type BranchState } from "./economy";
-import { REP_MAX, repLevel } from "./progression";
+import { PROFIT_PER_POINT, REP_MAX, repLevel, repThreshold } from "./progression";
 import { SHOP_BY_ID } from "./shop";
 import { parseProfile } from "./profile";
 import { START_BRANCH, initialState, type GameState } from "./state";
@@ -46,9 +46,10 @@ const SAVE_KEY = "warung-mimpi:tycoon:v1";
  * v6: added `kitchenFatigue` per branch; events may carry `cookSpeed` and `treated` (§10.3.1).
  * v7: added `level10PlaySec`, the speed board's play-time clock (JUR-022).
  * v8: added the day's `ledger` (takings per branch) and the `lastStatement` (ledger.ts, §7).
+ * v9: added `juraganPoints` (§8.2); an older save converts lifetime earnings at 1 point per Rp1,000, once.
  * Older saves parse through the same validators: missing fields take their defaults.
  */
-export const TYCOON_SAVE_VERSION = 8;
+export const TYCOON_SAVE_VERSION = 9;
 
 interface SaveFile {
   readonly version: number;
@@ -171,7 +172,7 @@ export function parseState(raw: unknown, now: number = Date.now()): GameState {
 
   const lifetimeEarned = num(raw.lifetimeEarned, 0, 0, Number.MAX_VALUE);
   // Saves from before reputation start at their current level, so no burst of back-dated gifts.
-  const repClaimed = Math.floor(num(raw.repClaimed, repLevel(lifetimeEarned), 1, REP_MAX));
+  const repClaimed = Math.floor(num(raw.repClaimed, repLevel(lifetimeEarned / PROFIT_PER_POINT), 1, REP_MAX));
   const rawDaily = isRecord(raw.daily) ? raw.daily : {};
   const last = typeof rawDaily.last === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rawDaily.last) ? rawDaily.last : null;
   const daily = { day: Math.floor(num(rawDaily.day, 0, 0, 7)), last };
@@ -223,7 +224,17 @@ export function parseState(raw: unknown, now: number = Date.now()): GameState {
     // unknown for saves from before v7: those never post a speed time (they can't prove one)
     level10PlaySec: typeof raw.level10PlaySec === "number" && Number.isFinite(raw.level10PlaySec) && raw.level10PlaySec >= 0 ? raw.level10PlaySec : null,
     ...parseBooks(raw.ledger, raw.lastStatement, branches, num(raw.worldMinutes, CLOCK.startMinutes, CLOCK.startMinutes, Number.MAX_SAFE_INTEGER)),
+    juraganPoints: parsePoints(raw.juraganPoints, lifetimeEarned, repClaimed),
   };
+}
+
+/**
+ * Juragan points. A save from before v9 converts lifetime earnings at 1 point per Rp1,000,
+ * and never below the level it already celebrated, so nobody loses a level.
+ */
+function parsePoints(raw: unknown, lifetimeEarned: number, repClaimed: number): number {
+  if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) return raw;
+  return Math.max(lifetimeEarned / PROFIT_PER_POINT, repThreshold(repClaimed));
 }
 
 /** Takings with finite, non-negative numbers, or null. */
