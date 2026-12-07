@@ -368,6 +368,8 @@ interface Strings {
     readonly limitService: string;
     readonly limitMissing: string;
     readonly limitPaused: string;
+    /** The panel header chip: the limit in two or three words (§3.7 U5). */
+    readonly limitShort: Readonly<Record<"price" | "arrivals" | "seating" | "kitchen" | "service" | "missing" | "paused", string>>;
     readonly preview: string;
     readonly previewNeck: string;
     /** A purchase card's one effect chip (§3.7 U3). */
@@ -967,6 +969,7 @@ const id: Strings = {
     limitKitchen: "Dapur memperlambat: {chefs} koki, rata-rata masak {sec} dtk. Saran: tambah koki, kompor atau alat dapur.",
     limitService: "Pelayan tidak terkejar: {waiters} pelayan untuk {n} tamu/mnt. Saran: rekrut pelayan.",
     limitMissing: "Warung belum buka: masih butuh {what}.",
+    limitShort: { price: "💸 Kemahalan", arrivals: "🚶 Kurang tamu", seating: "🪑 Kursi penuh", kitchen: "🍳 Dapur sibuk", service: "🛎️ Pelayan kewalahan", missing: "🔒 Belum buka", paused: "⏸️ Tutup sementara" },
     limitPaused: "Cabang ini tutup sementara: buka lagi lewat peringatan kas.",
     preview: "Sesudahnya: tamu/hari {g0} → {g1} · laba/hari {delta}",
     previewNeck: "hambatan {from} → {to}",
@@ -1603,6 +1606,7 @@ const en: Strings = {
     limitKitchen: "The kitchen is slowing things down: {chefs} cooks, {sec} s per dish on average. Suggestion: add a cook, a stove or tools.",
     limitService: "Servers can't keep up: {waiters} servers for {n} guests/min. Suggestion: hire a server.",
     limitMissing: "The warung isn't open yet: it still needs {what}.",
+    limitShort: { price: "💸 Too pricey", arrivals: "🚶 Few guests", seating: "🪑 Seats full", kitchen: "🍳 Kitchen busy", service: "🛎️ Servers swamped", missing: "🔒 Not open yet", paused: "⏸️ Closed for now" },
     limitPaused: "This branch is closed for now: reopen it from the cash alert.",
     preview: "After: guests/day {g0} → {g1} · profit/day {delta}",
     previewNeck: "bottleneck {from} → {to}",

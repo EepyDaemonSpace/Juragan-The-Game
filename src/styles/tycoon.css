@@ -4906,21 +4906,69 @@ body {
 }
 
 /* Explaining the economy (gameplay-loop.md §3.6) */
+/* the panel's header chip: the limit in a few words, the sentence behind ⓘ (§3.7 U5) */
 .hud-limit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
   margin: 0 0 0.6rem;
-  padding: 0.45rem 0.6rem;
-  border-radius: 0.6rem;
-  background: #fff4d6;
   font-size: 0.8rem;
   font-weight: 700;
   line-height: 1.35;
 }
 
-.hud-limit[data-kind="price"],
-.hud-limit[data-kind="missing"],
-.hud-limit[data-kind="paused"] {
+.hud-limit[hidden] {
+  display: none;
+}
+
+.hud-limit__chip {
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  border: 2px solid #f2d28b;
+  border-radius: 99px;
+  background: #fff4d6;
+  color: var(--hud-ink);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.hud-limit__chip:focus-visible,
+.hud-limit__more summary:focus-visible {
+  outline: 3px solid var(--t-gold);
+  outline-offset: 2px;
+}
+
+.hud-limit[data-kind="price"] .hud-limit__chip,
+.hud-limit[data-kind="missing"] .hud-limit__chip,
+.hud-limit[data-kind="paused"] .hud-limit__chip {
+  border-color: #f3b4ae;
   background: #fde3e1;
   color: #8a1d16;
+}
+
+.hud-limit__more summary {
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--t-ink-soft);
+  cursor: pointer;
+  list-style: none;
+}
+
+.hud-limit__more summary::-webkit-details-marker {
+  display: none;
+}
+
+.hud-limit__more[open] {
+  flex-basis: 100%;
+}
+
+.hud-limit__more p {
+  margin-top: 0.25rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.6rem;
+  background: #fff4d6;
 }
 
 .hud-card__preview {

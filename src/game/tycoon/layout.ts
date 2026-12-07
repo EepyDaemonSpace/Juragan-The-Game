@@ -188,6 +188,18 @@ export function seatsFor(b: BranchState): Seat[] {
   return seats;
 }
 
+/** Tables whose every seat is taken: the restaurant glows them when seats are the limit (§3.7 U5). */
+export function fullTables(seats: readonly Seat[], taken: ReadonlySet<string>): Pt[] {
+  const tables = new Map<string, { at: Pt; free: boolean }>();
+  for (const seat of seats) {
+    const key = `${seat.table.x},${seat.table.y}`;
+    const t = tables.get(key) ?? { at: seat.table, free: false };
+    if (!taken.has(seat.id)) t.free = true;
+    tables.set(key, t);
+  }
+  return [...tables.values()].filter((t) => !t.free).map((t) => t.at);
+}
+
 export function stovesFor(b: BranchState): Pt[] {
   return resolveStoves(Math.min(STOVE_SLOTS.length, level(b, "kitchen")), b.look?.stoves).map((x) => ({ x, y: STOVE_ROW_Y }));
 }

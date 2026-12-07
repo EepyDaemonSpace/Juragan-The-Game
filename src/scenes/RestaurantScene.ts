@@ -8,7 +8,8 @@ import Phaser from "phaser";
 import { BRANCHES, DISH_BY_ID, LOTS, RUSH_TIMING, type DishId } from "@game/tycoon/data";
 import { branchParams, dishPrice, emptyBranch, tierPrice, tierSatisfaction, unlockedDishes, type BranchState } from "@game/tycoon/economy";
 import { formatMoney } from "@game/tycoon/format";
-import { LOT_RECTS, ROOMS, pointInRect, seatsFor, stovesFor } from "@game/tycoon/layout";
+import { LOT_RECTS, ROOMS, fullTables, pointInRect, seatsFor, stovesFor } from "@game/tycoon/layout";
+import { limiter, type Limiter } from "@game/tycoon/explain";
 import { RestaurantSim, type Agent, type SimConfig, type SimEvent } from "@game/tycoon/sim";
 import { setResumeSimSource, takeResumeSim } from "@state/resume";
 import { dishCost } from "@game/tycoon/ledger";
@@ -120,6 +121,10 @@ export class RestaurantScene extends Phaser.Scene {
   private ambient: AmbientLife | null = null;
   private branchKey = "";
   private layoutKey = "";
+  /** What limits the branch on screen (§3.7 U5), refreshed with the layout. */
+  private limitKind: Limiter["kind"] | null = null;
+  private limitGlow!: Phaser.GameObjects.Graphics;
+  private readonly calmMotion = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   private buildKey = "";
   private bgTimer = 0;
   // starts full so the first frame ticks systems (today's missions appear at once)
@@ -156,6 +161,8 @@ export class RestaurantScene extends Phaser.Scene {
     sliceCharacterSheets(this);
     bakeAssets(this);
     this.view = new RestaurantView(this);
+    // above the floor, under every table and stove (render/restaurant.ts draws floors at -800k)
+    this.limitGlow = this.add.graphics().setDepth(-795_000);
     this.cameras.main.setBackgroundColor(0x7cc85a);
 
     const tl = toScreen(WORLD.x0, WORLD.y1);
@@ -255,6 +262,7 @@ export class RestaurantScene extends Phaser.Scene {
     this.branchKey = branchKey;
     this.layoutKey = layoutKey;
     this.buildKey = buildKey;
+    this.limitKind = limiter(g, branchKey)?.kind ?? null;
 
     if (branchChanged) {
       for (const o of this.cityObjs) o.destroy();
@@ -423,9 +431,41 @@ export class RestaurantScene extends Phaser.Scene {
     }
 
     this.renderAgents(this.time.now, dt);
+    this.drawLimitGlow();
     this.drawSky();
     this.updateTraffic(dt);
     this.ambient?.update(Math.min(dt, 0.1), this.time.now);
+  }
+
+  /**
+   * The limit, shown in the restaurant (§3.7 U5): a soft red glow under full tables when
+   * seats are the limit, and under stoves in use when the kitchen is. Steady under reduced motion.
+   */
+  private drawLimitGlow(): void {
+    const glow = this.limitGlow;
+    glow.clear();
+    if (this.limitKind !== "seating" && this.limitKind !== "kitchen") return;
+    const b = this.activeBranch(useTycoon.getState().game);
+    const agents = [...this.sim.agents.values()];
+    let spots: { x: number; y: number }[];
+    if (this.limitKind === "seating") {
+      const taken = new Set(agents.flatMap((a) => (a.kind === "guest" && a.seatId && a.guestState !== "leaving" ? [a.seatId] : [])));
+      spots = fullTables(seatsFor(b), taken);
+    } else {
+      const stoves = stovesFor(b);
+      spots = agents.flatMap((a) => {
+        const at = a.kind === "chef" && a.cooking && a.stoveIndex !== undefined ? stoves[a.stoveIndex] : undefined;
+        return at ? [at] : [];
+      });
+    }
+    const pulse = this.calmMotion ? 0.5 : 0.5 + 0.5 * Math.sin(this.time.now / 320);
+    glow.fillStyle(0xe5484d, 0.3 + 0.15 * pulse);
+    glow.lineStyle(3, 0xe5484d, 0.6 + 0.3 * pulse);
+    for (const p of spots) {
+      const s = toScreen(p.x, p.y);
+      glow.fillEllipse(s.x, s.y, 110, 55);
+      glow.strokeEllipse(s.x, s.y, 110, 55);
+    }
   }
 
   // ---------------------------------------------------------------- sound

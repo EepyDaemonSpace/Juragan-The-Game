@@ -1011,6 +1011,9 @@ export class Hud {
         this.open(level(b, "kitchen") > 0 && level(b, "dining") > 0 ? "staff" : "build");
         break;
       }
+      case "limit":
+        this.goToSaran(target);
+        break;
       case "claim-goal":
         if (store.claimGoal(id)) {
           playSfx("goal");
@@ -1174,7 +1177,7 @@ export class Hud {
 
   // ----------------------------------------------------------------- panel
 
-  open(tab: UiTab | null, focus?: FacilityId): void {
+  open(tab: UiTab | null, focus?: string): void {
     this.opening = true;
     try {
       this.openPanel(tab, focus);
@@ -1184,7 +1187,7 @@ export class Hud {
     if (tab) this.refresh();
   }
 
-  private openPanel(tab: UiTab | null, focus?: FacilityId): void {
+  private openPanel(tab: UiTab | null, focus?: string): void {
     if (tab === "branches") {
       this.toggleMap(true);
       return;
@@ -2434,8 +2437,15 @@ export class Hud {
   private readonly previews = new Map<string, Preview | null>();
 
   /** "What is limiting my warung?": one line with numbers and one suggestion, atop the panels where purchases are made (§3.6). */
+  /**
+   * The panel's header chip (§3.7 U5): what limits the warung in two or three words. A tap
+   * goes to the Saran card (switching tab if needed); the full sentence sits behind ⓘ.
+   */
   private limiterLine(): void {
-    const line = el("p", "hud-limit");
+    const line = el("div", "hud-limit");
+    line.innerHTML = `<button type="button" class="hud-limit__chip" data-action="limit"></button><details class="hud-limit__more"><summary><span aria-hidden="true">ⓘ</span> ${escapeHtml(S().ui.moreInfo)}</summary><p></p></details>`;
+    const chip = line.querySelector("button") as HTMLButtonElement;
+    const sentence = line.querySelector("p") as HTMLElement;
     this.addCard({
       node: line,
       refresh: (g) => {
@@ -2458,10 +2468,28 @@ export class Hud {
                     : l.kind === "missing"
                       ? fmt(x.limitMissing, { what: S().missing[l.what] })
                       : x.limitPaused;
-        setText(line, text);
+        setText(chip, x.limitShort[l.kind]);
+        chip.title = text;
+        setText(sentence, text);
         line.dataset.kind = l.kind;
       },
     });
+  }
+
+  /** The header chip was tapped: show the Saran card, or the sentence when nothing is suggested. */
+  private goToSaran(chip: HTMLElement): void {
+    const g = useTycoon.getState().game;
+    const p = this.saranFor(g);
+    if (!p) {
+      const more = chip.parentElement?.querySelector<HTMLDetailsElement>("details");
+      if (more) more.open = !more.open;
+      return;
+    }
+    const b = g.branches[g.activeBranch];
+    const tab: UiTab = p.kind === "facility" ? "build" : p.kind === "hire" ? "staff" : "land";
+    const card = p.kind === "lot" ? `lot${(b?.lots ?? 0) + 1}` : p.id;
+    playSfx("click");
+    this.open(tab, card);
   }
 
   /** The chain's profit per day with this dish at each price tier at the branch on screen (§5.4). */
