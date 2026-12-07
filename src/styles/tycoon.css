@@ -4513,3 +4513,66 @@ body {
 .hud-start__nodebt {
   font-size: 0.8rem;
 }
+
+/* Low cash and recovery (gameplay-loop.md §7.2) */
+.hud-cash-alert {
+  align-self: flex-start;
+  border: 0;
+  border-radius: 99px;
+  padding: 0.2rem 0.6rem;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 800;
+  cursor: pointer;
+  background: #ffe9a8;
+  color: #6b4b00;
+}
+
+.hud-cash-alert[data-kind="recovery"] {
+  background: #b3261e;
+  color: #fff;
+}
+
+.hud-cash-alert[data-kind="paused"] {
+  background: #e8eef7;
+  color: #234;
+}
+
+.hud-finance {
+  text-align: left;
+}
+
+.hud-finance h3 {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 0.85rem;
+}
+
+.hud-finance__status {
+  font-weight: 800;
+}
+
+.hud-finance.is-recovery .hud-finance__status {
+  color: #b3261e;
+}
+
+.hud-finance__list,
+.hud-finance__plan {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+}
+
+.hud-finance__list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.hud-finance__plan .btn {
+  width: 100%;
+  text-align: left;
+}

@@ -210,12 +210,14 @@ export function dayClosed(s: Books): boolean {
  */
 export function branchStatement(b: BranchState, branch: BranchId, take: BranchTake): BranchStatement {
   const share = Math.min(1, take.openSec / CLOCK.dayLengthSec);
+  // a branch closed for now still pays the whole day's rent and upkeep (§7.2); its wages stop
+  const held = b.paused ? 1 : share;
   const c = dailyCosts(b, branch);
   const g = guestCosts(b, branch, take.guests, share);
   const wages = Math.round(c.wages * share) + g.overtime;
-  const rent = Math.round(c.rent * share);
+  const rent = Math.round(c.rent * held);
   const utilities = Math.round(c.utilities * share) + g.utilities;
-  const maintenance = Math.round(c.maintenance * share);
+  const maintenance = Math.round(c.maintenance * held);
   const cleaning = g.cleaning;
   const net = take.gross - take.cogs + take.tips - wages - rent - utilities - maintenance - cleaning;
   return { ...take, wages, rent, utilities, maintenance, cleaning, net };

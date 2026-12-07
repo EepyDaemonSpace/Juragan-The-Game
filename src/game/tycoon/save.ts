@@ -47,12 +47,13 @@ const SAVE_KEY = "warung-mimpi:tycoon:v1";
  * v7: added `level10PlaySec`, the speed board's play-time clock (JUR-022).
  * v8: added the day's `ledger` (takings per branch) and the `lastStatement` (ledger.ts, §7).
  * v9: added `juraganPoints` (§8.2); an older save converts lifetime earnings at 1 point per Rp1,000, once.
+ * v12: added `recovery` (Mode Pemulihan, §7.2) and branches closed for now (`paused`).
  * v11: added the family `loan` (§7.3); an older save has none (it didn't start with one).
  * v10: the daily gift follows the calendar: `start`, `last`, the locked `week` and the `claimed` days (§7.7);
  *     an older claim count (`day`) becomes a calendar week.
  * Older saves parse through the same validators: missing fields take their defaults.
  */
-export const TYCOON_SAVE_VERSION = 11;
+export const TYCOON_SAVE_VERSION = 12;
 
 interface SaveFile {
   readonly version: number;
@@ -82,6 +83,7 @@ function parseBranch(raw: unknown): BranchState | undefined {
     waiters: Math.floor(num(raw.waiters, 0, 0, 100)),
     ...(Array.isArray(raw.reviews) ? { reviews: parseReviews(raw.reviews) } : {}),
     ...(raw.homeKitchen === true ? { homeKitchen: true } : {}),
+    ...(raw.paused === true ? { paused: true } : {}),
   };
   const look = parseLook(raw.look);
   if (!look) return base;
@@ -228,6 +230,7 @@ export function parseState(raw: unknown, now: number = Date.now()): GameState {
     ...parseBooks(raw.ledger, raw.lastStatement, branches, num(raw.worldMinutes, CLOCK.startMinutes, CLOCK.startMinutes, Number.MAX_SAFE_INTEGER)),
     juraganPoints: parsePoints(raw.juraganPoints, lifetimeEarned, repClaimed),
     loan: parseLoan(raw.loan),
+    recovery: isRecord(raw.recovery) && typeof raw.recovery.since === "number" && Number.isFinite(raw.recovery.since) ? { since: raw.recovery.since, rescueUsed: raw.recovery.rescueUsed === true } : null,
   };
 }
 

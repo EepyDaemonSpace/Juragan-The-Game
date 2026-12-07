@@ -12,6 +12,8 @@ import { pullTycoonCloud, pushTycoonCloud } from "@sb/tycoonCloud";
 import { syncLeaderboards } from "@sb/leaderboards";
 import { dishStars, profitPoints } from "@game/tycoon/progression";
 import { applyStart, type StartModeId } from "@game/tycoon/startModes";
+import { applyRecoveryAction, sellFacility, setPaused, type RecoveryAction } from "@game/tycoon/recovery";
+import { gameTime } from "@game/tycoon/calendar";
 import { grantItem, type ShopItemId } from "@game/tycoon/shop";
 import { pushProfile } from "@sb/profile";
 import { emit } from "../ui/bus";
@@ -31,6 +33,7 @@ import {
   dismiss,
   initialState,
   repayLoan,
+  updateRecovery,
   openBranch,
   homeBranch,
   recordReviews,
@@ -74,6 +77,12 @@ interface StoreShape {
   hire: (role: StaffRole) => boolean;
   /** Repays the family loan in full, if the cash covers it. */
   repayLoan: () => boolean;
+  /** Sells one level of a facility at the branch on screen for half its price (§7.2). */
+  sellFacility: (id: FacilityId) => boolean;
+  /** Closes a branch for now, or opens it again (§7.2). */
+  setPaused: (branch: BranchId, paused: boolean) => boolean;
+  /** Carries out one move from the recovery plan (§7.2). */
+  recover: (action: RecoveryAction) => boolean;
   /** Lets one staff member of a role go at the branch on screen (keeps at least one). */
   dismiss: (role: StaffRole) => boolean;
   upgradeDish: (id: DishId) => boolean;
@@ -143,7 +152,11 @@ export const useTycoon = create<StoreShape>((set, get) => {
       set({ lastError: { failure: result, at: Date.now() } });
       return false;
     }
-    set({ game: settle(result.state) });
+    const before = get().game.recovery;
+    // a move that cut costs can end recovery (§7.2)
+    const g = settle(updateRecovery(result.state, gameTime(result.state.worldMinutes).day, false));
+    set({ game: g });
+    if (before && !g.recovery) emit("recovery", { active: false });
     void persistTycoon();
     return true;
   }
@@ -174,6 +187,9 @@ export const useTycoon = create<StoreShape>((set, get) => {
     hire: (role) => apply(counted(hire(get().game, get().game.activeBranch, role), { upgrade: 1 })),
     dismiss: (role) => apply(dismiss(get().game, get().game.activeBranch, role)),
     repayLoan: () => apply(repayLoan(get().game)),
+    sellFacility: (id) => apply(sellFacility(get().game, get().game.activeBranch, id)),
+    setPaused: (branch, paused) => apply(setPaused(get().game, branch, paused)),
+    recover: (action) => apply(applyRecoveryAction(get().game, action)),
     upgradeDish: (id) => {
       const before = dishStars(get().game.menu[id] ?? 0);
       const ok = apply(counted(upgradeDish(get().game, id), { cook: 1 }));
@@ -203,9 +219,12 @@ export const useTycoon = create<StoreShape>((set, get) => {
     tickClock(realSec) {
       const before = get().game.lastStatement;
       const loanBefore = get().game.loan;
+      const recoveryBefore = get().game.recovery;
       // closing the books adds Juragan points, which can reach a level
       const g = settle(tickClock(get().game, realSec));
       set({ game: g });
+      if (!recoveryBefore && g.recovery) emit("recovery", { active: true });
+      else if (recoveryBefore && !g.recovery) emit("recovery", { active: false });
       const loan = g.loan;
       if (loanBefore && loan !== loanBefore) {
         if (!loan) emit("loan", { kind: "repaid", amount: loanBefore.balance, left: 0 });

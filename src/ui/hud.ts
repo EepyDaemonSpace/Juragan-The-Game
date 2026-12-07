@@ -8,6 +8,7 @@
  */
 
 import {
+  BRANCHES,
   BRANCH_BY_ID,
   CITIES,
   CITY_BY_ID,
@@ -48,7 +49,7 @@ import {
 import { formatHours, formatMoney } from "@game/tycoon/format";
 import { GOALS, nextGoal, type GoalId } from "@game/tycoon/goals";
 import { MISSION_METRICS, allDoneBonus, missionDone, type Mission, type MissionMetric } from "@game/tycoon/missions";
-import { branchCount, cityUnlocked, isVisiting, eraOf, netIncomePerMin, workingReserve, type Failure, type GameState } from "@game/tycoon/state";
+import { branchCount, cityUnlocked, isVisiting, eraOf, fixedCostsPerDay, netIncomePerMin, workingReserve, type Failure, type GameState } from "@game/tycoon/state";
 import { DisasterType, FATIGUE, eventMods, isEventActive, treatCost } from "@game/tycoon/disasters";
 import { canRestBreak } from "@game/tycoon/staffCare";
 import { branchRating } from "@game/tycoon/rating";
@@ -60,6 +61,7 @@ import { DAILY_DAYS, REP_MAX, STAR_LEVELS, currentWeek, dailyPoints, dailyStatus
 import { S, fmt, lang, onLangChange, setLang } from "@i18n/tycoon";
 import { persistTycoon, useTycoon, type OfflineReport } from "@state/tycoon-store";
 import { COSTS, type OfflineBranch } from "@game/tycoon/ledger";
+import { biggestCosts, lowCash, recoveryPlan, sellValue, type RecoveryAction } from "@game/tycoon/recovery";
 import { DEFAULT_START, START_MODES, startSetup, type StartModeId } from "@game/tycoon/startModes";
 import { emit, on, type UiTab } from "./bus";
 import { cityMapSvg } from "./cityMaps";
@@ -402,6 +404,10 @@ export class Hud {
       this.showPendingOffline();
       this.refresh();
     });
+    on("recovery", ({ active }) => {
+      this.toast(active ? S().finance.started : S().finance.ended, active ? "error" : "good");
+      this.refresh();
+    });
     on("loan", ({ kind, amount, left }) => {
       const b = S().books;
       if (kind === "repaid") this.toast(b.loanRepaid, "good");
@@ -537,6 +543,7 @@ export class Hud {
           <small class="hud-res__rate" title="${escapeHtml(S().books.rateHint)}"><span data-rate></span>${escapeHtml(s.perMin)}</small>
         </span>
       </div>
+      <button type="button" class="hud-cash-alert" data-action="finance" hidden></button>
       <button type="button" class="hud-clock" data-action="calendar">
         <span class="hud-clock__icon" data-clock-icon></span>
         <span class="hud-clock__text"><b data-clock-time></b><small><span data-clock-wd></span><span class="hud-clock__phase" data-clock-phase></span></small></span>
@@ -689,6 +696,7 @@ export class Hud {
     const s = S();
     const def = BRANCH_BY_ID[g.activeBranch];
     reserveNow = workingReserve(g);
+    this.renderCashAlert(g);
 
     setText(this.top.querySelector("[data-branch]"), `${def.name}, ${CITY_BY_ID[def.city].name}`);
     setText(this.top.querySelector("[data-money]"), formatMoney(g.money));
@@ -1040,6 +1048,29 @@ export class Hud {
           this.toast(fmt(s.hired, { name: S().staff[id as StaffRole].name.toLowerCase() }), "good");
         }
         break;
+      case "finance":
+        this.showFinance();
+        break;
+      case "recover": {
+        const action = this.financePlan[Number(id)];
+        if (action && store.recover(action)) {
+          playSfx("click");
+          this.showFinance();
+        }
+        break;
+      }
+      case "pause-branch":
+      case "reopen-branch":
+        if (store.setPaused(id as BranchId, target.dataset.action === "pause-branch")) this.showFinance();
+        break;
+      case "sell": {
+        const fid = id as FacilityId;
+        const before = useTycoon.getState().game.money;
+        if (store.sellFacility(fid)) {
+          this.toast(fmt(S().finance.sold, { name: S().facility[fid].name, money: formatMoney(useTycoon.getState().game.money - before) }), "info");
+        }
+        break;
+      }
       case "repay-loan":
         if (store.repayLoan()) {
           this.toast(S().books.loanRepaid, "good");
@@ -1250,6 +1281,11 @@ export class Hud {
         const c = this.cardShell(f.id, s.facility[f.id].name, s.facility[f.id].blurb, f.id);
         c.btn.dataset.action = "facility";
         c.btn.dataset.id = f.id;
+        // selling a level back is always allowed, for half its price (§7.2)
+        const sell = el("button", "hud-card__reroll", "");
+        sell.dataset.action = "sell";
+        sell.dataset.id = f.id;
+        c.node.querySelector(".hud-card__main")?.append(sell);
         this.addCard(
           {
             node: c.node,
@@ -1260,6 +1296,8 @@ export class Hud {
               c.node.classList.toggle("is-locked", locked);
               setText(c.meta, locked ? s.ui.locked : fmt(s.ui.lvl, { n: lvl, max: f.maxLevel }));
               c.bar.style.width = `${(lvl / f.maxLevel) * 100}%`;
+              sell.hidden = lvl === 0;
+              if (lvl > 0) setText(sell, fmt(S().finance.sell, { money: formatMoney(sellValue(f.id, lvl, g.activeBranch)) }));
               if (locked) priceButton(c.btn, { label: fmt(s.ui.needs, { what: s.lot[lot.number] }), money: g.money, disabled: true });
               else if (lvl >= f.maxLevel) priceButton(c.btn, { label: s.ui.max, money: g.money, disabled: true });
               else priceButton(c.btn, { label: lvl === 0 ? s.ui.buildBtn : s.ui.upgradeBtn, cost: facilityCost(f.id, lvl, g.activeBranch), money: g.money });
@@ -1290,7 +1328,7 @@ export class Hud {
         const firstMissing = missingToOpen(b)[0];
         const fatigue = Math.round(g.kitchenFatigue[g.activeBranch] ?? 0);
         const tips: Record<typeof t.bottleneck, string> = {
-          closed: fmt(s.ui.tipClosed, { what: firstMissing ? s.missing[firstMissing] : s.ui.addDish }),
+          closed: b.paused ? S().finance.pausedTip : fmt(s.ui.tipClosed, { what: firstMissing ? s.missing[firstMissing] : s.ui.addDish }),
           arrivals: s.ui.tipArrivals,
           seating: s.ui.tipSeating,
           kitchen: s.ui.tipKitchen,
@@ -2243,6 +2281,69 @@ export class Hud {
         <p class="hud-board__about">${boardAbout(this.board)}</p>
         <div class="hud-board__body" aria-live="polite" aria-busy="${loading}">${boardBody(this.board, this.boardData)}</div>
         ${guest}
+      </div>`;
+    this.modal.setAttribute("aria-hidden", "false");
+  }
+
+  /** The recovery plan the finance sheet shows, so its buttons know which move they are. */
+  private financePlan: RecoveryAction[] = [];
+
+  /** The alert under the money chip: recovery, low cash, or a branch closed for now (§7.2). */
+  private renderCashAlert(g: GameState): void {
+    const alert = this.top.querySelector<HTMLButtonElement>(".hud-cash-alert");
+    if (!alert) return;
+    const f = S().finance;
+    const paused = BRANCHES.some((d) => g.branches[d.id]?.paused);
+    const kind = g.recovery ? "recovery" : lowCash(g) ? "low" : paused ? "paused" : null;
+    alert.hidden = kind === null;
+    if (!kind) return;
+    alert.dataset.kind = kind;
+    setText(alert, `⚠ ${kind === "recovery" ? f.alertRecovery : kind === "low" ? f.alertLow : f.alertPaused}`);
+  }
+
+  /** The finance sheet: where cash stands, the biggest costs, the suggested moves and each branch's open/closed switch (§7.2). */
+  private showFinance(): void {
+    const f = S().finance;
+    const b = S().books;
+    const g = useTycoon.getState().game;
+    const fixed = fixedCostsPerDay(g);
+    const days = fixed > 0 ? Math.max(0, g.money / fixed) : 0;
+    this.financePlan = recoveryPlan(g);
+    const name = (id: BranchId): string => BRANCH_BY_ID[id].name;
+    const label = (a: RecoveryAction): string => {
+      switch (a.kind) {
+        case "pause":
+          return fmt(f.pauseAct, { branch: name(a.branch), money: formatMoney(a.perDay) });
+        case "dismiss":
+          return fmt(f.dismissAct, { role: S().staff[a.role].name.toLowerCase(), branch: name(a.branch), money: formatMoney(a.perDay) });
+        case "sell":
+          return fmt(f.sellAct, { facility: S().facility[a.facility].name, branch: name(a.branch), money: formatMoney(a.cash) });
+        case "rescue":
+          return fmt(f.rescueAct, { money: formatMoney(a.cash), total: formatMoney(a.total) });
+      }
+    };
+    const plan = this.financePlan.length
+      ? `<ol class="hud-finance__plan">${this.financePlan.map((a, i) => `<li><button type="button" class="btn" data-action="recover" data-id="${i}">${escapeHtml(label(a))}</button></li>`).join("")}</ol>`
+      : `<p class="hud-stats__empty">${escapeHtml(f.none)}</p>`;
+    const costs = biggestCosts(g)
+      .map((c) => `<li><span>${escapeHtml(b[c.line])}</span><b>−${escapeHtml(formatMoney(c.amount))}</b></li>`)
+      .join("");
+    const branches = BRANCHES.filter((d) => g.branches[d.id])
+      .map((d) => {
+        const paused = Boolean(g.branches[d.id]?.paused);
+        return `<li><span>${escapeHtml(d.name)}${paused ? ` <small>· ${escapeHtml(f.closedNow)}</small>` : ""}</span>
+          <button type="button" class="btn btn--ghost" data-action="${paused ? "reopen-branch" : "pause-branch"}" data-id="${d.id}">${escapeHtml(paused ? f.reopen : f.pause)}</button></li>`;
+      })
+      .join("");
+    this.modal.innerHTML = `
+      <div class="hud-modal__card hud-finance${g.recovery ? " is-recovery" : ""}" role="dialog" aria-modal="true" aria-labelledby="finance-title">
+        ${closeButton("modal-close", S().ui.closePanel)}
+        <h2 id="finance-title">${escapeHtml(g.recovery ? f.recoveryTitle : f.title)}</h2>
+        <p class="hud-finance__status">${escapeHtml(fmt(f.status, { cash: formatMoney(g.money), fixed: formatMoney(fixed), days: days.toLocaleString(lang() === "id" ? "id-ID" : "en-US", { maximumFractionDigits: 1 }) }))}</p>
+        <p>${escapeHtml(g.recovery ? f.locked : f.lowNote)}</p>
+        <h3>${escapeHtml(f.biggest)}</h3><ul class="hud-finance__list">${costs}</ul>
+        <h3>${escapeHtml(f.plan)}</h3>${plan}
+        <h3>${escapeHtml(f.branches)}</h3><ul class="hud-finance__list">${branches}</ul>
       </div>`;
     this.modal.setAttribute("aria-hidden", "false");
   }

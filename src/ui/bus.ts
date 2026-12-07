@@ -46,6 +46,8 @@ export interface BusEvents {
   "challenge-pick": { tier: ChallengeTier };
   /** A newer online save (another device) replaced this session's state. */
   "cloud-loaded": Record<string, never>;
+  /** Mode Pemulihan began (cash below zero at a close) or ended (cash covers a day of costs) (§7.2). */
+  recovery: { active: boolean };
   /** The family loan's week: an installment paid or put off, or the loan repaid (§7.3). */
   loan: { kind: "paid" | "delayed" | "repaid"; amount: number; left: number };
   /** The warung closed for the night (02:00) and the day's books were settled (ledger.ts, §7). */
