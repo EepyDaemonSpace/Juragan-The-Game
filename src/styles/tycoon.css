@@ -4368,3 +4368,46 @@ body {
   justify-content: space-between;
   padding: 0.15rem 0;
 }
+
+/* Welcome-back card: net per branch while away (gameplay-loop.md §7.6) */
+.hud-offline__list {
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+  font-size: 0.85rem;
+}
+
+.hud-offline__list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.4rem 0;
+  border-top: 1px solid rgb(0 0 0 / 10%);
+}
+
+.hud-offline__where,
+.hud-offline__nums {
+  display: flex;
+  flex-direction: column;
+}
+
+.hud-offline__nums {
+  align-items: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-offline .is-profit {
+  color: #1d7a45;
+}
+
+.hud-offline .is-loss {
+  color: #b3261e;
+}
+
+.hud-offline__none,
+.hud-offline__hint,
+.hud-offline__boost {
+  font-size: 0.8rem;
+  opacity: 0.85;
+}

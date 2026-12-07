@@ -6,11 +6,11 @@ import {
   facilityCost,
   isOpen,
   missingToOpen,
-  offlineEarnings,
   ratePerMin,
   throughput,
   type BranchState,
 } from "@game/tycoon/economy";
+import { offlineBranch } from "@game/tycoon/ledger";
 import { formatMoney } from "@game/tycoon/format";
 import { GOALS, goalAvailable, nextGoal } from "@game/tycoon/goals";
 import { fmt, lang, stringsFor } from "@i18n/tycoon";
@@ -267,7 +267,7 @@ describe("throughput and offline", () => {
   it("caps offline earnings at the office-based cap", () => {
     const s = openedRestaurant();
     const b = s.branches.kemang as BranchState;
-    expect(offlineEarnings(b, s.menu, "kemang", 100)).toBe(offlineEarnings(b, s.menu, "kemang", 2));
+    expect(offlineBranch(b, s.menu, "kemang", 1, 100)).toEqual(offlineBranch(b, s.menu, "kemang", 1, 2));
   });
 
   it("closed restaurants earn nothing offline", () => {

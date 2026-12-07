@@ -10,7 +10,19 @@
  */
 import { CLOCK, gameTime } from "./calendar";
 import { BRANCHES, BRANCH_BY_ID, DISH_BY_ID, LOTS, dishWeight, type BranchId, type DishId, type StaffRole } from "./data";
-import { branchParams, dishPrice, isOpen, throughput, unlockedDishes, type BranchState, type EventMods, type MenuState } from "./economy";
+import {
+  branchParams,
+  dishPrice,
+  isOpen,
+  offlineCapHours,
+  offlineRateFactor,
+  ratePerMin,
+  throughput,
+  unlockedDishes,
+  type BranchState,
+  type EventMods,
+  type MenuState,
+} from "./economy";
 
 /** Tuning (§7 running-cost table). Rupiah per game day unless noted; × the location's `mult`. */
 export const COSTS = {
@@ -190,4 +202,36 @@ export function costsPerMin(s: Books, guestsPerMin: number): number {
     perDay += c.wages + c.rent + c.utilities;
   }
   return (perDay / CLOCK.dayLengthSec) * 60 + guestsPerMin * COSTS.cleaningPerGuest;
+}
+
+/** One branch's result while the player was away (§7.6), after the offline efficiency. */
+export interface OfflineBranch {
+  /** Hours counted: time away, up to the branch's offline cap. */
+  readonly hours: number;
+  /** Offline efficiency (0.4, more with an office). */
+  readonly efficiency: number;
+  readonly gross: number;
+  readonly cogs: number;
+  /** Wages, rent, utilities and cleaning for the hours counted. */
+  readonly costs: number;
+  /** max(0, gross − cogs − costs): a losing branch earns nothing offline, never a debt. */
+  readonly net: number;
+}
+
+/**
+ * What an open branch makes while the game is closed (§7.6): its net result per minute at
+ * normal traffic and no events (none run offline), × the offline efficiency, over the
+ * time away up to its cap, clamped at zero. The efficiency scales the net, never gross alone.
+ */
+export function offlineBranch(b: BranchState, menu: MenuState, branch: BranchId, bonus: number, hoursAway: number): OfflineBranch {
+  const hours = Math.min(Math.max(0, hoursAway), offlineCapHours(b));
+  const efficiency = offlineRateFactor(b);
+  const minutes = hours * 60 * efficiency;
+  const served = throughput(branchParams(b, menu, branch, 1)).served;
+  const c = dailyCosts(b, branch);
+  const costsPerMinute = ((c.wages + c.rent + c.utilities) / CLOCK.dayLengthSec) * 60 + served * COSTS.cleaningPerGuest;
+  const gross = ratePerMin(b, menu, branch, bonus) * minutes;
+  const cogs = cogsPerMin(b, menu, branch) * minutes;
+  const costs = costsPerMinute * minutes;
+  return { hours, efficiency, gross, cogs, costs, net: Math.max(0, gross - cogs - costs) };
 }

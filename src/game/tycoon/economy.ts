@@ -267,16 +267,3 @@ export function offlineCapHours(b: BranchState): number {
 export function offlineRateFactor(b: BranchState): number {
   return OFFLINE_BASE_RATE + 0.15 * (b.lots >= 4 ? level(b, "office") : 0);
 }
-
-/** Rupiah earned by one branch while the player was away for `hours`. */
-export function offlineEarnings(
-  b: BranchState,
-  menu: MenuState,
-  branch: BranchId,
-  hours: number,
-  bonus = 1,
-): number {
-  if (hours <= 0) return 0;
-  const effective = Math.min(hours, offlineCapHours(b));
-  return Math.floor(ratePerMin(b, menu, branch, bonus) * 60 * effective * offlineRateFactor(b));
-}
