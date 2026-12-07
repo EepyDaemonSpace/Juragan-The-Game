@@ -37,6 +37,10 @@ interface Strings {
     readonly claimReward: string;
     readonly closePanel: string;
     readonly lvl: string;
+    /** The ribbon on the purchase card that fixes today's limit (§3.7 U3). */
+    readonly saran: string;
+    /** The ⓘ toggle that opens a purchase card's details. */
+    readonly moreInfo: string;
     readonly locked: string;
     readonly owned: string;
     readonly forSale: string;
@@ -366,6 +370,10 @@ interface Strings {
     readonly limitPaused: string;
     readonly preview: string;
     readonly previewNeck: string;
+    /** A purchase card's one effect chip (§3.7 U3). */
+    readonly effectGuests: string;
+    readonly effectProfit: string;
+    readonly effectNone: string;
     readonly necks: Readonly<Record<"arrivals" | "seating" | "kitchen" | "service" | "closed", string>>;
     readonly tiers: Readonly<Record<"murah" | "normal" | "mahal", string>>;
     readonly tierProfit: string;
@@ -489,6 +497,8 @@ const id: Strings = {
     claimReward: "Ambil {amount}",
     closePanel: "Tutup panel",
     lvl: "Lv {n}/{max}",
+    saran: "Saran",
+    moreInfo: "Detail",
     locked: "🔒",
     owned: "✓ Milik kamu",
     forSale: "Dijual",
@@ -958,6 +968,9 @@ const id: Strings = {
     limitPaused: "Cabang ini tutup sementara: buka lagi lewat peringatan kas.",
     preview: "Sesudahnya: tamu/hari {g0} → {g1} · laba/hari {delta}",
     previewNeck: "hambatan {from} → {to}",
+    effectGuests: "+{n} tamu/hari",
+    effectProfit: "+{money}/hari",
+    effectNone: "tidak menambah tamu",
     necks: { arrivals: "tamu datang", seating: "kursi", kitchen: "dapur", service: "pelayan", closed: "tutup" },
     tiers: { murah: "Murah", normal: "Normal", mahal: "Mahal" },
     tierProfit: "Laba/hari di cabang ini: Murah {murah} · Normal {normal} · Mahal {mahal}",
@@ -1119,6 +1132,8 @@ const en: Strings = {
     claimReward: "Claim {amount}",
     closePanel: "Close panel",
     lvl: "Lv {n}/{max}",
+    saran: "Suggested",
+    moreInfo: "Details",
     locked: "🔒",
     owned: "✓ Owned",
     forSale: "For sale",
@@ -1588,6 +1603,9 @@ const en: Strings = {
     limitPaused: "This branch is closed for now: reopen it from the cash alert.",
     preview: "After: guests/day {g0} → {g1} · profit/day {delta}",
     previewNeck: "bottleneck {from} → {to}",
+    effectGuests: "+{n} guests/day",
+    effectProfit: "+{money}/day",
+    effectNone: "no extra guests",
     necks: { arrivals: "arrivals", seating: "seats", kitchen: "kitchen", service: "service", closed: "closed" },
     tiers: { murah: "Cheap", normal: "Normal", mahal: "Premium" },
     tierProfit: "Profit/day at this branch: Cheap {murah} · Normal {normal} · Premium {mahal}",

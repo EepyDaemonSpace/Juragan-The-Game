@@ -1782,6 +1782,99 @@ body {
   grid-area: btn;
 }
 
+/* purchase cards (§3.7 U3): pips, one effect chip, details behind ⓘ, the Saran ribbon */
+.hud-card__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.625rem;
+  margin-top: 0.375rem;
+}
+
+.hud-card__pips {
+  display: inline-flex;
+  gap: 0.1875rem;
+}
+
+.hud-card__pips i {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--hud-line);
+}
+
+.hud-card__pips i.is-on {
+  background: #2f9a57;
+}
+
+.hud-card__effect {
+  padding: 0.125rem 0.5rem;
+  border-radius: 99px;
+  background: #dff2e5;
+  color: #1d7a45;
+  font-size: 0.8125rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.hud-card__effect.is-none {
+  background: #eceae4;
+  color: #5d5a52;
+  font-weight: 700;
+}
+
+.hud-card__pips[hidden],
+.hud-card__effect[hidden],
+.hud-card__saran[hidden],
+.hud-card__meta[hidden] {
+  display: none;
+}
+
+.hud-card__saran {
+  margin-right: auto;
+  padding: 0.0625rem 0.5rem;
+  border-radius: 99px;
+  background: var(--t-gold);
+  color: var(--hud-ink);
+  font-size: 0.6875rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.hud-card.is-saran {
+  border-color: var(--t-gold);
+}
+
+.hud-card__more {
+  margin-top: 0.25rem;
+}
+
+.hud-card__more summary {
+  display: inline-block;
+  padding: 0.125rem 0;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--t-ink-soft);
+  cursor: pointer;
+  list-style: none;
+}
+
+.hud-card__more summary::-webkit-details-marker {
+  display: none;
+}
+
+.hud-card__more summary:focus-visible {
+  outline: 3px solid var(--t-gold);
+  outline-offset: 2px;
+  border-radius: 0.25rem;
+}
+
+.hud-card__more .hud-card__reroll {
+  margin-left: 0;
+  padding-left: 0;
+}
+
 /* daily missions (gameplay-loop.md §8.3): difficulty tag, swap link, all-done card */
 .hud-tier {
   display: inline-flex;

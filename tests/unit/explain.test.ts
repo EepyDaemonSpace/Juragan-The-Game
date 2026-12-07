@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BranchState } from "@game/tycoon/economy";
 import { chainDayNet } from "@game/tycoon/estimate";
-import { costForecast, explainGap, limiter, preview } from "@game/tycoon/explain";
+import { costForecast, effectOf, explainGap, limiter, preview, suggestion, type Preview } from "@game/tycoon/explain";
 import type { DayStatement } from "@game/tycoon/ledger";
 import { parseState } from "@game/tycoon/save";
 import { FAMILY_LOAN, buyNextLot, fixedCostsPerDay, hire, initialState, tickClock, type GameState } from "@game/tycoon/state";
@@ -97,5 +97,31 @@ describe("estimate vs actual (§3.6)", () => {
     const closed = tickClock(g, 601);
     expect(closed.lastStatement?.estimate).toBe(Math.round(chainDayNet(g).kept));
     expect(parseState(JSON.parse(JSON.stringify(closed)), 0).lastStatement?.estimate).toBe(closed.lastStatement?.estimate);
+  });
+});
+
+describe("purchase cards: one effect and the Saran card (§3.7 U3)", () => {
+  const card = (guests: [number, number], net: [number, number]): Preview => ({ guests, net, bottleneck: ["seating", "seating"] });
+
+  it("shows guests when a purchase adds them, else profit, else nothing", () => {
+    expect(effectOf(card([100, 107.4], [50_000, 40_000]))).toEqual({ kind: "guests", n: 7 });
+    // rounds each end, as the "68 → 71" line does: 67.6 → 71.4 reads +3, not +4
+    expect(effectOf(card([67.6, 71.4], [0, 0]))).toEqual({ kind: "guests", n: 3 });
+    expect(effectOf(card([100, 100.2], [50_000, 95_000]))).toEqual({ kind: "profit", money: 45_000 });
+    expect(effectOf(card([100, 100], [50_000, 20_000]))).toEqual({ kind: "none" });
+  });
+
+  it("suggests hiring the first helper for a stall that can't open", () => {
+    expect(suggestion(initialState(0), "kemang")).toEqual({ kind: "hire", id: "waiter" });
+  });
+
+  it("suggests more seats when seats are the limit, whatever the cash", () => {
+    const g = game({ ...open, facilities: { kitchen: 1, dining: 1 } }, { money: 0 });
+    expect(limiter(g, "kemang")?.kind).toBe("seating");
+    expect(suggestion(g, "kemang")).toEqual({ kind: "facility", id: "dining" });
+  });
+
+  it("suggests nothing for a branch closed for now", () => {
+    expect(suggestion(game({ ...open, paused: true }), "kemang")).toBeNull();
   });
 });

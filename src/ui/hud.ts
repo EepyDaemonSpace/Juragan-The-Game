@@ -65,7 +65,7 @@ import { S, fmt, lang, onLangChange, setLang } from "@i18n/tycoon";
 import { persistTycoon, useTycoon, type OfflineReport } from "@state/tycoon-store";
 import { COSTS, type OfflineBranch } from "@game/tycoon/ledger";
 import { cashAlert, recoveryPlan, sellValue, type RecoveryAction } from "@game/tycoon/recovery";
-import { limiter, preview, type Preview } from "@game/tycoon/explain";
+import { effectOf, limiter, preview, suggestion, type Preview, type Purchase } from "@game/tycoon/explain";
 import { chainDayNet } from "@game/tycoon/estimate";
 import { DEFAULT_START, START_MODES, startSetup, type StartModeId } from "@game/tycoon/startModes";
 import { emit, on, type UiTab } from "./bus";
@@ -1289,20 +1289,91 @@ export class Hud {
     };
   }
 
+  /**
+   * A purchase card on Bangun, Staf or Tanah (§3.7 U3): icon, name, level pips, one effect
+   * chip and the price button. The blurb, the before → after line and secondary links sit
+   * behind ⓘ; a gold "Saran" ribbon marks the purchase that adds the most guests today.
+   */
+  private purchaseShell(iconName: IconName, title: string, desc: string, cardId: string) {
+    const ui = S().ui;
+    const node = el("article", "hud-card hud-card--buy");
+    node.dataset.card = cardId;
+    node.innerHTML = `
+      ${badge(iconName, "hud-card__icon")}
+      <div class="hud-card__main">
+        <div class="hud-card__title">${escapeHtml(title)}<span class="hud-card__saran" hidden>★ ${escapeHtml(ui.saran)}</span><span class="hud-card__meta" hidden></span></div>
+        <div class="hud-card__row"><span class="hud-card__pips" role="img"></span><span class="hud-card__effect" hidden></span></div>
+        <details class="hud-card__more">
+          <summary><span aria-hidden="true">ⓘ</span> ${escapeHtml(ui.moreInfo)}</summary>
+          <p>${escapeHtml(desc)}</p>
+          <small class="hud-card__preview" hidden></small>
+        </details>
+      </div>
+      <button type="button" class="btn"></button>`;
+    return {
+      node,
+      meta: node.querySelector(".hud-card__meta") as HTMLElement,
+      pips: node.querySelector(".hud-card__pips") as HTMLElement,
+      effect: node.querySelector(".hud-card__effect") as HTMLElement,
+      saran: node.querySelector(".hud-card__saran") as HTMLElement,
+      more: node.querySelector(".hud-card__more") as HTMLElement,
+      preview: node.querySelector(".hud-card__preview") as HTMLElement,
+      btn: node.querySelector("button.btn") as HTMLButtonElement,
+    };
+  }
+
+  /** Level pips: filled up to `n` of `max`, named for screen readers; hidden when `max` is 0. */
+  private static pips(node: HTMLElement, n: number, max: number, label: string): void {
+    node.hidden = max <= 0;
+    node.setAttribute("aria-label", label);
+    const html = Array.from({ length: max }, (_, i) => `<i${i < n ? ' class="is-on"' : ""}></i>`).join("");
+    if (node.innerHTML !== html) node.innerHTML = html;
+  }
+
+  /** The card's one effect chip from its preview (§3.7 U3); hidden when there is nothing to buy. */
+  private static effect(node: HTMLElement, p: Preview | null): void {
+    node.hidden = !p;
+    if (!p) return;
+    const x = S().explain;
+    const e = effectOf(p);
+    setText(node, e.kind === "guests" ? fmt(x.effectGuests, { n: e.n }) : e.kind === "profit" ? fmt(x.effectProfit, { money: formatMoney(e.money) }) : x.effectNone);
+    node.classList.toggle("is-none", e.kind === "none");
+  }
+
+  /** The suggested purchase for the branch on screen, worked out once per change of that branch. */
+  private saranFor(g: GameState): Purchase | null {
+    const key = JSON.stringify([g.activeBranch, g.branches[g.activeBranch], g.menu]);
+    if (key !== this.saranKey) {
+      this.saranKey = key;
+      this.saranValue = suggestion(g, g.activeBranch);
+    }
+    return this.saranValue;
+  }
+
+  private saranKey = "";
+  private saranValue: Purchase | null = null;
+
+  /** Shows the "Saran" ribbon when this card's purchase is today's suggestion. */
+  private markSaran(c: { node: HTMLElement; saran: HTMLElement }, g: GameState, p: Purchase): void {
+    const on = JSON.stringify(this.saranFor(g)) === JSON.stringify(p);
+    c.saran.hidden = !on;
+    c.node.classList.toggle("is-saran", on);
+  }
+
   private buildTab(): void {
     const s = S();
     this.limiterLine();
     for (const lot of LOTS) {
       const sec = this.section(s.lot[lot.number], lot.number === 1 ? s.ui.yourFirstBuilding : fmt(s.ui.lotN, { n: lot.number }));
       for (const f of FACILITIES.filter((x) => x.lot === lot.number)) {
-        const c = this.cardShell(f.id, s.facility[f.id].name, s.facility[f.id].blurb, f.id);
+        const c = this.purchaseShell(f.id, s.facility[f.id].name, s.facility[f.id].blurb, f.id);
         c.btn.dataset.action = "facility";
         c.btn.dataset.id = f.id;
         // selling a level back is always allowed, for half its price (§7.2)
         const sell = el("button", "hud-card__reroll", "");
         sell.dataset.action = "sell";
         sell.dataset.id = f.id;
-        c.node.querySelector(".hud-card__main")?.append(sell);
+        c.more.append(sell);
         this.addCard(
           {
             node: c.node,
@@ -1311,14 +1382,16 @@ export class Hud {
               const lvl = level(b, f.id);
               const locked = b.lots < f.lot;
               c.node.classList.toggle("is-locked", locked);
-              setText(c.meta, locked ? s.ui.locked : fmt(s.ui.lvl, { n: lvl, max: f.maxLevel }));
-              c.bar.style.width = `${(lvl / f.maxLevel) * 100}%`;
+              c.meta.hidden = !locked;
+              setText(c.meta, s.ui.locked);
+              Hud.pips(c.pips, lvl, locked ? 0 : f.maxLevel, fmt(s.ui.lvl, { n: lvl, max: f.maxLevel }));
               sell.hidden = lvl === 0;
               if (lvl > 0) setText(sell, fmt(S().finance.sell, { money: formatMoney(sellValue(f.id, lvl, g.activeBranch)) }));
               if (locked) priceButton(c.btn, { label: fmt(s.ui.needs, { what: s.lot[lot.number] }), money: g.money, disabled: true });
               else if (lvl >= f.maxLevel) priceButton(c.btn, { label: s.ui.max, money: g.money, disabled: true });
               else priceButton(c.btn, { label: lvl === 0 ? s.ui.buildBtn : s.ui.upgradeBtn, cost: facilityCost(f.id, lvl, g.activeBranch), money: g.money });
-              this.showPreview(c.preview, g, "facility", f.id, !locked && lvl < f.maxLevel);
+              Hud.effect(c.effect, this.showPreview(c.preview, g, "facility", f.id, !locked && lvl < f.maxLevel));
+              this.markSaran(c, g, { kind: "facility", id: f.id });
             },
           },
           sec,
@@ -1376,14 +1449,16 @@ export class Hud {
 
     for (const role of ["chef", "waiter"] as const) {
       const def = STAFF[role];
-      const c = this.cardShell(role, s.staff[role].name, s.staff[role].desc, role);
+      const c = this.purchaseShell(role, s.staff[role].name, s.staff[role].desc, role);
       c.btn.dataset.action = "hire";
       c.btn.dataset.id = role;
+      const team = el("p", "hud-card__team", "");
+      c.preview.before(team);
       // wages are a daily cost (§7), so an overstaffed warung can cut back
       const cut = el("button", "hud-card__reroll", escapeHtml(s.ui.dismiss));
       cut.dataset.action = "dismiss";
       cut.dataset.id = role;
-      c.node.querySelector(".hud-card__main")?.append(cut);
+      c.more.append(cut);
       this.addCard({
         node: c.node,
         refresh: (g) => {
@@ -1391,13 +1466,14 @@ export class Hud {
           const count = role === "chef" ? b.chefs : b.waiters;
           const cap = staffCap(role, b);
           const wage = Math.round(COSTS.wagePerDay[role] * BRANCH_BY_ID[g.activeBranch].mult);
-          setText(c.meta, `${count}/${cap} · ${fmt(s.ui.wagePerDay, { money: formatMoney(wage) })}`);
+          setText(team, `${count}/${cap} · ${fmt(s.ui.wagePerDay, { money: formatMoney(wage) })}`);
           cut.hidden = count <= 1;
-          c.bar.style.width = `${(count / Math.max(1, def.max)) * 100}%`;
+          Hud.pips(c.pips, count, def.max, `${count}/${def.max}`);
           if (count >= def.max) priceButton(c.btn, { label: s.ui.fullTeam, money: g.money, disabled: true });
           else if (count >= cap) priceButton(c.btn, { label: s.ui.addStoveFirst, money: g.money, disabled: true });
           else priceButton(c.btn, { label: s.ui.hire, cost: hireCost(role, count, g.activeBranch), money: g.money });
-          this.showPreview(c.preview, g, "hire", role, count < cap && count < def.max);
+          Hud.effect(c.effect, this.showPreview(c.preview, g, "hire", role, count < cap && count < def.max));
+          this.markSaran(c, g, { kind: "hire", id: role });
         },
       });
     }
@@ -1499,8 +1575,10 @@ export class Hud {
     this.panelBody.append(el("p", "hud-note", escapeHtml(s.ui.landNote)));
     for (const lot of LOTS) {
       const unlocks = FACILITIES.filter((f) => f.lot === lot.number).map((f) => s.facility[f.id].name).join(" · ");
-      const c = this.cardShell(`lot${lot.number}`, `${lot.number}. ${s.lot[lot.number]}`, unlocks, `lot${lot.number}`);
+      const c = this.purchaseShell(`lot${lot.number}`, `${lot.number}. ${s.lot[lot.number]}`, unlocks, `lot${lot.number}`);
       c.btn.dataset.action = "lot";
+      c.meta.hidden = false;
+      Hud.pips(c.pips, 0, 0, "");
       this.addCard({
         node: c.node,
         refresh: (g) => {
@@ -1510,11 +1588,12 @@ export class Hud {
           c.node.classList.toggle("is-locked", !owned && !next);
           c.node.classList.toggle("is-owned", owned);
           setText(c.meta, owned ? s.ui.owned : next ? s.ui.forSale : s.ui.locked);
-          c.bar.style.width = owned ? "100%" : "0%";
           if (owned) priceButton(c.btn, { label: s.ui.owned, money: g.money, disabled: true });
           else if (!next) priceButton(c.btn, { label: fmt(s.ui.buyLotFirst, { n: lot.number - 1 }), money: g.money, disabled: true });
           else priceButton(c.btn, { label: s.ui.buyLand, cost: lotCost(lot.number, g.activeBranch), money: g.money });
-          this.showPreview(c.preview, g, "lot", String(lot.number), next);
+          Hud.effect(c.effect, this.showPreview(c.preview, g, "lot", String(lot.number), next));
+          if (next) this.markSaran(c, g, { kind: "lot" });
+          else c.saran.hidden = true;
         },
       });
     }
@@ -2392,11 +2471,11 @@ export class Hud {
   private readonly tierCache = new Map<string, Record<PriceTier, number>>();
 
   /** Before → after for buying one more of something on the branch on screen (§3.6 "four questions"). */
-  private showPreview(node: HTMLElement, g: GameState, kind: "facility" | "hire" | "dish" | "lot", id: string, available: boolean): void {
+  private showPreview(node: HTMLElement, g: GameState, kind: "facility" | "hire" | "dish" | "lot", id: string, available: boolean): Preview | null {
     const b = g.branches[g.activeBranch];
     if (!available || !b) {
       node.hidden = true;
-      return;
+      return null;
     }
     const key = JSON.stringify([kind, id, g.activeBranch, b, g.menu]);
     let p = this.previews.get(key);
@@ -2417,12 +2496,13 @@ export class Hud {
       this.previews.set(key, p);
     }
     node.hidden = !p;
-    if (!p) return;
+    if (!p) return null;
     const x = S().explain;
     const delta = Math.round(p.net[1] - p.net[0]);
     const neck = p.bottleneck[0] !== p.bottleneck[1] ? ` · ${fmt(x.previewNeck, { from: x.necks[p.bottleneck[0]], to: x.necks[p.bottleneck[1]] })}` : "";
     setText(node, fmt(x.preview, { g0: Math.round(p.guests[0]), g1: Math.round(p.guests[1]), delta: `${delta >= 0 ? "+" : ""}${formatMoney(delta)}` }) + neck);
     node.classList.toggle("is-loss", delta < 0);
+    return p;
   }
 
   /** The recovery plan the finance sheet shows, so its buttons know which move they are. */

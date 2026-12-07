@@ -4,11 +4,11 @@
  * estimate. Pure: the HUD formats these into words.
  */
 import { CLOCK } from "./calendar";
-import type { BranchId } from "./data";
+import { FACILITIES, type BranchId, type FacilityId, type StaffRole } from "./data";
 import { branchParams, missingToOpen, seatCounts, throughput, type MissingCode, type Throughput } from "./economy";
 import { branchDayGuests, chainDayNet } from "./estimate";
 import type { BranchStatement, DayStatement } from "./ledger";
-import { fixedCostsPerDay, type GameState } from "./state";
+import { buyFacility, buyNextLot, fixedCostsPerDay, hire, type ActionResult, type GameState } from "./state";
 
 type Bottleneck = Throughput["bottleneck"];
 
@@ -68,6 +68,45 @@ export function preview(before: GameState, after: GameState, id: BranchId): Prev
     net: [chainDayNet(before).kept, chainDayNet(after).kept],
     bottleneck: [neck(before, b0), neck(after, b1)],
   };
+}
+
+/** The one effect a purchase card shows (§3.7 U3): guests if it adds any, else profit if it adds some, else nothing. */
+export type Effect = { readonly kind: "guests"; readonly n: number } | { readonly kind: "profit"; readonly money: number } | { readonly kind: "none" };
+
+export function effectOf(p: Preview): Effect {
+  // whole guests at each end, so the chip agrees with the "68 → 71" line behind ⓘ
+  const n = Math.round(p.guests[1]) - Math.round(p.guests[0]);
+  if (n >= 1) return { kind: "guests", n };
+  const money = Math.round(p.net[1] - p.net[0]);
+  return money > 0 ? { kind: "profit", money } : { kind: "none" };
+}
+
+/** A purchase on the Bangun, Staf or Tanah cards. */
+export type Purchase = { readonly kind: "facility"; readonly id: FacilityId } | { readonly kind: "hire"; readonly id: StaffRole } | { readonly kind: "lot" };
+
+/** Makes a purchase on a branch (state.ts rules; fails when it isn't allowed). */
+export function buy(s: GameState, id: BranchId, p: Purchase): ActionResult {
+  return p.kind === "facility" ? buyFacility(s, id, p.id) : p.kind === "hire" ? hire(s, id, p.id) : buyNextLot(s, id);
+}
+
+/**
+ * The "Saran" card (§3.7 U3): the purchase that adds the most guests a day to this branch,
+ * the cheaper one on a tie, whatever the cash (so the player can save for it). Null when
+ * nothing adds a guest.
+ */
+export function suggestion(s: GameState, id: BranchId): Purchase | null {
+  const rich: GameState = { ...s, money: Number.MAX_SAFE_INTEGER, recovery: null };
+  const base = Math.round(branchDayGuests(rich, id));
+  const all: Purchase[] = [...FACILITIES.map((f) => ({ kind: "facility", id: f.id }) as const), { kind: "hire", id: "chef" }, { kind: "hire", id: "waiter" }, { kind: "lot" }];
+  let best: { p: Purchase; gain: number; cost: number } | null = null;
+  for (const p of all) {
+    const r = buy(rich, id, p);
+    if (!r.ok) continue;
+    const gain = Math.round(branchDayGuests(r.state, id)) - base;
+    const cost = rich.money - r.state.money;
+    if (gain >= 1 && (!best || gain > best.gain || (gain === best.gain && cost < best.cost))) best = { p, gain, cost };
+  }
+  return best?.p ?? null;
 }
 
 /** One day of the coming week's fixed costs (§3.6 "Where the money goes"). */
