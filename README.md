@@ -39,6 +39,7 @@ You start with an empty plot in Kemang, Jakarta and build a restaurant from scra
 - **Books:** sales aren't profit. Each dish costs its ingredients, and when the warung closes at 02:00 the day's wages, rent, utilities and cleaning are charged. The Statistik panel shows today's statement next to yesterday's, and the money chip shows net profit per minute.
 - **Kitchen fatigue:** a kitchen that's flat out for minutes gets tired and can burn out; rotate breaks or treat the team before it does.
 - **Missions:** five daily missions (Misi Harian, new each real day, one free swap) and the Jalan Juragan track, one step at a time.
+- **Rewards are bonuses:** missions pay a fixed cash band for your era and tier (plus Juragan points); the daily gift week has fixed amounts that lock when the week starts, follows the calendar (a missed day is skipped), and day 7 adds points; tips are about one bill and capped at 5% of the day's sales; rush rewards come from the branch's net profit.
 - **Saves:** on this device (IndexedDB) and, when signed in, online; a reload resumes the guests, orders and rush in progress. The game always starts from the device save and syncs the cloud in the background.
 
 Code: game rules in [`src/game/tycoon/`](src/game/tycoon) (pure, unit-tested), strings in [`src/i18n/tycoon.ts`](src/i18n/tycoon.ts), rendering in [`src/render/`](src/render) (location worlds in `city.ts`, the Indonesian art kit in `kit.ts`, seeded building variants in `variants.ts`), the scene in [`src/scenes/RestaurantScene.ts`](src/scenes/RestaurantScene.ts), and the HUD and city map in [`src/ui/`](src/ui).
@@ -202,7 +203,7 @@ npm run test:e2e   # Playwright E2E tests (starts dev server)
 **Honest limits:**
 - Leaderboards are **casual**: scores come from players' devices and are not verified by a server, and the boards say so.
 - `supabase/functions/reconcile-idle` is a stub: it doesn't replay the economy and the client doesn't call it, so it is not anti-cheat.
-- Running costs use an interim model: ingredients are a fixed share of the menu price, and wages, rent, utilities and cleaning are charged at closing time (02:00) at today's prices. Background branches pay them too, and time away earns the branch's net result at offline efficiency (never a loss). Recipe-level prices and rewards haven't been retuned yet, so later in the game margins stay high. `npm run sim:economy` shows the curve.
+- Running costs use an interim model: ingredients are a fixed share of the menu price, and wages, rent, utilities and cleaning are charged at closing time (02:00) at today's prices. Background branches pay them too, and time away earns the branch's net result at offline efficiency (never a loss). Recipe-level prices haven't been retuned yet, so later in the game margins stay high. `npm run sim:economy` shows the curve.
 
 ---
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isOpen } from "@game/tycoon/economy";
-import { bestPayback, branchDayGross, buyCheapest, runHarness } from "@game/tycoon/harness";
+import { bestPayback, branchDayGross, buyCheapest, netModel, runHarness } from "@game/tycoon/harness";
+import { REWARD_CASH_SHARE, eraFor, maxRewardCashPerDay, type Era } from "@game/tycoon/progression";
 import { initialState } from "@game/tycoon/state";
 
 describe("economy harness (GDD §12.10)", () => {
@@ -18,5 +19,21 @@ describe("economy harness (GDD §12.10)", () => {
     const g = initialState(0);
     expect(isOpen(g.branches.kemang ?? { lots: 1, facilities: {}, chefs: 0, waiters: 0 })).toBe(false);
     expect(branchDayGross(g, "kemang")).toBe(0);
+  });
+});
+
+describe("rewards budget (GDD §7.7)", () => {
+  it("in each era a well-run warung reaches, a real day's most reward cash stays under 15% of a game day's average net", () => {
+    const days = runHarness(initialState(0), bestPayback(10), 30, netModel);
+    const byEra = new Map<Era, number[]>();
+    for (const d of days) {
+      const era = eraFor(d.repLevel, d.branches, 1);
+      byEra.set(era, [...(byEra.get(era) ?? []), d.kept]);
+    }
+    expect(byEra.size).toBeGreaterThanOrEqual(2);
+    for (const [era, kept] of byEra) {
+      const avgNet = kept.reduce((a, b) => a + b, 0) / kept.length;
+      expect(maxRewardCashPerDay(era), `era ${era}`).toBeLessThanOrEqual(REWARD_CASH_SHARE * avgNet);
+    }
   });
 });

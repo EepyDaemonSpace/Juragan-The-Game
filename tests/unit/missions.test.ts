@@ -14,6 +14,7 @@ import {
   type MissionDay,
 } from "@game/tycoon/missions";
 import { parseState } from "@game/tycoon/save";
+import { eraCash } from "@game/tycoon/progression";
 import { earn, initialState, type GameState } from "@game/tycoon/state";
 
 const TODAY = "2026-12-06";
@@ -44,7 +45,7 @@ describe("daily set", () => {
     expect(new Set(metrics.map(missionKind)).size).toBeGreaterThanOrEqual(MISSIONS.minKinds);
     for (const m of day.missions) {
       expect(m.target).toBeGreaterThan(0);
-      expect(m.reward).toBeGreaterThanOrEqual(MISSIONS.rewardFloor);
+      expect(m.reward).toBe(Math.round(eraCash(1) * MISSIONS.moneyMult[m.tier]));
       expect(m.progress).toBe(0);
     }
   });
@@ -171,5 +172,13 @@ describe("mission points (GDD §8.2, §8.3)", () => {
     const r = claimMission(withDay([serve({ progress: 10 }), sell()]), "serve");
     expect(r.ok && r.state.juraganPoints).toBe(missionPoints("mudah"));
     expect(missionPoints("sedang")).toBe(30);
+  });
+});
+
+describe("mission cash (GDD §7.7, §8.3)", () => {
+  it("pays a fixed band for the era and tier, the same however much the warung earns", () => {
+    const poor = generateMissionDay(game(), TODAY, "p1", null);
+    const rich = generateMissionDay({ ...game(), menu: { es_teh: 20, nasi_goreng: 20 } }, TODAY, "p1", null);
+    expect(rich.missions.map((m) => m.reward)).toEqual(poor.missions.map((m) => m.reward));
   });
 });

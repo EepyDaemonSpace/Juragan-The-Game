@@ -12,7 +12,7 @@ import { LOT_RECTS, ROOMS, pointInRect, seatsFor, stovesFor } from "@game/tycoon
 import { RestaurantSim, type Agent, type SimConfig, type SimEvent } from "@game/tycoon/sim";
 import { setResumeSimSource, takeResumeSim } from "@state/resume";
 import { dishCost } from "@game/tycoon/ledger";
-import { totalIncomePerMin, type GameState } from "@game/tycoon/state";
+import { branchNetPerMin, type GameState } from "@game/tycoon/state";
 import { eventMods } from "@game/tycoon/disasters";
 import { SYSTEM_TICK_SEC } from "@game/tycoon/systems";
 import { useTycoon } from "@state/tycoon-store";
@@ -27,7 +27,7 @@ import { WORLD_M as WORLD, carKey, drawCity, type Lane } from "../render/city";
 import { depthAt, fromScreen, toScreen } from "../render/iso";
 import { RestaurantView } from "../render/restaurant";
 import { AmbientLife, type LifeSound } from "./ambient";
-import { TIP_LIFE_SEC, TIP_MULT, dishStars, rollTip } from "@game/tycoon/progression";
+import { TIP_LIFE_SEC, TIP_MULT, dishStars, rollTip, tipRoom } from "@game/tycoon/progression";
 import { branchRating } from "@game/tycoon/rating";
 import { CLOCK, gameTime, phaseAt, planRush, rushDefById, type RushPlan } from "@game/tycoon/calendar";
 import {
@@ -544,7 +544,8 @@ export class RestaurantScene extends Phaser.Scene {
         mods: eventMods(g.activeDisasters, g.activeBranch, Date.now()),
         rushMult: rush.arrivalMult,
         rushSec: rush.endsIn,
-        incomePerMin: totalIncomePerMin(g),
+        // the branch's own net contribution, never chain gross (§7.7)
+        incomePerMin: Math.max(0, branchNetPerMin(g, g.activeBranch, Date.now())),
       }),
     );
   }
@@ -766,6 +767,9 @@ export class RestaurantScene extends Phaser.Scene {
     this.tips = this.tips.filter((t) => t.node.active);
     // the Tip Magnet (shop) makes tips come more often
     if (!rollTip(Math.random() / tipMult(g), vip, since, this.tips.length)) return;
+    // tips stay a small share of the day's sales (§7.7)
+    const take = g.ledger.branches[g.activeBranch];
+    if (!tipRoom(take?.gross ?? 0, take?.tips ?? 0)) return;
     this.lastTipAt = this.time.now;
     const amount = Math.round(bill * TIP_MULT);
     const s = toScreen(gx, gy);

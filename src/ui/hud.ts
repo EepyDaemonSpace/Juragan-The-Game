@@ -48,7 +48,7 @@ import {
 import { formatHours, formatMoney } from "@game/tycoon/format";
 import { GOALS, nextGoal, type GoalId } from "@game/tycoon/goals";
 import { MISSION_METRICS, allDoneBonus, missionDone, type Mission, type MissionMetric } from "@game/tycoon/missions";
-import { branchCount, cityUnlocked, isVisiting, netIncomePerMin, totalIncomePerMin, type Failure, type GameState } from "@game/tycoon/state";
+import { branchCount, cityUnlocked, isVisiting, eraOf, netIncomePerMin, type Failure, type GameState } from "@game/tycoon/state";
 import { DisasterType, FATIGUE, eventMods, isEventActive, treatCost } from "@game/tycoon/disasters";
 import { canRestBreak } from "@game/tycoon/staffCare";
 import { branchRating } from "@game/tycoon/rating";
@@ -56,7 +56,7 @@ import { CLOCK, PHASES, WEEKEND, eligibleRushes, gameTime, phaseAt } from "@game
 import { RUSH_CHALLENGE, type ChallengeResult, type RushChallenge } from "@game/tycoon/rushChallenge";
 import { SHOP_BY_ID, SHOP_ITEMS, canBuy, itemCash, type ShopItem, type ShopItemId } from "@game/tycoon/shop";
 import { paymentProvider, priceLabel } from "@game/tycoon/payments";
-import { DAILY_MINUTES, REP_MAX, STAR_LEVELS, dailyGift, dailyStatus, dishStars, nextStarLevel, repLevel, repProgress, repThreshold, repTitleIndex } from "@game/tycoon/progression";
+import { DAILY_DAYS, REP_MAX, STAR_LEVELS, currentWeek, dailyPoints, dailyStatus, dishStars, nextStarLevel, repLevel, repProgress, repThreshold, repTitleIndex } from "@game/tycoon/progression";
 import { S, fmt, lang, onLangChange, setLang } from "@i18n/tycoon";
 import { persistTycoon, useTycoon, type OfflineReport } from "@state/tycoon-store";
 import type { OfflineBranch } from "@game/tycoon/ledger";
@@ -1976,20 +1976,24 @@ export class Hud {
     const s = S().ui;
     const g = useTycoon.getState().game;
     const st = dailyStatus(g.daily, Date.now());
-    const rate = totalIncomePerMin(g);
-    // days already claimed in this week: before today's slot, or all of them once today is taken
-    const claimed = st.available ? st.day : ((g.daily.day - 1) % DAILY_MINUTES.length) + 1;
-    const cards = DAILY_MINUTES.map((_, i) => {
-      const state = i < claimed ? "is-done" : st.available && i === st.day ? "is-today" : "";
-      const big = i === DAILY_MINUTES.length - 1;
+    const week = currentWeek(g.daily, eraOf(g), Date.now());
+    // the week follows the calendar: earlier days are claimed or missed, later ones still to come
+    const claimed = st.newWeek ? [] : g.daily.claimed;
+    const cards = Array.from({ length: DAILY_DAYS }, (_, i) => {
+      const state = claimed.includes(i) ? "is-done" : i < st.day ? "is-missed" : i === st.day && st.available ? "is-today" : "";
+      const big = i === DAILY_DAYS - 1;
+      const points = dailyPoints(i);
       return `<li class="hud-daily__day ${state} ${big ? "is-big" : ""}">
         <small>${escapeHtml(fmt(s.dailyDay, { n: i + 1 }))}</small>
         ${badge(big ? "gift" : "coins", "hud-daily__icon")}
-        <b>${escapeHtml(formatMoney(dailyGift(i, rate)))}</b>
+        <b>${escapeHtml(formatMoney(week[i] ?? 0))}</b>${points > 0 ? `<small>${escapeHtml(fmt(s.dailyPoints, { n: points }))}</small>` : ""}${
+          state === "is-missed" ? `<small class="hud-daily__missed">${escapeHtml(s.dailyMissed)}</small>` : ""
+        }
         ${state === "is-done" ? "<em aria-hidden=\"true\">✓</em>" : ""}
       </li>`;
     }).join("");
-    const next = (g.daily.day % DAILY_MINUTES.length) + 1;
+    // tomorrow is the next day of this week, or day 1 of a new one after day 7
+    const next = st.day + 1 < DAILY_DAYS ? st.day + 2 : 1;
     this.modal.innerHTML = `
       <div class="hud-modal__card hud-daily" role="dialog" aria-modal="true" aria-labelledby="daily-title">
         ${closeButton("modal-close", s.closePanel)}
@@ -1999,7 +2003,7 @@ export class Hud {
         <ol class="hud-daily__days">${cards}</ol>
         ${
           st.available
-            ? `<button type="button" class="btn btn--gold" data-action="claim-daily">${escapeHtml(s.dailyClaim)} · ${escapeHtml(formatMoney(dailyGift(st.day, rate)))}</button>`
+            ? `<button type="button" class="btn btn--gold" data-action="claim-daily">${escapeHtml(s.dailyClaim)} · ${escapeHtml(formatMoney(week[st.day] ?? 0))}</button>`
             : `<button type="button" class="btn btn--ghost" disabled>${escapeHtml(s.dailyDone)}</button><p class="hud-daily__back">${escapeHtml(fmt(s.dailyBack, { n: next }))}</p>`
         }
       </div>`;

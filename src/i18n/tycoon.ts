@@ -154,6 +154,8 @@ interface Strings {
     readonly testPayOk: string;
     readonly cancel: string;
     readonly dailyHint: string;
+    readonly dailyPoints: string;
+    readonly dailyMissed: string;
     readonly dailyDay: string;
     readonly dailyClaim: string;
     readonly dailyDone: string;
@@ -527,7 +529,9 @@ const id: Strings = {
     testPayBody: "Ini mode uji: tidak ada uang yang ditarik. Lanjutkan membeli {name} seharga {price}?",
     testPayOk: "Simulasikan bayar",
     cancel: "Batal",
-    dailyHint: "Mampir tiap hari: hadiah makin besar sampai hari ke-7. Lewat sehari masih aman.",
+    dailyHint: "Jumlahnya tetap selama seminggu dan makin besar sampai hari ke-7. Minggunya ikut kalender: hadiah hari yang terlewat hangus.",
+    dailyMissed: "Terlewat",
+    dailyPoints: "+{n} poin",
     dailyDay: "Hari {n}",
     dailyClaim: "Ambil hadiah",
     dailyDone: "Sudah diambil hari ini",
@@ -1059,7 +1063,9 @@ const en: Strings = {
     testPayBody: "This is test mode: no money is charged. Continue buying {name} for {price}?",
     testPayOk: "Simulate payment",
     cancel: "Cancel",
-    dailyHint: "Drop by every day: gifts grow until day 7. Missing one day is fine.",
+    dailyHint: "The amounts stay fixed all week and grow until day 7. The week follows the calendar: a day you miss is skipped.",
+    dailyMissed: "Missed",
+    dailyPoints: "+{n} points",
     dailyDay: "Day {n}",
     dailyClaim: "Claim gift",
     dailyDone: "Claimed today",

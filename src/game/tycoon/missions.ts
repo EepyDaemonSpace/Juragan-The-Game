@@ -10,8 +10,8 @@
 
 import { BRANCHES, BRANCH_BY_ID, DISH_BY_ID, type BranchId, type DishId } from "./data";
 import { branchParams, seatCounts, throughput, unlockedDishes } from "./economy";
-import { TIP_CHANCE, TIP_MULT, dayKey, daysBetween } from "./progression";
-import { addPoints, earn, fail, totalIncomePerMin, type ActionResult, type GameState } from "./state";
+import { TIP_CHANCE, TIP_MULT, dayKey, daysBetween, eraCash } from "./progression";
+import { addPoints, earn, eraOf, fail, totalIncomePerMin, type ActionResult, type GameState } from "./state";
 
 export type MissionTier = "mudah" | "sedang" | "sulit";
 export type MissionKind = "service" | "money" | "collection" | "growth";
@@ -56,11 +56,8 @@ export const MISSIONS = {
   tiers: ["mudah", "mudah", "sedang", "sedang", "sulit"] as readonly MissionTier[],
   /** Minutes of normal play a target asks for, by tier. */
   playMinutes: { mudah: 4, sedang: 10, sulit: 20 } as Readonly<Record<MissionTier, number>>,
-  /** Reward multiplier by tier (§10.7). */
+  /** Cash multiplier by tier on the era's band (`MONEY_MULT`, §8.3). */
   moneyMult: { mudah: 1, sedang: 1.75, sulit: 3 } as Readonly<Record<MissionTier, number>>,
-  /** Minutes of chain profit a mission pays, before the tier multiplier (`REWARD_MINUTES`). */
-  rewardMinutes: 2,
-  rewardFloor: 3_000,
   /** Juragan points a claimed mission gives, before the tier multiplier (`REWARD_POINTS`, §8.2, §8.3). */
   points: 20,
   pointsMult: { mudah: 1, sedang: 1.5, sulit: 2.5 } as Readonly<Record<MissionTier, number>>,
@@ -182,7 +179,8 @@ function makeMission(s: GameState, r: Rates, metric: MissionMetric, tier: Missio
     tier,
     target: nice(TEMPLATES[metric].target(r, minutes, tier)),
     progress: 0,
-    reward: Math.max(MISSIONS.rewardFloor, nice(MISSIONS.rewardMinutes * r.income * MISSIONS.moneyMult[tier])),
+    // a fixed cash band by era × tier, never a share of income (§7.7, §8.3)
+    reward: Math.round(eraCash(eraOf(s)) * MISSIONS.moneyMult[tier]),
     ...(dish ? { dish } : {}),
     ...(branch ? { branch } : {}),
     claimed: false,
