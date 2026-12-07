@@ -75,6 +75,7 @@ import { art } from "./art";
 import { DesignPanel } from "./designPanel";
 import { boardAbout, boardBody, boardTabs, loadBoard, type BoardData } from "./leaderboard";
 import { statisticsBody } from "./statistics";
+import { AlertQueue, alertText, type Tone } from "./alerts";
 import { financeBody, liveParts, todayNet } from "./finance";
 import type { BoardType } from "@sb/leaderboards";
 import { TEXT_SCALES, applyTextScale, getTextScale, parseTextScale, setTextScale } from "./textScale";
@@ -1959,13 +1960,39 @@ export class Hud {
 
   // --------------------------------------------------------------- toasts
 
-  toast(text: string, kind: "good" | "error" | "info"): void {
-    const t = el("div", `hud-toast hud-toast--${kind}`);
-    t.textContent = text;
-    this.toasts.append(t);
-    window.setTimeout(() => t.classList.add("is-out"), 2200);
-    window.setTimeout(() => t.remove(), 2600);
-    while (this.toasts.children.length > 4) this.toasts.firstElementChild?.remove();
+  /** A toast through the one alert queue (§3.7 U6): one on screen, repeats merge as "×N", problems first. */
+  toast(text: string, kind: Tone): void {
+    const r = this.alerts.push(text, kind);
+    if (r === "show") this.showToast();
+    else if (r === "merged") this.showToast(true);
+  }
+
+  private readonly alerts = new AlertQueue();
+  private toastTimers: number[] = [];
+
+  /** Draws the queue's current alert; `again` refreshes the one on screen (a merged repeat) and restarts its time. */
+  private showToast(again = false): void {
+    const a = this.alerts.current;
+    for (const id of this.toastTimers) window.clearTimeout(id);
+    if (!again) this.toasts.replaceChildren();
+    if (!a) return;
+    let t = this.toasts.firstElementChild as HTMLElement | null;
+    if (!t) {
+      t = el("div", `hud-toast hud-toast--${a.tone}`);
+      this.toasts.append(t);
+    }
+    t.classList.remove("is-out");
+    t.textContent = alertText(a);
+    const node = t;
+    // shorter when others wait, so a burst doesn't trail on for long
+    const showMs = this.alerts.backlog > 0 ? 1600 : 2200;
+    this.toastTimers = [
+      window.setTimeout(() => node.classList.add("is-out"), showMs),
+      window.setTimeout(() => {
+        this.alerts.done();
+        this.showToast();
+      }, showMs + 400),
+    ];
   }
 
   /** Settings: account (guest / Google), profile, language and sound. */
