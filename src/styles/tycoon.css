@@ -571,6 +571,64 @@ body {
   fill-opacity: 1;
 }
 
+/* Hadiah keeps its red dot; ☰ opens Peringkat, Statistik and Pengaturan (§3.7 U7) */
+.hud-tool--gift {
+  position: relative;
+}
+
+.hud-more {
+  position: relative;
+}
+
+.hud-more > summary {
+  list-style: none;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.hud-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.hud-more > summary:focus-visible {
+  outline: 3px solid var(--t-gold);
+  outline-offset: 2px;
+}
+
+.hud-more__menu {
+  position: absolute;
+  top: calc(100% + 0.375rem);
+  right: 0;
+  z-index: 8;
+  display: grid;
+  min-width: 11rem;
+  padding: 0.375rem;
+  border-radius: var(--t-radius);
+  background: var(--hud-paper);
+  box-shadow: var(--hud-lift);
+}
+
+.hud-more__menu button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  padding: 0.375rem 0.625rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--hud-ink);
+  font: inherit;
+  font-weight: 800;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hud-more__menu button:hover,
+.hud-more__menu button:focus-visible {
+  background: #f8ecd4;
+}
+
 /* --------------------------------------------------- mission & reputation */
 
 .hud-goal {
@@ -1357,6 +1415,12 @@ body {
 
   .hud-tools {
     order: 5;
+  }
+
+  /* the tools sit at the left on phones, so the ☰ menu opens rightwards */
+  .hud-more__menu {
+    right: auto;
+    left: 0;
   }
 
   /* the mission always gets a full row, so its text never shrinks to a stub */

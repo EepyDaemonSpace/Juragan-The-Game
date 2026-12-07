@@ -390,7 +390,7 @@ export class RestaurantScene extends Phaser.Scene {
     }
     for (const lot of LOTS) {
       if (lot.number > b.lots && pointInRect(gpt, LOT_RECTS[lot.number])) {
-        emit("open", { tab: "land" });
+        emit("open", { tab: "build", focus: `lot${lot.number}` });
         return;
       }
     }

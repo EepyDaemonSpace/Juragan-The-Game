@@ -27,6 +27,7 @@ import {
   type CityId,
   type DishId,
   type FacilityId,
+  type LotNumber,
   type RushId,
   type StaffRole,
 } from "@game/tycoon/data";
@@ -96,11 +97,15 @@ const TABS: readonly { id: UiTab; icon: IconName; label: () => string }[] = [
   { id: "build", icon: "build", label: () => S().ui.build },
   { id: "staff", icon: "staff", label: () => S().ui.staff },
   { id: "menu", icon: "menu", label: () => S().ui.menu },
-  { id: "land", icon: "land", label: () => S().ui.land },
   { id: "design", icon: "design", label: () => S().design.title },
   { id: "branches", icon: "map", label: () => S().ui.map },
   { id: "goals", icon: "goals", label: () => S().ui.goals },
 ];
+
+/** The dock's tabs (§3.7 U7): Bangun, Staf, Menu, Peta, Misi; Desain joins once it is released. */
+function dockTabs(): (typeof TABS)[number][] {
+  return TABS.filter((t) => t.id !== "design" || featureReleased("design"));
+}
 
 /** Each goal's card shows the icon of what it asks for. */
 const GOAL_ICON: Readonly<Record<GoalId, IconName>> = {
@@ -389,6 +394,11 @@ export class Hud {
     this.renderChrome();
     this.watchLayout();
     this.watchLayers();
+    // a tap anywhere outside the ☰ menu shuts it
+    document.addEventListener("pointerdown", (e) => {
+      const more = this.top.querySelector<HTMLDetailsElement>("details.hud-more");
+      if (more?.open && !more.contains(e.target as Node)) more.open = false;
+    });
 
     this.root.addEventListener("click", (e) => this.onClick(e));
     this.root.addEventListener("focusin", (e) => {
@@ -559,9 +569,16 @@ export class Hud {
         <span class="hud-clock__text"><b data-clock-time></b><small><span data-clock-wd></span><span class="hud-clock__phase" data-clock-phase></span></small></span>
       </button>
       <div class="hud-tools">
-        ${tool("leaderboard", "trophy", s.leaderboardTitle)}
-        ${tool("statistics", "chart", s.statisticsTitle)}
-        ${tool("settings", "settings", s.settingsTitle)}
+        <button type="button" class="hud-tool hud-tool--gift" data-action="daily" aria-label="${escapeHtml(s.dailyTitle)}" title="${escapeHtml(s.dailyTitle)}">${icon("gift")}<i class="hud-gift__dot" data-gift-dot></i></button>
+        ${tool("shop", "shop", s.shopTitle)}
+        <details class="hud-more">
+          <summary class="hud-tool" aria-label="${escapeHtml(s.moreMenu)}" title="${escapeHtml(s.moreMenu)}"><span aria-hidden="true">☰</span></summary>
+          <div class="hud-more__menu">
+            <button type="button" data-action="leaderboard">${icon("trophy")}<span>${escapeHtml(s.leaderboardTitle)}</span></button>
+            <button type="button" data-action="statistics">${icon("chart")}<span>${escapeHtml(s.statisticsTitle)}</span></button>
+            <button type="button" data-action="settings">${icon("settings")}<span>${escapeHtml(s.settingsTitle)}</span></button>
+          </div>
+        </details>
       </div>`;
     this.visit.innerHTML = `
       <div class="hud-visit__text"><b>${icon("pin")}<span data-visit-title></span></b><small data-visit-note></small></div>
@@ -590,23 +607,11 @@ export class Hud {
       }
       return b;
     };
-    const gift = el("button", "hud-dock__btn hud-dock__gift", `<span>${icon("gift")}<i class="hud-gift__dot" data-gift-dot></i></span><small>${escapeHtml(s.dailyShort)}</small>`);
-    gift.type = "button";
-    gift.dataset.action = "daily";
-    tintTab(gift, "gift");
-    gift.setAttribute("aria-label", s.dailyTitle);
-    const shop = el("button", "hud-dock__btn hud-dock__shop", `<span>${icon("shop")}</span><small>${escapeHtml(s.shopShort)}</small>`);
-    shop.type = "button";
-    shop.dataset.action = "shop";
-    tintTab(shop, "shop");
-    shop.setAttribute("aria-label", s.shopTitle);
-    // Two groups: running the warung (left rail on phones) and the world and
-    // rewards (right rail). On wider screens both flow as one bar, same order.
+    // Two groups: running the warung (left rail on phones) and the world (right rail).
+    // On wider screens both flow as one bar, same order. Hadiah and Toko sit in the top tools (§3.7 U7).
     const manage = el("div", "hud-dock__group hud-dock__group--manage");
     const world = el("div", "hud-dock__group hud-dock__group--world");
-    TABS.forEach((t, i) => (WORLD_TABS.has(t.id) ? world : manage).append(tabButton(t, i)));
-    // tabs | rewards: a thin divider keeps the two apart in the single bar
-    world.append(el("span", "hud-dock__sep"), gift, shop);
+    dockTabs().forEach((t, i) => (WORLD_TABS.has(t.id) ? world : manage).append(tabButton(t, i)));
     this.dock.replaceChildren(manage, world);
     this.panel.querySelector(".hud-panel__close")?.setAttribute("aria-label", s.closePanel);
   }
@@ -645,10 +650,10 @@ export class Hud {
       this.moveInDock(e);
       return;
     }
-    // 1–7 open the dock tabs (keyboard players), unless typing or a dialog is up
+    // 1–5 open the dock tabs (keyboard players), unless typing or a dialog is up
     const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
-    if (!layer && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && /^[1-7]$/.test(e.key)) {
-      const t = TABS[Number(e.key) - 1];
+    if (!layer && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && /^[1-9]$/.test(e.key)) {
+      const t = dockTabs()[Number(e.key) - 1];
       if (t) {
         e.preventDefault();
         if (t.id === "branches") this.toggleMap();
@@ -657,6 +662,12 @@ export class Hud {
       return;
     }
     if (e.key !== "Escape") return;
+    const more = this.top.querySelector<HTMLDetailsElement>("details.hud-more");
+    if (more?.open) {
+      more.open = false;
+      more.querySelector("summary")?.focus();
+      return;
+    }
     if (this.modal.getAttribute("aria-hidden") === "false") {
       // The first-play profile form has no close button and must be filled in.
       if (this.modal.querySelector("[data-action=modal-close]")) this.modal.setAttribute("aria-hidden", "true");
@@ -732,7 +743,7 @@ export class Hud {
     setText(this.rep.querySelector("[data-rep-bonus]"), lv >= REP_MAX ? fmt(s.ui.repPointsMax, { pts }) : fmt(s.ui.repPoints, { pts, next }));
     const bar = this.rep.querySelector<HTMLElement>("[data-rep-bar]");
     if (bar) bar.style.width = `${(lv >= REP_MAX ? 1 : repProgress(g.juraganPoints)) * 100}%`;
-    const dot = this.dock.querySelector<HTMLElement>("[data-gift-dot]");
+    const dot = this.top.querySelector<HTMLElement>("[data-gift-dot]");
     if (dot) dot.hidden = !dailyStatus(g.daily, Date.now()).available;
 
     const visiting = isVisiting(g);
@@ -934,6 +945,7 @@ export class Hud {
       return;
     }
     const id = target.dataset.id ?? "";
+    this.closeMore();
     switch (target.dataset.action) {
       case "close":
         this.open(null);
@@ -1234,10 +1246,6 @@ export class Hud {
       case "menu":
         this.menuTab();
         break;
-      case "land":
-        if (visitingHere) this.visitPanel();
-        else this.landTab();
-        break;
       case "goals":
         this.goalsTab();
         break;
@@ -1371,6 +1379,7 @@ export class Hud {
     this.limiterLine();
     for (const lot of LOTS) {
       const sec = this.section(s.lot[lot.number], lot.number === 1 ? s.ui.yourFirstBuilding : fmt(s.ui.lotN, { n: lot.number }));
+      if (lot.number > 1) this.lotCard(lot.number, sec);
       for (const f of FACILITIES.filter((x) => x.lot === lot.number)) {
         const c = this.purchaseShell(f.id, s.facility[f.id].name, s.facility[f.id].blurb, f.id);
         c.btn.dataset.action = "facility";
@@ -1586,33 +1595,33 @@ export class Hud {
     }
   }
 
-  private landTab(): void {
+  /** A lot's purchase at the head of its Bangun section (§3.7 U7: Tanah folded into Bangun); gone once owned. */
+  private lotCard(n: LotNumber, sec: HTMLElement): void {
     const s = S();
-    this.panelBody.append(el("p", "hud-note", escapeHtml(s.ui.landNote)));
-    for (const lot of LOTS) {
-      const unlocks = FACILITIES.filter((f) => f.lot === lot.number).map((f) => s.facility[f.id].name).join(" · ");
-      const c = this.purchaseShell(`lot${lot.number}`, `${lot.number}. ${s.lot[lot.number]}`, unlocks, `lot${lot.number}`);
-      c.btn.dataset.action = "lot";
-      c.meta.hidden = false;
-      Hud.pips(c.pips, 0, 0, "");
-      this.addCard({
+    const unlocks = FACILITIES.filter((f) => f.lot === n).map((f) => s.facility[f.id].name).join(" · ");
+    const c = this.purchaseShell(`lot${n}`, s.lot[n], unlocks, `lot${n}`);
+    c.btn.dataset.action = "lot";
+    c.meta.hidden = false;
+    Hud.pips(c.pips, 0, 0, "");
+    this.addCard(
+      {
         node: c.node,
         refresh: (g) => {
           const b = branchOf(g);
-          const owned = b.lots >= lot.number;
-          const next = lot.number === b.lots + 1;
-          c.node.classList.toggle("is-locked", !owned && !next);
-          c.node.classList.toggle("is-owned", owned);
-          setText(c.meta, owned ? s.ui.owned : next ? s.ui.forSale : s.ui.locked);
-          if (owned) priceButton(c.btn, { label: s.ui.owned, money: g.money, disabled: true });
-          else if (!next) priceButton(c.btn, { label: fmt(s.ui.buyLotFirst, { n: lot.number - 1 }), money: g.money, disabled: true });
-          else priceButton(c.btn, { label: s.ui.buyLand, cost: lotCost(lot.number, g.activeBranch), money: g.money });
-          Hud.effect(c.effect, this.showPreview(c.preview, g, "lot", String(lot.number), next));
+          const owned = b.lots >= n;
+          const next = n === b.lots + 1;
+          c.node.hidden = owned;
+          c.node.classList.toggle("is-locked", !next);
+          setText(c.meta, next ? s.ui.forSale : s.ui.locked);
+          if (!next) priceButton(c.btn, { label: fmt(s.ui.buyLotFirst, { n: n - 1 }), money: g.money, disabled: true });
+          else priceButton(c.btn, { label: s.ui.buyLand, cost: lotCost(n, g.activeBranch), money: g.money });
+          Hud.effect(c.effect, this.showPreview(c.preview, g, "lot", String(n), next && !owned));
           if (next) this.markSaran(c, g, { kind: "lot" });
           else c.saran.hidden = true;
         },
-      });
-    }
+      },
+      sec,
+    );
   }
 
   /** The Design menu isn't ready yet: a friendly teaser instead of an empty panel. */
@@ -1959,6 +1968,12 @@ export class Hud {
   }
 
   // --------------------------------------------------------------- toasts
+
+  /** Shuts the ☰ menu (§3.7 U7). */
+  private closeMore(): void {
+    const more = this.top.querySelector<HTMLDetailsElement>("details.hud-more");
+    if (more) more.open = false;
+  }
 
   /** A toast through the one alert queue (§3.7 U6): one on screen, repeats merge as "×N", problems first. */
   toast(text: string, kind: Tone): void {
@@ -2513,7 +2528,7 @@ export class Hud {
       return;
     }
     const b = g.branches[g.activeBranch];
-    const tab: UiTab = p.kind === "facility" ? "build" : p.kind === "hire" ? "staff" : "land";
+    const tab: UiTab = p.kind === "hire" ? "staff" : "build";
     const card = p.kind === "lot" ? `lot${(b?.lots ?? 0) + 1}` : p.id;
     playSfx("click");
     this.open(tab, card);

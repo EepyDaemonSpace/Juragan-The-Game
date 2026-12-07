@@ -24,7 +24,8 @@ interface Strings {
     readonly build: string;
     readonly staff: string;
     readonly menu: string;
-    readonly land: string;
+    /** The ☰ button for Peringkat, Statistik and Pengaturan (§3.7 U7). */
+    readonly moreMenu: string;
     readonly map: string;
     readonly goals: string;
     readonly perMin: string;
@@ -72,7 +73,6 @@ interface Strings {
     /** "{dish}" and "{pct}" placeholders. */
     readonly localSpecialty: string;
     readonly localBadge: string;
-    readonly landNote: string;
     readonly guestsPerMin: string;
     readonly flowArrivals: string;
     readonly flowSeating: string;
@@ -488,7 +488,7 @@ const id: Strings = {
     build: "Bangun",
     staff: "Staf",
     menu: "Menu",
-    land: "Tanah",
+    moreMenu: "Lainnya",
     map: "Peta",
     goals: "Misi",
     perMin: "/mnt",
@@ -533,7 +533,6 @@ const id: Strings = {
     sellsForHere: "Harga di sini {price} · berikutnya {next}",
     localSpecialty: "Andalan lokal: {dish} +{pct}%",
     localBadge: "Andalan +{pct}%",
-    landNote: "Beli tanah di sebelah untuk membangun fasilitas baru. Lahan dibeli berurutan.",
     guestsPerMin: "Tamu per menit",
     flowArrivals: "Tamu datang",
     flowSeating: "Tempat duduk",
@@ -1125,7 +1124,7 @@ const en: Strings = {
     build: "Build",
     staff: "Staff",
     menu: "Menu",
-    land: "Land",
+    moreMenu: "More",
     map: "Map",
     goals: "Goals",
     perMin: "/min",
@@ -1170,7 +1169,6 @@ const en: Strings = {
     sellsForHere: "Sells for {price} here · next {next}",
     localSpecialty: "Local favourite: {dish} +{pct}%",
     localBadge: "Local +{pct}%",
-    landNote: "Buy neighbouring land to make room for new facilities. Lots are bought in order.",
     guestsPerMin: "Guests per minute",
     flowArrivals: "Guests arriving",
     flowSeating: "Seating",
