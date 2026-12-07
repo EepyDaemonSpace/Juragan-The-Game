@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { DISH_BY_ID } from "../../src/game/tycoon/data";
 import { DISH_LEVEL_PRICE, dishPrice } from "../../src/game/tycoon/economy";
 import {
+  ERA_LEVELS,
+  REP_MAX,
   REWARDS,
   STAR_MULT,
   TIP_MAX,
@@ -15,6 +17,8 @@ import {
   dayKey,
   dishStars,
   nextStarLevel,
+  levelPerks,
+  pointsToNext,
   profitPoints,
   repLevel,
   repProgress,
@@ -176,5 +180,27 @@ describe("rewards budget (GDD §7.7, T1e)", () => {
     expect(tipRoom(100_000, 4_999)).toBe(true);
     expect(tipRoom(100_000, 5_000)).toBe(false);
     expect(tipRoom(0, 0)).toBe(false);
+  });
+});
+
+describe("the level panel's numbers (GDD §8.2.1)", () => {
+  it("says how many points are left to the next level, and none at the cap", () => {
+    expect(pointsToNext(0)).toBe(repThreshold(2));
+    const pts = repThreshold(3) + 10;
+    expect(pointsToNext(pts)).toBeCloseTo(repThreshold(4) - pts);
+    expect(pointsToNext(repThreshold(REP_MAX) + 1e9)).toBe(0);
+  });
+
+  it("lists each title change and both era levels once, in level order", () => {
+    const perks = levelPerks();
+    expect(perks.filter((p) => p.kind === "title").map((p) => p.level)).toEqual([4, 7, 10, 13, 16, 19, 22]);
+    expect(perks.filter((p) => p.kind === "era").map((p) => p.level)).toEqual([ERA_LEVELS[2], ERA_LEVELS[5]]);
+    expect(perks.map((p) => p.level)).toEqual([...perks.map((p) => p.level)].sort((a, b) => a - b));
+  });
+
+  it("moves rewards up an era at exactly the listed levels", () => {
+    expect(eraFor(ERA_LEVELS[2] - 1, 1, 1)).toBe(1);
+    expect(eraFor(ERA_LEVELS[2], 1, 1)).toBe(2);
+    expect(eraFor(ERA_LEVELS[5], 1, 1)).toBe(5);
   });
 });

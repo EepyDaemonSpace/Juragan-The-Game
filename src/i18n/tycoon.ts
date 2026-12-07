@@ -106,6 +106,27 @@ interface Strings {
     readonly repUp: string;
     readonly repTitles: readonly string[];
     readonly repHint: string;
+    /** The level panel (gameplay-loop.md §8.2.1). */
+    readonly levelTitle: string;
+    readonly levelSub: string;
+    readonly levelPoints: string;
+    readonly levelLeft: string;
+    readonly levelMax: string;
+    readonly earnTitle: string;
+    readonly earnProfit: string;
+    readonly earnToday: string;
+    readonly earnTodayNone: string;
+    readonly earnMissions: string;
+    readonly earnGift: string;
+    readonly earnOffline: string;
+    readonly perksTitle: string;
+    readonly perkTitle: string;
+    readonly perkEra: string;
+    readonly perkReached: string;
+    readonly perkAway: string;
+    readonly perksAll: string;
+    readonly levelNote: string;
+    readonly editProfile: string;
     readonly dailyTitle: string;
     readonly dailyShort: string;
     readonly shopTitle: string;
@@ -566,6 +587,26 @@ const id: Strings = {
     repUp: "Level Juragan naik! Lv {n} · {title}",
     repTitles: ["Gerobak", "Warung Kaki Lima", "Warung Kampung", "Rumah Makan", "Restoran Keluarga", "Restoran Kota", "Kuliner Legendaris", "Ikon Nusantara"],
     repHint: "Level Juragan naik dari poin: 1 poin tiap Rp1.000 laba bersih, plus misi. Level membuka fitur baru, tidak menaikkan harga.",
+    levelTitle: "Level Juragan",
+    levelSub: "Lv {n} · {title}",
+    levelPoints: "{pts} / {next} poin",
+    levelLeft: "{n} poin lagi ke Lv {lv}",
+    levelMax: "Level tertinggi: semua gelar sudah terkumpul",
+    earnTitle: "Cara dapat poin",
+    earnProfit: "Laba bersih: 1 poin tiap Rp1.000, dihitung saat warung tutup",
+    earnToday: "Laba hari ini ≈ +{n} poin saat tutup",
+    earnTodayNone: "Hari ini belum untung; rugi tidak mengurangi poin",
+    earnMissions: "Misi Harian: {a} / {b} / {c} poin (Mudah / Sedang / Sulit)",
+    earnGift: "Hadiah harian hari ke-7: +{n} poin",
+    earnOffline: "Laba bersih saat kamu pergi juga dihitung",
+    perksTitle: "Hadiah level",
+    perkTitle: "Gelar baru: {title}",
+    perkEra: "Hadiah misi dan harian naik ke Era {n}",
+    perkReached: "Tercapai",
+    perkAway: "{n} poin lagi",
+    perksAll: "Semua level",
+    levelNote: "Level tidak menaikkan harga dan tidak memberi uang: ia membuka gelar dan hadiah yang lebih besar.",
+    editProfile: "Ubah profil",
     dailyTitle: "Hadiah Harian",
     dailyShort: "Hadiah",
     shopTitle: "Toko Warung",
@@ -1202,6 +1243,26 @@ const en: Strings = {
     repUp: "Juragan level up! Lv {n} · {title}",
     repTitles: ["Food Cart", "Street Stall", "Village Warung", "Eatery", "Family Restaurant", "City Restaurant", "Legendary Kitchen", "Icon of the Archipelago"],
     repHint: "Your Juragan level grows from points: 1 point per Rp1,000 of net profit, plus missions. Levels unlock new things; they don't raise prices.",
+    levelTitle: "Juragan level",
+    levelSub: "Lv {n} · {title}",
+    levelPoints: "{pts} / {next} points",
+    levelLeft: "{n} points to Lv {lv}",
+    levelMax: "Top level: every title collected",
+    earnTitle: "How to earn points",
+    earnProfit: "Net profit: 1 point per Rp1,000, counted when the warung closes",
+    earnToday: "Today's profit ≈ +{n} points at closing",
+    earnTodayNone: "No profit yet today; a loss never takes points away",
+    earnMissions: "Daily missions: {a} / {b} / {c} points (Easy / Medium / Hard)",
+    earnGift: "Day-7 daily gift: +{n} points",
+    earnOffline: "Net profit while you're away counts too",
+    perksTitle: "Level rewards",
+    perkTitle: "New title: {title}",
+    perkEra: "Mission and daily rewards rise to Era {n}",
+    perkReached: "Reached",
+    perkAway: "{n} points to go",
+    perksAll: "All levels",
+    levelNote: "Levels never raise prices or pay cash: they bring titles and bigger rewards.",
+    editProfile: "Edit profile",
     dailyTitle: "Daily Gift",
     dailyShort: "Gifts",
     shopTitle: "Warung Shop",

@@ -51,7 +51,7 @@ import {
 } from "@game/tycoon/economy";
 import { formatHours, formatMoney } from "@game/tycoon/format";
 import { GOALS, nextGoal, type GoalId } from "@game/tycoon/goals";
-import { MISSION_METRICS, allDoneBonus, missionDone, type Mission, type MissionMetric } from "@game/tycoon/missions";
+import { MISSION_METRICS, allDoneBonus, missionDone, missionPoints, type Mission, type MissionMetric } from "@game/tycoon/missions";
 import { branchCount, buyFacility, buyNextLot, cityUnlocked, hire, isVisiting, eraOf, upgradeDish, workingReserve, type Failure, type GameState } from "@game/tycoon/state";
 import { DisasterType, FATIGUE, eventMods, isEventActive, treatCost } from "@game/tycoon/disasters";
 import { canRestBreak } from "@game/tycoon/staffCare";
@@ -60,7 +60,25 @@ import { CLOCK, PHASES, WEEKEND, eligibleRushes, gameTime, phaseAt } from "@game
 import { RUSH_CHALLENGE, type ChallengeResult, type RushChallenge } from "@game/tycoon/rushChallenge";
 import { SHOP_BY_ID, SHOP_ITEMS, canBuy, itemCash, type ShopItem, type ShopItemId } from "@game/tycoon/shop";
 import { paymentProvider, priceLabel } from "@game/tycoon/payments";
-import { DAILY_DAYS, REP_MAX, STAR_LEVELS, currentWeek, dailyPoints, dailyStatus, dishStars, nextStarLevel, repLevel, repProgress, repThreshold, repTitleIndex } from "@game/tycoon/progression";
+import {
+  DAILY_DAYS,
+  REP_MAX,
+  REWARDS,
+  STAR_LEVELS,
+  currentWeek,
+  dailyPoints,
+  dailyStatus,
+  dishStars,
+  levelPerks,
+  nextStarLevel,
+  pointsToNext,
+  profitPoints,
+  repLevel,
+  repProgress,
+  repThreshold,
+  repTitleIndex,
+  type LevelPerk,
+} from "@game/tycoon/progression";
 import { S, fmt, lang, onLangChange, setLang } from "@i18n/tycoon";
 import { persistTycoon, useTycoon, type OfflineReport } from "@state/tycoon-store";
 import { COSTS, type OfflineBranch } from "@game/tycoon/ledger";
@@ -1225,7 +1243,7 @@ export class Hud {
         break;
       case "rep-info":
         playSfx("open");
-        this.showProfile(false);
+        this.showLevel();
         break;
       case "claim-offline":
         playSfx("tip");
@@ -2029,6 +2047,62 @@ export class Hud {
   private closeMore(): void {
     const more = this.top.querySelector<HTMLDetailsElement>("details.hud-more");
     if (more) more.open = false;
+  }
+
+  /**
+   * Level Juragan (§8.2.1): the level and points left, how to earn points (with today's),
+   * the next perks on a short track and the rest behind "Semua level"; profile editing in the footer.
+   */
+  private showLevel(): void {
+    const u = S().ui;
+    const g = useTycoon.getState().game;
+    const pts = g.juraganPoints;
+    const lv = repLevel(pts);
+    const n = (v: number): string => Math.ceil(v).toLocaleString(lang() === "id" ? "id-ID" : "en-US");
+    const title = u.repTitles[repTitleIndex(lv)] ?? "";
+    const progress = lv >= REP_MAX
+      ? `<p class="hud-lvl__left">${escapeHtml(u.levelMax)}</p>`
+      : `<p class="hud-lvl__pts">${escapeHtml(fmt(u.levelPoints, { pts: n(Math.floor(pts)), next: n(repThreshold(lv + 1)) }))}</p>
+         <p class="hud-lvl__left">${escapeHtml(fmt(u.levelLeft, { n: n(pointsToNext(pts)), lv: lv + 1 }))}</p>`;
+    const today = Math.floor(profitPoints(todayNet(g)));
+    const earn = [
+      u.earnProfit,
+      today > 0 ? fmt(u.earnToday, { n: n(today) }) : u.earnTodayNone,
+      fmt(u.earnMissions, { a: missionPoints("mudah"), b: missionPoints("sedang"), c: missionPoints("sulit") }),
+      fmt(u.earnGift, { n: REWARDS.dailyPoints7 }),
+      u.earnOffline,
+    ]
+      .map((t, i) => `<li${i === 1 && today > 0 ? ' class="is-today"' : ""}>${escapeHtml(t)}</li>`)
+      .join("");
+    const perkText = (p: LevelPerk): string => (p.kind === "title" ? fmt(u.perkTitle, { title: u.repTitles[p.title] ?? "" }) : fmt(u.perkEra, { n: p.era }));
+    const row = (p: LevelPerk): string => {
+      const reached = p.level <= lv;
+      return `<li class="hud-lvl__perk${reached ? " is-reached" : ""}"><b>Lv ${p.level}</b><span>${escapeHtml(perkText(p))}</span><small>${escapeHtml(
+        reached ? u.perkReached : fmt(u.perkAway, { n: n(repThreshold(p.level) - pts) }),
+      )}</small></li>`;
+    };
+    const perks = levelPerks();
+    const last = [...perks].reverse().find((p) => p.level <= lv);
+    const track = [...(last ? [last] : []), ...perks.filter((p) => p.level > lv).slice(0, 3)].map(row).join("");
+    this.renderDialog({
+      cls: "hud-level",
+      id: "level-title",
+      icon: "trophy",
+      title: escapeHtml(u.levelTitle),
+      sub: escapeHtml(fmt(u.levelSub, { n: lv, title })),
+      body: `
+        <section class="hud-lvl__hero">
+          <span class="hud-lvl__badge" aria-hidden="true">${lv}</span>
+          <div><b>${escapeHtml(title)}</b>
+            <div class="hud-lvl__bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(repProgress(pts) * 100)}" aria-label="${escapeHtml(u.levelTitle)}"><i style="width:${(lv >= REP_MAX ? 1 : repProgress(pts)) * 100}%"></i></div>
+            ${progress}</div>
+        </section>
+        <section><h3>${escapeHtml(u.earnTitle)}</h3><ul class="hud-lvl__earn">${earn}</ul></section>
+        <section><h3>${escapeHtml(u.perksTitle)}</h3><ol class="hud-lvl__track">${track}</ol>
+          <details class="hud-lvl__all"><summary>${escapeHtml(u.perksAll)}</summary><ol class="hud-lvl__track">${perks.map(row).join("")}</ol></details></section>
+        <p class="hud-dlg__note">${escapeHtml(u.levelNote)}</p>`,
+      foot: `<button type="button" class="btn btn--ghost" data-action="edit-profile">${icon("user")}${escapeHtml(u.editProfile)}</button>`,
+    });
   }
 
   /** Shows a dialog in the one panel pattern; redrawing the same dialog keeps where its body was scrolled. */
