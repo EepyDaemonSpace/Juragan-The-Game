@@ -48,7 +48,7 @@ import {
 import { formatHours, formatMoney } from "@game/tycoon/format";
 import { GOALS, nextGoal, type GoalId } from "@game/tycoon/goals";
 import { MISSION_METRICS, allDoneBonus, missionDone, type Mission, type MissionMetric } from "@game/tycoon/missions";
-import { branchCount, cityUnlocked, isVisiting, eraOf, netIncomePerMin, type Failure, type GameState } from "@game/tycoon/state";
+import { branchCount, cityUnlocked, isVisiting, eraOf, netIncomePerMin, workingReserve, type Failure, type GameState } from "@game/tycoon/state";
 import { DisasterType, FATIGUE, eventMods, isEventActive, treatCost } from "@game/tycoon/disasters";
 import { canRestBreak } from "@game/tycoon/staffCare";
 import { branchRating } from "@game/tycoon/rating";
@@ -252,12 +252,19 @@ interface Card {
   readonly refresh: (g: GameState) => void;
 }
 
+/** Cash to keep for running the warung (state.ts `workingReserve`), refreshed with the HUD. */
+let reserveNow = 0;
+
 function priceButton(btn: HTMLButtonElement, opts: { label: string; cost?: number; money: number; disabled?: boolean }): void {
   const affordable = opts.cost === undefined || opts.money >= opts.cost;
-  const label = opts.cost === undefined ? opts.label : `${opts.label} · ${formatMoney(opts.cost)}`;
+  // allowed, but say so: spending this leaves less than two days of running costs (§7.1)
+  const dips = affordable && opts.cost !== undefined && !opts.disabled && opts.money - opts.cost < reserveNow;
+  const label = opts.cost === undefined ? opts.label : `${opts.label} · ${formatMoney(opts.cost)}${dips ? " ⚠" : ""}`;
   setText(btn, label);
   btn.disabled = Boolean(opts.disabled) || !affordable;
   btn.classList.toggle("is-poor", !affordable && !opts.disabled);
+  btn.classList.toggle("is-reserve", dips);
+  btn.title = dips ? S().books.reserveWarn : "";
 }
 
 export class Hud {
@@ -383,6 +390,13 @@ export class Hud {
     on("cloud-loaded", () => {
       this.toast(S().ui.cloudLoaded, "info");
       this.showPendingOffline();
+      this.refresh();
+    });
+    on("loan", ({ kind, amount, left }) => {
+      const b = S().books;
+      if (kind === "repaid") this.toast(b.loanRepaid, "good");
+      else if (kind === "paid") this.toast(fmt(b.loanPaid, { money: formatMoney(amount), left: formatMoney(left) }), "info");
+      else this.toast(fmt(b.loanDelayed, { money: formatMoney(amount) }), "error");
       this.refresh();
     });
     on("day-closed", ({ statement }) => {
@@ -664,6 +678,7 @@ export class Hud {
     const g = st.game;
     const s = S();
     const def = BRANCH_BY_ID[g.activeBranch];
+    reserveNow = workingReserve(g);
 
     setText(this.top.querySelector("[data-branch]"), `${def.name}, ${CITY_BY_ID[def.city].name}`);
     setText(this.top.querySelector("[data-money]"), formatMoney(g.money));
@@ -1013,6 +1028,12 @@ export class Hud {
         if (store.hire(id as StaffRole)) {
           playSfx("hire");
           this.toast(fmt(s.hired, { name: S().staff[id as StaffRole].name.toLowerCase() }), "good");
+        }
+        break;
+      case "repay-loan":
+        if (store.repayLoan()) {
+          this.toast(S().books.loanRepaid, "good");
+          this.showStatistics();
         }
         break;
       case "dismiss":

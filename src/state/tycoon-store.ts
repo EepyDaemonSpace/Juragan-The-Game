@@ -29,6 +29,7 @@ import {
   hire,
   dismiss,
   initialState,
+  repayLoan,
   openBranch,
   homeBranch,
   recordReviews,
@@ -70,6 +71,8 @@ interface StoreShape {
   buyFacility: (id: FacilityId) => boolean;
   buyLot: () => boolean;
   hire: (role: StaffRole) => boolean;
+  /** Repays the family loan in full, if the cash covers it. */
+  repayLoan: () => boolean;
   /** Lets one staff member of a role go at the branch on screen (keeps at least one). */
   dismiss: (role: StaffRole) => boolean;
   upgradeDish: (id: DishId) => boolean;
@@ -168,6 +171,7 @@ export const useTycoon = create<StoreShape>((set, get) => {
     buyLot: () => apply(counted(buyNextLot(get().game, get().game.activeBranch), { upgrade: 1 })),
     hire: (role) => apply(counted(hire(get().game, get().game.activeBranch, role), { upgrade: 1 })),
     dismiss: (role) => apply(dismiss(get().game, get().game.activeBranch, role)),
+    repayLoan: () => apply(repayLoan(get().game)),
     upgradeDish: (id) => {
       const before = dishStars(get().game.menu[id] ?? 0);
       const ok = apply(counted(upgradeDish(get().game, id), { cook: 1 }));
@@ -196,9 +200,16 @@ export const useTycoon = create<StoreShape>((set, get) => {
     payStake: (amount) => apply(payStake(get().game, amount)),
     tickClock(realSec) {
       const before = get().game.lastStatement;
+      const loanBefore = get().game.loan;
       // closing the books adds Juragan points, which can reach a level
       const g = settle(tickClock(get().game, realSec));
       set({ game: g });
+      const loan = g.loan;
+      if (loanBefore && loan !== loanBefore) {
+        if (!loan) emit("loan", { kind: "repaid", amount: loanBefore.balance, left: 0 });
+        else if (loan.balance < loanBefore.balance) emit("loan", { kind: "paid", amount: loanBefore.balance - loan.balance, left: loan.balance });
+        else if (loan.delaysLeft < loanBefore.delaysLeft) emit("loan", { kind: "delayed", amount: Math.min(loan.installment, loan.balance), left: loan.balance });
+      }
       if (g.lastStatement && g.lastStatement !== before) {
         emit("day-closed", { statement: g.lastStatement });
         void persistTycoon();

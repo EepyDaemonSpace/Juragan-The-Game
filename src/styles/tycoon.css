@@ -4432,3 +4432,20 @@ body {
 .hud-budget.is-over {
   color: #b3261e;
 }
+
+.hud-books__table th small {
+  display: block;
+  font-weight: 400;
+  font-size: 0.72rem;
+  opacity: 0.8;
+}
+
+.hud-books .btn {
+  margin-top: 0.5rem;
+  width: 100%;
+}
+
+/* A purchase that dips into the working-capital reserve (§7.1): allowed, flagged */
+.btn.is-reserve {
+  box-shadow: inset 0 0 0 2px #e0a100;
+}

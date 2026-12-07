@@ -44,7 +44,7 @@ import { recordTip } from "./statistics";
 import { eventMods, type DisasterEvent } from "./disasters";
 import { addReviews } from "./rating";
 import { CLOCK, advanceClock, emptyDayStats, gameTime, type DayStats } from "./calendar";
-import { branchCostsPerMin, closeDay, cogsPerMin, dayClosed, emptyLedger, offlineBranch, recordOpenTime, recordTake, type DayStatement, type Ledger, type OfflineBranch } from "./ledger";
+import { branchCostsPerMin, closeDay, cogsPerMin, dailyCosts, dayClosed, emptyLedger, offlineBranch, recordOpenTime, recordTake, type DayStatement, type Ledger, type OfflineBranch } from "./ledger";
 import type { SpotIssue } from "./layout";
 import type { Signature } from "./designCatalog";
 import type { MissionDay } from "./missions";
@@ -113,6 +113,57 @@ export interface GameState {
   readonly lastStatement: DayStatement | null;
   /** Juragan points (§8.2): 1 per Rp1,000 of net profit, plus missions; they set the Juragan level. */
   readonly juraganPoints: number;
+  /** The family loan (§7.3); null when there is none (older saves) or it is repaid. */
+  readonly loan: Loan | null;
+}
+
+/** A loan with a weekly installment (§7.3). Installments are cash flow, never an expense. */
+export interface Loan {
+  /** What is still owed. */
+  readonly balance: number;
+  /** Paid at the close of each Minggu (the night into Senin). */
+  readonly installment: number;
+  /** Installments that can still be put off a week when cash is short (no fee). */
+  readonly delaysLeft: number;
+}
+
+/** The family loan a new game starts with (§7.1, §7.3): Rp12m, interest-free, Rp600k a week for 20 weeks. */
+export const FAMILY_LOAN: Loan = { balance: 12_000_000, installment: 600_000, delaysLeft: 2 };
+
+/** What happened to the loan when a week closed. */
+export type LoanEvent = { readonly kind: "paid" | "delayed" | "repaid"; readonly amount: number };
+
+/** Pays (or, when short and allowed, puts off) the week's installment. */
+export function payInstallment(s: GameState): { state: GameState; event: LoanEvent | null } {
+  const loan = s.loan;
+  if (!loan) return { state: s, event: null };
+  const due = Math.min(loan.installment, loan.balance);
+  if (s.money < due && loan.delaysLeft > 0) return { state: { ...s, loan: { ...loan, delaysLeft: loan.delaysLeft - 1 } }, event: { kind: "delayed", amount: due } };
+  // short with no delays left: it is paid anyway and cash can dip below zero (recovery, §7.2)
+  const balance = loan.balance - due;
+  return { state: { ...s, money: s.money - due, loan: balance > 0 ? { ...loan, balance } : null }, event: { kind: balance > 0 ? "paid" : "repaid", amount: due } };
+}
+
+/** Repays the whole loan early, if the cash covers it (§7.3: early repayment is allowed). */
+export function repayLoan(s: GameState): ActionResult {
+  if (!s.loan) return fail("noLoan");
+  if (s.money < s.loan.balance) return fail("noMoney");
+  return { ok: true, state: { ...s, money: s.money - s.loan.balance, loan: null } };
+}
+
+/**
+ * Cash to keep for running the warung (§7.1 working capital): two days of every branch's
+ * fixed costs plus the next loan installment. Spending below it is allowed, with a warning.
+ */
+export function workingReserve(s: GameState): number {
+  let fixed = 0;
+  for (const def of BRANCHES) {
+    const b = s.branches[def.id];
+    if (!b || !isOpen(b)) continue;
+    const c = dailyCosts(b, def.id);
+    fixed += c.wages + c.rent + c.utilities + c.maintenance;
+  }
+  return 2 * fixed + (s.loan ? Math.min(s.loan.installment, s.loan.balance) : 0);
 }
 
 export type ReasonCode =
@@ -141,6 +192,7 @@ export type ReasonCode =
   | "rerollUsed"
   | "notTired"
   | "lastStaff"
+  | "noLoan"
   | "onBreak"
   | "treated";
 
@@ -206,6 +258,7 @@ export function initialState(now: number = Date.now()): GameState {
     ledger: emptyLedger(1),
     lastStatement: null,
     juraganPoints: 0,
+    loan: FAMILY_LOAN,
   };
 }
 
@@ -370,6 +423,8 @@ export function tickClock(s: GameState, realSec: number): GameState {
   for (let i = 0; i < 7 && dayClosed(g); i++) {
     const closed = closeDay(g);
     g = addPoints(closed.state, profitPoints(closed.statement.net));
+    // the night after Minggu, the week's loan installment falls due (§7.3)
+    if ((closed.statement.day - 1) % 7 === 6) g = payInstallment(g).state;
   }
   return g;
 }

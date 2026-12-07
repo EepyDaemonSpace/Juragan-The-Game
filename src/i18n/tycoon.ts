@@ -327,6 +327,7 @@ interface Strings {
     readonly rent: string;
     readonly utilities: string;
     readonly cleaning: string;
+    readonly maintenance: string;
     readonly net: string;
     readonly none: string;
     readonly byBranch: string;
@@ -341,6 +342,19 @@ interface Strings {
     readonly offlineNone: string;
     readonly offlineBoost: string;
     readonly offlineOk: string;
+    readonly sheet: string;
+    readonly sheetHint: string;
+    readonly assets: string;
+    readonly cash: string;
+    readonly debt: string;
+    readonly reserve: string;
+    readonly loanLine: string;
+    readonly loanDelays: string;
+    readonly repay: string;
+    readonly loanPaid: string;
+    readonly loanDelayed: string;
+    readonly loanRepaid: string;
+    readonly reserveWarn: string;
   };
   readonly design: {
     readonly title: string;
@@ -715,6 +729,7 @@ const id: Strings = {
     onBreak: "Koki sedang istirahat",
     treated: "Tim sudah ditraktir",
     lastStaff: "Warung butuh minimal satu orang di posisi ini",
+    noLoan: "Tidak ada pinjaman",
   },
   missing: {
     kitchen: "Bangun dapur",
@@ -829,6 +844,7 @@ const id: Strings = {
     rent: "Sewa",
     utilities: "Listrik, air & gas",
     cleaning: "Kebersihan",
+    maintenance: "Perawatan peralatan",
     net: "Laba bersih",
     none: "Laporan pertama keluar saat warung tutup pukul 02:00.",
     byBranch: "Laba bersih per cabang",
@@ -843,6 +859,19 @@ const id: Strings = {
     offlineNone: "Biaya lebih besar dari penjualan, jadi warung tidak untung selama kamu pergi. Kurangi staf yang menganggur atau tarik lebih banyak tamu.",
     offlineBoost: "Shift Malam ×{mult}",
     offlineOk: "Mengerti",
+    sheet: "Neraca warung",
+    sheetHint: "Aset adalah harga peralatan dan lahan. Kas di atas cadangan modal kerja aman untuk dibelanjakan.",
+    assets: "Aset (peralatan & lahan)",
+    cash: "Kas",
+    debt: "Utang keluarga",
+    reserve: "Cadangan modal kerja",
+    loanLine: "Cicilan {money} dibayar saat tutup buku hari Minggu",
+    loanDelays: "Boleh ditunda {n}× lagi",
+    repay: "Lunasi",
+    loanPaid: "Cicilan utang keluarga {money} dibayar. Sisa {left}.",
+    loanDelayed: "Kas kurang, cicilan {money} ditunda seminggu.",
+    loanRepaid: "Utang keluarga lunas!",
+    reserveWarn: "Memakai cadangan modal kerja: sisa kas di bawah biaya 2 hari",
   },
   design: {
     title: "Desain",
@@ -1252,6 +1281,7 @@ const en: Strings = {
     onBreak: "The chefs are already on a break",
     treated: "The team has already been treated",
     lastStaff: "The warung needs at least one person in this role",
+    noLoan: "There is no loan",
   },
   missing: {
     kitchen: "Build a kitchen",
@@ -1366,6 +1396,7 @@ const en: Strings = {
     rent: "Rent",
     utilities: "Power, water & gas",
     cleaning: "Cleaning",
+    maintenance: "Equipment upkeep",
     net: "Net profit",
     none: "The first statement comes when the warung closes at 02:00.",
     byBranch: "Net profit by branch",
@@ -1380,6 +1411,19 @@ const en: Strings = {
     offlineNone: "Costs were higher than sales, so the warung made no profit while you were away. Cut idle staff or bring in more guests.",
     offlineBoost: "Night Shift ×{mult}",
     offlineOk: "Got it",
+    sheet: "Balance sheet",
+    sheetHint: "Assets are what the equipment and lots cost. Cash above the working-capital reserve is safe to spend.",
+    assets: "Assets (equipment & lots)",
+    cash: "Cash",
+    debt: "Family loan",
+    reserve: "Working-capital reserve",
+    loanLine: "{money} paid when Minggu's books close",
+    loanDelays: "Can be put off {n}× more",
+    repay: "Repay",
+    loanPaid: "Family loan installment {money} paid. {left} left.",
+    loanDelayed: "Cash is short: the {money} installment moves a week.",
+    loanRepaid: "The family loan is paid off!",
+    reserveWarn: "Dips into working capital: cash left would cover under 2 days of costs",
   },
   design: {
     title: "Design",

@@ -9,7 +9,7 @@
 
 ## Restaurant tycoon mode (what runs now)
 
-You start with a tiny rented stall in Kemang, Jakarta: one stove, four seats, you at the stove and Rp10.5 million of working cash. Hire a helper to open, then grow it into a chain. **Jakarta's four locations are playable today; the other four cities are previews that open in later updates.**
+You start with a tiny rented stall in Kemang, Jakarta: one stove, four seats, you at the stove, Rp10.5 million of working cash and a Rp12 million family loan repaid Rp600k a week. Hire a helper to open, then grow it into a chain. **Jakarta's four locations are playable today; the other four cities are previews that open in later updates.**
 
 - **Build:** the kitchen and dining hall, then kitchen tools, interior design, restrooms, cold storage, a VIP hall, a garden terrace, a parking lot, a staff room, a manager office and a billboard. Every upgrade shows up in the world.
 - **Hire:** chefs (one per stove) and waiters. The Staff panel shows which stage is the bottleneck.

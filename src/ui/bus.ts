@@ -46,6 +46,8 @@ export interface BusEvents {
   "challenge-pick": { tier: ChallengeTier };
   /** A newer online save (another device) replaced this session's state. */
   "cloud-loaded": Record<string, never>;
+  /** The family loan's week: an installment paid or put off, or the loan repaid (§7.3). */
+  loan: { kind: "paid" | "delayed" | "repaid"; amount: number; left: number };
   /** The warung closed for the night (02:00) and the day's books were settled (ledger.ts, §7). */
   "day-closed": { statement: DayStatement };
   /** A branch's kitchen fatigue crossed a warning level (§10.3.1). */
