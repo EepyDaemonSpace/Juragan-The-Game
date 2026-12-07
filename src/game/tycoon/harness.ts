@@ -10,12 +10,11 @@
 import { CLOCK, PHASES } from "./calendar";
 import { BRANCHES, DISHES, FACILITIES, type BranchId } from "./data";
 import { branchParams, missingToOpen, ratePerMin, throughput, type EventMods, type MissingCode } from "./economy";
-import { COSTS, cogsPerMin, dailyCosts } from "./ledger";
+import { cogsPerMin, dailyCosts, guestCosts } from "./ledger";
 import { profitPoints } from "./progression";
 import {
   buyFacility,
   buyNextLot,
-  earn,
   hire,
   addPoints,
   openBranch,
@@ -93,8 +92,9 @@ export const netModel: DayModel = (s) => {
     const cogs = overDay((m) => cogsPerMin(b, s.menu, def.id, m));
     const guests = overDay((m) => throughput(branchParams(b, s.menu, def.id, 1, m)).served);
     const c = dailyCosts(b, def.id);
+    const v = guestCosts(b, def.id, guests, 1);
     gross += g;
-    kept += g - cogs - c.wages - c.rent - c.utilities - guests * COSTS.cleaningPerGuest;
+    kept += g - cogs - c.wages - c.rent - c.utilities - c.maintenance - v.overtime - v.utilities - v.cleaning;
   }
   return { gross, kept };
 };
@@ -182,8 +182,8 @@ export function runHarness(start: GameState, strategy: Strategy, days: number, m
   for (let day = 1; day <= days; day++) {
     g = strategy(g, model);
     const r = model(g);
-    g = earn(g, Math.round(r.kept), 0);
-    g = { ...g, lifetimeEarned: g.lifetimeEarned + Math.round(r.gross - r.kept) }; // lifetime counts gross sales
+    // cash moves by what the day kept, losses included (earn() only adds); lifetime counts gross sales
+    g = { ...g, money: g.money + Math.round(r.kept), lifetimeEarned: g.lifetimeEarned + Math.round(r.gross) };
     g = addPoints(g, profitPoints(r.kept)); // the Juragan level follows what the warung keeps (§8.2)
     for (let up = reputationUp(g); up; up = reputationUp(g)) g = up.state;
     out.push({ day, cash: g.money, gross: r.gross, kept: r.kept, branches: Object.keys(g.branches).length, repLevel: g.repClaimed });

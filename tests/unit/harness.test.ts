@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isOpen } from "@game/tycoon/economy";
 import { bestPayback, branchDayGross, buyCheapest, netModel, runHarness } from "@game/tycoon/harness";
-import { REWARD_CASH_SHARE, eraFor, maxRewardCashPerDay, type Era } from "@game/tycoon/progression";
+import { GAME_DAYS_PER_REAL_DAY, REWARD_CASH_SHARE, eraFor, rewardCashPerRealDay, type Era } from "@game/tycoon/progression";
 import { initialState } from "@game/tycoon/state";
 
 describe("economy harness (GDD §12.10)", () => {
@@ -9,22 +9,30 @@ describe("economy harness (GDD §12.10)", () => {
     expect(runHarness(initialState(0), bestPayback(10), 20)).toEqual(runHarness(initialState(0), bestPayback(10), 20));
   });
 
-  it("a fresh save opens its warung on day 1 and earns", () => {
-    const [day1] = runHarness(initialState(0), buyCheapest, 1);
+  it("a fresh save opens its stall on day 1 and takes money in", () => {
+    const [day1] = runHarness(initialState(0), bestPayback(10), 1, netModel);
     expect(day1?.gross).toBeGreaterThan(0);
-    expect(day1?.cash).toBeGreaterThan(initialState(0).money);
   });
 
-  it("a branch that isn't open takes nothing in", () => {
+  it("the stall isn't open until a helper is hired, and takes nothing in", () => {
     const g = initialState(0);
     expect(isOpen(g.branches.kemang ?? { lots: 1, facilities: {}, chefs: 0, waiters: 0 })).toBe(false);
     expect(branchDayGross(g, "kemang")).toBe(0);
   });
+
+  it("an untouched stall breaks even; a well-run one makes a margin; a reckless one loses money (§7)", () => {
+    const margin = (d: { kept: number; gross: number } | undefined) => (d ? d.kept / d.gross : NaN);
+    expect(margin(runHarness(initialState(0), bestPayback(10), 7, netModel)[6])).toBeGreaterThanOrEqual(-0.02);
+    const run = margin(runHarness(initialState(0), bestPayback(30), 30, netModel)[29]);
+    expect(run).toBeGreaterThan(0.1);
+    expect(run).toBeLessThan(0.4);
+    expect(margin(runHarness(initialState(0), buyCheapest, 7, netModel)[6])).toBeLessThan(0);
+  });
 });
 
 describe("rewards budget (GDD §7.7)", () => {
-  it("in each era a well-run warung reaches, a real day's most reward cash stays under 15% of a game day's average net", () => {
-    const days = runHarness(initialState(0), bestPayback(10), 30, netModel);
+  it("in each era a well-run warung reaches, rewards per game day stay under 15% of its average net", () => {
+    const days = runHarness(initialState(0), bestPayback(30), 60, netModel);
     const byEra = new Map<Era, number[]>();
     for (const d of days) {
       const era = eraFor(d.repLevel, d.branches, 1);
@@ -33,7 +41,7 @@ describe("rewards budget (GDD §7.7)", () => {
     expect(byEra.size).toBeGreaterThanOrEqual(2);
     for (const [era, kept] of byEra) {
       const avgNet = kept.reduce((a, b) => a + b, 0) / kept.length;
-      expect(maxRewardCashPerDay(era), `era ${era}`).toBeLessThanOrEqual(REWARD_CASH_SHARE * avgNet);
+      expect(rewardCashPerRealDay(era) / GAME_DAYS_PER_REAL_DAY, `era ${era}`).toBeLessThanOrEqual(REWARD_CASH_SHARE * avgNet);
     }
   });
 });

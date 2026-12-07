@@ -9,11 +9,15 @@
  * are measured (§7.1), with the economy harness (harness.ts).
  */
 import { CLOCK, gameTime } from "./calendar";
-import { BRANCHES, BRANCH_BY_ID, DISH_BY_ID, LOTS, dishWeight, type BranchId, type DishId, type StaffRole } from "./data";
+import { BRANCHES, BRANCH_BY_ID, DISH_BY_ID, LOTS, dishWeight, type BranchId, type DishId, type FacilityId, type LotNumber, type StaffRole } from "./data";
 import {
   branchParams,
   dishPrice,
+  facilityCost,
   isOpen,
+  level,
+  lotCost,
+  seatCounts,
   offlineCapHours,
   offlineRateFactor,
   ratePerMin,
@@ -24,15 +28,30 @@ import {
   type MenuState,
 } from "./economy";
 
-/** Tuning (§7 running-cost table). Rupiah per game day unless noted; × the location's `mult`. */
+/**
+ * Tuning (§7 running-cost table). Rupiah per game day unless noted; × the location's `mult`.
+ * Costs grow with the warung's size (player decision, T1f): floor space and seats, stoves,
+ * guests per staff, and the equipment bought, so a bigger warung is not free margin.
+ */
 export const COSTS = {
   /** Share of a dish's menu price that is ingredients (§7 example uses 0.38). */
-  ingredientShare: 0.38,
-  wagePerDay: { chef: 60_000, waiter: 45_000 } as Readonly<Record<StaffRole, number>>,
+  ingredientShare: 0.42,
+  /** Daily pay; the first cook is the owner, whose draw is a wage line like any other (§7 example). */
+  wagePerDay: { chef: 75_000, waiter: 60_000 } as Readonly<Record<StaffRole, number>>,
+  /** Guests one staff member of each role handles in a full day before overtime. */
+  comfortableGuests: { chef: 60, waiter: 50 } as Readonly<Record<StaffRole, number>>,
+  /** Overtime and extra hands for each guest beyond a role's comfortable load (cooks and servers each). */
+  overtimePerGuest: 3_500,
   /** Rent per day for each lot held: lot 1, 2, 3, 4. */
-  rentPerLot: [80_000, 130_000, 250_000, 500_000] as readonly number[],
-  /** Electricity, water and LPG per facility level per day. */
-  utilitiesPerLevel: 5_000,
+  rentPerLot: [50_000, 130_000, 250_000, 500_000] as readonly number[],
+  /** Rent for the floor space each seat takes. */
+  rentPerSeat: 5_000,
+  /** Power, water and LPG: per stove, per seat (lights, fans) and per guest (cooking). */
+  utilitiesPerStove: 15_000,
+  utilitiesPerSeat: 2_000,
+  utilitiesPerGuest: 500,
+  /** Upkeep and wear per day, as a share of what the equipment and lots cost. */
+  maintenanceRate: 0.004,
   /** Cleaning supplies per guest served (not × location). */
   cleaningPerGuest: 300,
 } as const;
@@ -58,6 +77,7 @@ export interface BranchStatement extends BranchTake {
   readonly wages: number;
   readonly rent: number;
   readonly utilities: number;
+  readonly maintenance: number;
   readonly cleaning: number;
   /** Laba bersih operasional: gross − COGS + tips − running costs. */
   readonly net: number;
@@ -89,13 +109,45 @@ export function dishCost(id: DishId, lvl: number): number {
   return Math.round(COSTS.ingredientShare * dishPrice(DISH_BY_ID[id], lvl));
 }
 
-/** A branch's running costs for one game day, before cleaning (which follows guests). */
-export function dailyCosts(b: BranchState, branch: BranchId): { wages: number; rent: number; utilities: number } {
+/** What the branch's equipment and lots cost to buy, at today's prices (the Aset ledger, §7.1). */
+export function assetValue(b: BranchState, branch: BranchId): number {
+  let v = 0;
+  for (const [id, lvl] of Object.entries(b.facilities) as [FacilityId, number | undefined][]) {
+    for (let l = 0; l < (lvl ?? 0); l++) v += facilityCost(id, l, branch);
+  }
+  for (let n = 2; n <= Math.min(b.lots, LOTS.length); n++) v += lotCost(n as LotNumber, branch);
+  return v;
+}
+
+/** A branch's fixed running costs for one full game day (guest-driven costs are `guestCosts`). */
+export function dailyCosts(b: BranchState, branch: BranchId): { wages: number; rent: number; utilities: number; maintenance: number } {
   const mult = BRANCH_BY_ID[branch].mult;
+  const seats = seatCounts(b).total;
   const wages = (b.chefs * COSTS.wagePerDay.chef + b.waiters * COSTS.wagePerDay.waiter) * mult;
-  const rent = COSTS.rentPerLot.slice(0, Math.min(b.lots, LOTS.length)).reduce((s, r) => s + r, 0) * mult;
-  const levels = Object.values(b.facilities).reduce<number>((s, l) => s + (l ?? 0), 0);
-  return { wages: Math.round(wages), rent: Math.round(rent), utilities: Math.round(levels * COSTS.utilitiesPerLevel * mult) };
+  const lots = COSTS.rentPerLot.slice(0, Math.min(b.lots, LOTS.length)).reduce((s, r) => s + r, 0);
+  const rent = (lots + seats * COSTS.rentPerSeat) * mult;
+  const utilities = (level(b, "kitchen") * COSTS.utilitiesPerStove + seats * COSTS.utilitiesPerSeat) * mult;
+  return {
+    wages: Math.round(wages),
+    rent: Math.round(rent),
+    utilities: Math.round(utilities),
+    maintenance: Math.round(assetValue(b, branch) * COSTS.maintenanceRate),
+  };
+}
+
+/**
+ * Costs that follow guests: overtime once guests pass what the staff handle comfortably in
+ * the `share` of the day they worked, cooking gas and power, and cleaning.
+ */
+export function guestCosts(b: BranchState, branch: BranchId, guests: number, share: number): { overtime: number; utilities: number; cleaning: number } {
+  const mult = BRANCH_BY_ID[branch].mult;
+  // every guest needs cooking and serving: each role's load beyond its comfort is overtime
+  const extra = (role: StaffRole, staff: number): number => Math.max(0, guests - staff * COSTS.comfortableGuests[role] * share);
+  return {
+    overtime: Math.round((extra("chef", b.chefs) + extra("waiter", b.waiters)) * COSTS.overtimePerGuest * mult),
+    utilities: Math.round(guests * COSTS.utilitiesPerGuest * mult),
+    cleaning: Math.round(guests * COSTS.cleaningPerGuest),
+  };
 }
 
 /** Ingredient cost per minute of a branch earning in the background, mirroring `ratePerMin`. */
@@ -150,12 +202,14 @@ export function dayClosed(s: Books): boolean {
 export function branchStatement(b: BranchState, branch: BranchId, take: BranchTake): BranchStatement {
   const share = Math.min(1, take.openSec / CLOCK.dayLengthSec);
   const c = dailyCosts(b, branch);
-  const wages = Math.round(c.wages * share);
+  const g = guestCosts(b, branch, take.guests, share);
+  const wages = Math.round(c.wages * share) + g.overtime;
   const rent = Math.round(c.rent * share);
-  const utilities = Math.round(c.utilities * share);
-  const cleaning = Math.round(take.guests * COSTS.cleaningPerGuest);
-  const net = take.gross - take.cogs + take.tips - wages - rent - utilities - cleaning;
-  return { ...take, wages, rent, utilities, cleaning, net };
+  const utilities = Math.round(c.utilities * share) + g.utilities;
+  const maintenance = Math.round(c.maintenance * share);
+  const cleaning = g.cleaning;
+  const net = take.gross - take.cogs + take.tips - wages - rent - utilities - maintenance - cleaning;
+  return { ...take, wages, rent, utilities, maintenance, cleaning, net };
 }
 
 /**
@@ -166,7 +220,7 @@ export function branchStatement(b: BranchState, branch: BranchId, take: BranchTa
 export function closeDay<S extends Books>(s: S): { state: S; statement: DayStatement } {
   const statement = openStatement(s);
   let costs = 0;
-  for (const st of Object.values(statement.branches)) costs += st.wages + st.rent + st.utilities + st.cleaning;
+  for (const st of Object.values(statement.branches)) costs += st.wages + st.rent + st.utilities + st.maintenance + st.cleaning;
   const state = { ...s, money: s.money - costs, ledger: emptyLedger(s.ledger.day + 1), lastStatement: statement };
   return { state, statement };
 }
@@ -187,15 +241,17 @@ export function openStatement(s: Books): DayStatement {
 
 /** Sum of every branch's lines. */
 export function statementTotal(st: DayStatement): BranchStatement {
-  const sum = { gross: 0, cogs: 0, tips: 0, guests: 0, openSec: 0, wages: 0, rent: 0, utilities: 0, cleaning: 0, net: 0 };
+  const sum = { gross: 0, cogs: 0, tips: 0, guests: 0, openSec: 0, wages: 0, rent: 0, utilities: 0, maintenance: 0, cleaning: 0, net: 0 };
   for (const b of Object.values(st.branches)) for (const k of Object.keys(sum) as (keyof typeof sum)[]) sum[k] += b[k];
   return sum;
 }
 
-/** One branch's running costs per real minute of open play, with cleaning for its guests per minute. */
+/** One branch's running costs per real minute of open play, at `guestsPerMin` guests. */
 export function branchCostsPerMin(b: BranchState, branch: BranchId, guestsPerMin: number): number {
+  const dayMinutes = CLOCK.dayLengthSec / 60;
   const c = dailyCosts(b, branch);
-  return ((c.wages + c.rent + c.utilities) / CLOCK.dayLengthSec) * 60 + guestsPerMin * COSTS.cleaningPerGuest;
+  const g = guestCosts(b, branch, guestsPerMin * dayMinutes, 1);
+  return (c.wages + c.rent + c.utilities + c.maintenance + g.overtime + g.utilities + g.cleaning) / dayMinutes;
 }
 
 /** One branch's result while the player was away (§7.6), after the offline efficiency. */

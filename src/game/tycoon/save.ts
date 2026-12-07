@@ -298,7 +298,7 @@ function parseBooks(
       if (!take || !isRecord(v) || !BRANCH_BY_ID[id as BranchId]) continue;
       const cost = (x: unknown): number => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : 0);
       const net = typeof v.net === "number" && Number.isFinite(v.net) ? v.net : 0;
-      lines[id as BranchId] = { ...take, wages: cost(v.wages), rent: cost(v.rent), utilities: cost(v.utilities), cleaning: cost(v.cleaning), net };
+      lines[id as BranchId] = { ...take, wages: cost(v.wages), rent: cost(v.rent), utilities: cost(v.utilities), maintenance: cost(v.maintenance), cleaning: cost(v.cleaning), net };
     }
     lastStatement = { day: rawStatement.day, branches: lines, net: rawStatement.net };
   }

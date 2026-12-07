@@ -9,7 +9,7 @@
 /** Levels at which a dish earns a star. */
 export const STAR_LEVELS: readonly number[] = [5, 10, 15, 20, 25];
 /** Price multiplier per star. */
-export const STAR_MULT = 1.35;
+export const STAR_MULT = 1.2;
 
 export function dishStars(lvl: number): number {
   return STAR_LEVELS.filter((l) => lvl >= l).length;
@@ -78,10 +78,10 @@ export function repTitleIndex(level: number): number {
  */
 export const REWARDS = {
   /** Cash band per era (1–5), in rupiah: a Mudah mission pays one band (`MISSION_CASH`). */
-  eraCash: [6_000, 80_000, 800_000, 4_000_000, 16_000_000] as readonly number[],
+  eraCash: [4_000, 6_000, 20_000, 60_000, 200_000] as readonly number[],
   /** The daily gift week in era 1, day 1–7; later eras multiply it by `dailyEraMult`. */
   dailyGift: [5_000, 10_000, 15_000, 20_000, 25_000, 30_000, 50_000] as readonly number[],
-  dailyEraMult: [1, 5, 50, 250, 1_000] as readonly number[],
+  dailyEraMult: [1, 1.5, 4, 12, 40] as readonly number[],
   /** Juragan points the 7th day's gift adds (non-cash, §8.2). */
   dailyPoints7: 50,
   /** A day's five missions plus the all-done bonus, in era bands; see the harness test. */
@@ -90,8 +90,10 @@ export const REWARDS = {
 
 export type Era = 1 | 2 | 3 | 4 | 5;
 
-/** Reward cash a real day may pay, at most, as a share of a well-run warung's net per game day (§7.7). */
+/** Reward cash per game day, at most, as a share of a well-run warung's net per game day (§7.7). */
 export const REWARD_CASH_SHARE = 0.15;
+/** Game days a typical player plays per real day (a ~30-minute session), to spread daily rewards. */
+export const GAME_DAYS_PER_REAL_DAY = 3;
 
 /**
  * The era (§3.2) from what the game has today, until stages exist: Warung pertama up to
@@ -197,9 +199,9 @@ export function claimDailyGift(d: DailyState, era: Era, now: number): { daily: D
   return { daily, cash: week[st.day] ?? 0, points: dailyPoints(st.day) };
 }
 
-/** Most reward cash one real day can pay in an era: every mission, the all-done bonus and the best gift. */
-export function maxRewardCashPerDay(era: Era): number {
-  return eraCash(era) * REWARDS.missionBandsPerDay + Math.max(...weekGifts(era));
+/** Reward cash a real day pays on average in an era: every mission and the all-done bonus, plus the week's gifts spread over 7 days. */
+export function rewardCashPerRealDay(era: Era): number {
+  return eraCash(era) * REWARDS.missionBandsPerDay + weekGifts(era).reduce((a, b) => a + b, 0) / DAILY_DAYS;
 }
 
 /** Juragan points the week's `day` (0–6) gift adds. */

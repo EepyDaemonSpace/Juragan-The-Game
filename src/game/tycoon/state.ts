@@ -140,6 +140,7 @@ export type ReasonCode =
   | "noItem"
   | "rerollUsed"
   | "notTired"
+  | "lastStaff"
   | "onBreak"
   | "treated";
 
@@ -160,13 +161,21 @@ export const START_BRANCH: BranchId = "kemang";
 /** The level the speed board times (§12.7). */
 export const SPEED_BOARD_LEVEL = 10;
 
+/**
+ * The tiny rented stall a new game starts with (§7.1): one stove, a few seats, and the owner
+ * at the stove as the first cook. Hiring a helper opens the doors.
+ */
+export function startingStall(): BranchState {
+  return { lots: 1, facilities: { kitchen: 1, dining: 2 }, chefs: 1, waiters: 0 };
+}
+
 export function initialState(now: number = Date.now()): GameState {
   return {
     money: STARTING_MONEY,
     lifetimeEarned: 0,
     customersServed: 0,
     activeBranch: START_BRANCH,
-    branches: { [START_BRANCH]: emptyBranch() },
+    branches: { [START_BRANCH]: startingStall() },
     menu: { es_teh: 1, nasi_goreng: 1 },
     claimedGoals: [],
     lastOnlineAt: now,
@@ -245,6 +254,19 @@ export function hire(s: GameState, branchId: BranchId, role: StaffRole): ActionR
   const next: BranchState =
     role === "chef" ? { ...b, chefs: b.chefs + 1 } : { ...b, waiters: b.waiters + 1 };
   return { ok: true, state: withBranch(s, branchId, next, cost) };
+}
+
+/**
+ * Lets one staff member of a role go (no refund): wages are a daily cost now, so an
+ * overstaffed warung can cut back. A branch keeps at least one of each, so it stays open.
+ */
+export function dismiss(s: GameState, branchId: BranchId, role: StaffRole): ActionResult {
+  const b = getBranch(s, branchId);
+  if (!b) return fail("noBranch");
+  const count = role === "chef" ? b.chefs : b.waiters;
+  if (count <= 1) return fail("lastStaff");
+  const next: BranchState = role === "chef" ? { ...b, chefs: b.chefs - 1 } : { ...b, waiters: b.waiters - 1 };
+  return { ok: true, state: withBranch(s, branchId, next, 0) };
 }
 
 export function upgradeDish(s: GameState, id: DishId): ActionResult {
@@ -447,10 +469,10 @@ export function netIncomePerMin(s: GameState, now: number): number {
   return BRANCHES.reduce((sum, def) => sum + branchNetPerMin(s, def.id, now), 0);
 }
 
-/** One branch's estimated net profit per minute of play (0 for a branch the player doesn't own). */
+/** One branch's estimated net profit per minute of play (0 unless owned and open: a closed warung is charged nothing). */
 export function branchNetPerMin(s: GameState, id: BranchId, now: number): number {
   const b = s.branches[id];
-  if (!b) return 0;
+  if (!b || !isOpen(b)) return 0;
   const mods = eventMods(s.activeDisasters, id, now);
   const gross = ratePerMin(b, s.menu, id, 1, mods) - cogsPerMin(b, s.menu, id, mods);
   return gross - branchCostsPerMin(b, id, throughput(branchParams(b, s.menu, id, 1, mods)).served);

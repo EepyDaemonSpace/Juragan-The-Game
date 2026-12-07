@@ -37,7 +37,7 @@ export const FACILITIES: readonly FacilityDef[] = [
     icon: "🔥",
     lot: 1,
     maxLevel: 6,
-    baseCost: 5_000,
+    baseCost: 1_500_000,
     growth: 2.1,
   },
   {
@@ -45,7 +45,7 @@ export const FACILITIES: readonly FacilityDef[] = [
     icon: "🍽️",
     lot: 1,
     maxLevel: 8,
-    baseCost: 3_000,
+    baseCost: 800_000,
     growth: 1.75,
   },
   {
@@ -53,7 +53,7 @@ export const FACILITIES: readonly FacilityDef[] = [
     icon: "🍳",
     lot: 1,
     maxLevel: 10,
-    baseCost: 12_000,
+    baseCost: 600_000,
     growth: 1.8,
   },
   {
@@ -61,7 +61,7 @@ export const FACILITIES: readonly FacilityDef[] = [
     icon: "🪴",
     lot: 1,
     maxLevel: 10,
-    baseCost: 18_000,
+    baseCost: 2_000_000,
     growth: 1.8,
   },
   {
@@ -69,7 +69,7 @@ export const FACILITIES: readonly FacilityDef[] = [
     icon: "🚻",
     lot: 2,
     maxLevel: 3,
-    baseCost: 120_000,
+    baseCost: 5_000_000,
     growth: 2.4,
   },
   {
@@ -77,7 +77,7 @@ export const FACILITIES: readonly FacilityDef[] = [
     icon: "📦",
     lot: 2,
     maxLevel: 3,
-    baseCost: 160_000,
+    baseCost: 3_000_000,
     growth: 2.4,
   },
   {
@@ -85,7 +85,7 @@ export const FACILITIES: readonly FacilityDef[] = [
     icon: "💎",
     lot: 2,
     maxLevel: 6,
-    baseCost: 220_000,
+    baseCost: 8_000_000,
     growth: 1.8,
   },
   {
@@ -93,7 +93,7 @@ export const FACILITIES: readonly FacilityDef[] = [
     icon: "🚗",
     lot: 3,
     maxLevel: 3,
-    baseCost: 1_500_000,
+    baseCost: 15_000_000,
     growth: 2.5,
   },
   {
@@ -101,7 +101,7 @@ export const FACILITIES: readonly FacilityDef[] = [
     icon: "🌳",
     lot: 3,
     maxLevel: 6,
-    baseCost: 1_000_000,
+    baseCost: 10_000_000,
     growth: 1.7,
   },
   {
@@ -109,7 +109,7 @@ export const FACILITIES: readonly FacilityDef[] = [
     icon: "🛋️",
     lot: 4,
     maxLevel: 3,
-    baseCost: 10_000_000,
+    baseCost: 25_000_000,
     growth: 2.5,
   },
   {
@@ -117,7 +117,7 @@ export const FACILITIES: readonly FacilityDef[] = [
     icon: "💼",
     lot: 4,
     maxLevel: 3,
-    baseCost: 12_000_000,
+    baseCost: 30_000_000,
     growth: 2.5,
   },
   {
@@ -125,7 +125,7 @@ export const FACILITIES: readonly FacilityDef[] = [
     icon: "📣",
     lot: 4,
     maxLevel: 3,
-    baseCost: 15_000_000,
+    baseCost: 40_000_000,
     growth: 2.5,
   },
 ];
@@ -141,9 +141,10 @@ export interface LotDef {
 
 export const LOTS: readonly LotDef[] = [
   { number: 1, baseCost: 0 },
-  { number: 2, baseCost: 500_000 },
-  { number: 3, baseCost: 5_000_000 },
-  { number: 4, baseCost: 40_000_000 },
+  // a lot is a lease deposit plus renovation; its rent is a running cost (ledger.ts)
+  { number: 2, baseCost: 15_000_000 },
+  { number: 3, baseCost: 60_000_000 },
+  { number: 4, baseCost: 200_000_000 },
 ];
 
 export type DishId =
@@ -171,16 +172,16 @@ export interface DishDef {
 export const DISH_MAX_LEVEL = 25;
 
 export const DISHES: readonly DishDef[] = [
-  { id: "es_teh", name: "Es Teh Manis", icon: "🧋", basePrice: 4_000, cookSec: 2, unlockCost: 0, upgradeBase: 1_500 },
-  { id: "nasi_goreng", name: "Nasi Goreng", icon: "🍛", basePrice: 15_000, cookSec: 5, unlockCost: 0, upgradeBase: 4_000 },
-  { id: "kopi_susu", name: "Kopi Susu", icon: "☕", basePrice: 8_000, cookSec: 2.5, unlockCost: 6_000, upgradeBase: 3_000 },
-  { id: "mie_goreng", name: "Mie Goreng", icon: "🍜", basePrice: 16_000, cookSec: 5, unlockCost: 20_000, upgradeBase: 6_000 },
-  { id: "bakso", name: "Bakso", icon: "🥣", basePrice: 20_000, cookSec: 5.5, unlockCost: 60_000, upgradeBase: 15_000 },
-  { id: "gado_gado", name: "Gado-Gado", icon: "🥗", basePrice: 22_000, cookSec: 5, unlockCost: 180_000, upgradeBase: 40_000 },
-  { id: "soto_ayam", name: "Soto Ayam", icon: "🍲", basePrice: 26_000, cookSec: 6, unlockCost: 600_000, upgradeBase: 120_000 },
-  { id: "sate_ayam", name: "Sate Ayam", icon: "🍢", basePrice: 32_000, cookSec: 7, unlockCost: 2_500_000, upgradeBase: 400_000 },
-  { id: "martabak", name: "Martabak Manis", icon: "🥞", basePrice: 45_000, cookSec: 8, unlockCost: 12_000_000, upgradeBase: 1_500_000 },
-  { id: "rendang", name: "Rendang", icon: "🥘", basePrice: 65_000, cookSec: 9, unlockCost: 60_000_000, upgradeBase: 6_000_000 },
+  { id: "es_teh", name: "Es Teh Manis", icon: "🧋", basePrice: 4_000, cookSec: 2, unlockCost: 0, upgradeBase: 40_000 },
+  { id: "nasi_goreng", name: "Nasi Goreng", icon: "🍛", basePrice: 15_000, cookSec: 5, unlockCost: 0, upgradeBase: 150_000 },
+  { id: "kopi_susu", name: "Kopi Susu", icon: "☕", basePrice: 8_000, cookSec: 2.5, unlockCost: 300_000, upgradeBase: 80_000 },
+  { id: "mie_goreng", name: "Mie Goreng", icon: "🍜", basePrice: 16_000, cookSec: 5, unlockCost: 600_000, upgradeBase: 160_000 },
+  { id: "bakso", name: "Bakso", icon: "🥣", basePrice: 20_000, cookSec: 5.5, unlockCost: 1_200_000, upgradeBase: 200_000 },
+  { id: "gado_gado", name: "Gado-Gado", icon: "🥗", basePrice: 22_000, cookSec: 5, unlockCost: 1_800_000, upgradeBase: 250_000 },
+  { id: "soto_ayam", name: "Soto Ayam", icon: "🍲", basePrice: 26_000, cookSec: 6, unlockCost: 2_500_000, upgradeBase: 300_000 },
+  { id: "sate_ayam", name: "Sate Ayam", icon: "🍢", basePrice: 32_000, cookSec: 7, unlockCost: 3_500_000, upgradeBase: 400_000 },
+  { id: "martabak", name: "Martabak Manis", icon: "🥞", basePrice: 45_000, cookSec: 8, unlockCost: 5_000_000, upgradeBase: 600_000 },
+  { id: "rendang", name: "Rendang", icon: "🥘", basePrice: 65_000, cookSec: 9, unlockCost: 8_000_000, upgradeBase: 900_000 },
 ];
 
 export const DISH_BY_ID: Readonly<Record<DishId, DishDef>> = Object.fromEntries(
@@ -264,21 +265,21 @@ export interface BranchDef {
 
 export const BRANCHES: readonly BranchDef[] = [
   { id: "kemang", city: "jakarta", name: "Kemang", icon: "🌿", openCost: 0, mult: 1, map: { x: 36, y: 74 } },
-  { id: "monas", city: "jakarta", name: "Gambir", icon: "🗼", openCost: 15_000_000, mult: 1.3, map: { x: 56, y: 54 } },
-  { id: "kotatua", city: "jakarta", name: "Kota Tua", icon: "🏛️", openCost: 40_000_000, mult: 1.5, map: { x: 34, y: 34 } },
-  { id: "ancol", city: "jakarta", name: "Ancol", icon: "🎡", openCost: 90_000_000, mult: 1.7, map: { x: 70, y: 30 } },
-  { id: "dago", city: "bandung", name: "Dago", icon: "🌲", openCost: 160_000_000, mult: 2, map: { x: 58, y: 48 } },
-  { id: "braga", city: "bandung", name: "Braga", icon: "🎨", openCost: 300_000_000, mult: 2.3, map: { x: 34, y: 66 } },
-  { id: "lembang", city: "bandung", name: "Lembang", icon: "🍵", openCost: 550_000_000, mult: 2.6, map: { x: 72, y: 26 } },
-  { id: "malioboro", city: "yogyakarta", name: "Malioboro", icon: "🛺", openCost: 1_000_000_000, mult: 3.1, map: { x: 52, y: 44 } },
-  { id: "kraton", city: "yogyakarta", name: "Kraton", icon: "👑", openCost: 1_800_000_000, mult: 3.5, map: { x: 40, y: 70 } },
-  { id: "prambanan", city: "yogyakarta", name: "Prambanan", icon: "🛕", openCost: 3_200_000_000, mult: 4, map: { x: 78, y: 36 } },
-  { id: "tunjungan", city: "surabaya", name: "Tunjungan", icon: "🏙️", openCost: 6_000_000_000, mult: 5, map: { x: 46, y: 66 } },
-  { id: "perak", city: "surabaya", name: "Tanjung Perak", icon: "⚓", openCost: 11_000_000_000, mult: 5.7, map: { x: 28, y: 36 } },
-  { id: "kenjeran", city: "surabaya", name: "Kenjeran", icon: "🌉", openCost: 20_000_000_000, mult: 6.5, map: { x: 72, y: 40 } },
-  { id: "seminyak", city: "bali", name: "Seminyak", icon: "🏖️", openCost: 40_000_000_000, mult: 8.5, map: { x: 30, y: 56 } },
-  { id: "ubud", city: "bali", name: "Ubud", icon: "🌾", openCost: 75_000_000_000, mult: 9.8, map: { x: 56, y: 36 } },
-  { id: "uluwatu", city: "bali", name: "Uluwatu", icon: "🌅", openCost: 140_000_000_000, mult: 11.5, map: { x: 46, y: 70 } },
+  { id: "monas", city: "jakarta", name: "Gambir", icon: "🗼", openCost: 30_000_000, mult: 1.3, map: { x: 56, y: 54 } },
+  { id: "kotatua", city: "jakarta", name: "Kota Tua", icon: "🏛️", openCost: 80_000_000, mult: 1.5, map: { x: 34, y: 34 } },
+  { id: "ancol", city: "jakarta", name: "Ancol", icon: "🎡", openCost: 180_000_000, mult: 1.7, map: { x: 70, y: 30 } },
+  { id: "dago", city: "bandung", name: "Dago", icon: "🌲", openCost: 320_000_000, mult: 2, map: { x: 58, y: 48 } },
+  { id: "braga", city: "bandung", name: "Braga", icon: "🎨", openCost: 600_000_000, mult: 2.3, map: { x: 34, y: 66 } },
+  { id: "lembang", city: "bandung", name: "Lembang", icon: "🍵", openCost: 1_100_000_000, mult: 2.6, map: { x: 72, y: 26 } },
+  { id: "malioboro", city: "yogyakarta", name: "Malioboro", icon: "🛺", openCost: 2_000_000_000, mult: 3.1, map: { x: 52, y: 44 } },
+  { id: "kraton", city: "yogyakarta", name: "Kraton", icon: "👑", openCost: 3_600_000_000, mult: 3.5, map: { x: 40, y: 70 } },
+  { id: "prambanan", city: "yogyakarta", name: "Prambanan", icon: "🛕", openCost: 6_400_000_000, mult: 4, map: { x: 78, y: 36 } },
+  { id: "tunjungan", city: "surabaya", name: "Tunjungan", icon: "🏙️", openCost: 12_000_000_000, mult: 5, map: { x: 46, y: 66 } },
+  { id: "perak", city: "surabaya", name: "Tanjung Perak", icon: "⚓", openCost: 22_000_000_000, mult: 5.7, map: { x: 28, y: 36 } },
+  { id: "kenjeran", city: "surabaya", name: "Kenjeran", icon: "🌉", openCost: 40_000_000_000, mult: 6.5, map: { x: 72, y: 40 } },
+  { id: "seminyak", city: "bali", name: "Seminyak", icon: "🏖️", openCost: 80_000_000_000, mult: 8.5, map: { x: 30, y: 56 } },
+  { id: "ubud", city: "bali", name: "Ubud", icon: "🌾", openCost: 150_000_000_000, mult: 9.8, map: { x: 56, y: 36 } },
+  { id: "uluwatu", city: "bali", name: "Uluwatu", icon: "🌅", openCost: 280_000_000_000, mult: 11.5, map: { x: 46, y: 70 } },
 ];
 
 export const BRANCH_BY_ID: Readonly<Record<BranchId, BranchDef>> = Object.fromEntries(
@@ -301,11 +302,16 @@ export const LEGACY_BRANCH_IDS: Readonly<Record<string, BranchId>> = {
 export type StaffRole = "chef" | "waiter";
 
 export const STAFF = {
-  chef: { icon: "👨‍🍳", baseCost: 4_000, growth: 2.2, max: 6 },
-  waiter: { icon: "🤵", baseCost: 3_000, growth: 2.0, max: 10 },
+  // a recruitment and training fee; their pay is a daily wage (ledger.ts)
+  chef: { icon: "👨‍🍳", baseCost: 250_000, growth: 1.15, max: 6 },
+  waiter: { icon: "🤵", baseCost: 150_000, growth: 1.15, max: 10 },
 } as const satisfies Record<StaffRole, { icon: string; baseCost: number; growth: number; max: number }>;
 
-export const STARTING_MONEY = 25_000;
+/**
+ * Cash in hand at the start (gameplay-loop.md §7.1): Rp30m of capital (Rp18m savings, Rp12m
+ * family loan), Rp19.5m already in the stall, leaving Rp7.5m working capital and Rp3m spare.
+ */
+export const STARTING_MONEY = 10_500_000;
 
 // ---------------------------------------------------------------- local character
 

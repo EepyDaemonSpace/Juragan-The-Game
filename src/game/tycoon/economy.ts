@@ -58,6 +58,32 @@ export const DELIVER_SEC = 6;
 export const BASE_ARRIVALS_PER_MIN = 6;
 export const VIP_PRICE_MULT = 1.5;
 export const OFFLINE_BASE_RATE = 0.4;
+/** Price added by each recipe level (§8.1). */
+export const DISH_LEVEL_PRICE = 0.08;
+
+/**
+ * What guests will spend (gameplay-loop.md §5.4, a first version before price tiers and
+ * guest types): an average bill above the budget loses guests, so a price that only goes up
+ * can lower profit (player decision, T1f).
+ */
+export const GUEST_BUDGET = {
+  /** An average guest's budget per visit at Kemang, × the location's multiplier. */
+  base: 13_000,
+  /** Budget added per rating star above 3.5 (a well-loved warung can charge more). */
+  perStar: 0.15,
+  /** How much of the venue's price lift (interior, storage, restroom, decor) and of the menu's stars wealthier guests follow. */
+  standardPower: 0.5,
+  /** How sharply guests fall away above the budget: arrivals × (budget / bill)^elasticity. */
+  elasticity: 2,
+} as const;
+
+/** The guests' budget for this branch, and the share of guests who still come at this average bill. */
+export function priceDemand(avgBill: number, branch: BranchId, rating: number, venueMult: number, starQuality: number): { budget: number; factor: number } {
+  const standard = Math.pow(venueMult * starQuality, GUEST_BUDGET.standardPower);
+  const budget = GUEST_BUDGET.base * BRANCH_BY_ID[branch].mult * Math.max(0.5, 1 + GUEST_BUDGET.perStar * (rating - 3.5)) * standard;
+  const factor = avgBill <= budget || avgBill <= 0 ? 1 : Math.pow(budget / avgBill, GUEST_BUDGET.elasticity);
+  return { budget, factor };
+}
 export const OFFLINE_BASE_CAP_HOURS = 2;
 
 export function emptyBranch(): BranchState {
@@ -92,8 +118,9 @@ export function staffCap(role: StaffRole, b: BranchState): number {
 
 export function dishPrice(dish: DishDef, lvl: number): number {
   if (lvl <= 0) return 0;
-  // +15% per level, and ×STAR_MULT for each star (levels 5, 10, 15, 20, 25)
-  return Math.round(dish.basePrice * (1 + 0.15 * (lvl - 1)) * starMult(lvl));
+  // +8% per level, and ×STAR_MULT for each star (levels 5, 10, 15, 20, 25): a recipe level
+  // raises quality more than price, so prices stay in guests' budgets (gameplay-loop.md §8.1)
+  return Math.round(dish.basePrice * (1 + DISH_LEVEL_PRICE * (lvl - 1)) * starMult(lvl));
 }
 
 /** Cost to go from `lvl` → `lvl + 1` (lvl 0 = unlock). */
@@ -149,6 +176,10 @@ export interface BranchParams {
   readonly seats: SeatCounts;
   readonly avgPrice: number;
   readonly avgCookSec: number;
+  /** What the branch's guests will spend per visit (§5.4). */
+  readonly budget: number;
+  /** Share of guests who still come at today's average bill (1 at or under budget). */
+  readonly demandFactor: number;
 }
 
 /**
@@ -178,8 +209,8 @@ export function branchParams(b: BranchState, menu: MenuState, branch: BranchId, 
   const interiorArrivalsMult = 1 + 0.12 * Math.log2(level(b, "interior") + 1);
 
   // a well-rated warung draws more guests, a badly rated one fewer (gameplay-loop.md §5.2)
-  const ratingMult = ratingFactor(branchRating(b.reviews));
-  const arrivalsPerMin = BASE_ARRIVALS_PER_MIN * parkingMult * billboardMult * interiorArrivalsMult * ratingMult * mods.arrivals;
+  const rating = branchRating(b.reviews);
+  const ratingMult = ratingFactor(rating);
 
   const staffSpeed = has4 ? 1 + 0.35 * Math.log2(level(b, "staffroom") + 1) : 1;
   const cookSpeed = (1 + 0.4 * Math.log2(level(b, "tools") + 1)) * staffSpeed * mods.cookSpeed;
@@ -188,14 +219,15 @@ export function branchParams(b: BranchState, menu: MenuState, branch: BranchId, 
   const storageMult = has2 ? 1 + 0.08 * level(b, "storage") : 1; // Keep linear (max 3 levels)
   const restroomMult = has2 ? 1 + 0.1 * level(b, "restroom") : 1; // Keep linear (max 3 levels)
 
-  const priceMult =
-    interiorPriceMult *
-    storageMult *
-    restroomMult *
-    BRANCH_BY_ID[branch].mult *
-    // decor ambience: diminishing returns, capped at +15% (designCatalog.ts)
-    ambienceMult(b.look) *
-    bonus;
+  // decor ambience: diminishing returns, capped at +15% (designCatalog.ts)
+  const venueMult = interiorPriceMult * storageMult * restroomMult * ambienceMult(b.look);
+  const priceMult = venueMult * BRANCH_BY_ID[branch].mult * bonus;
+
+  // guests past their budget stay away (§5.4): the bill against what this crowd spends
+  const starQuality = weightSum === 0 ? 1 : dishes.reduce((s, d) => s + starMult(menu[d.id] ?? 0) * dishWeight(branch, d.id), 0) / weightSum;
+  const demand = priceDemand(avgPrice * priceMult, branch, rating, venueMult, starQuality);
+  const arrivalsPerMin =
+    BASE_ARRIVALS_PER_MIN * parkingMult * billboardMult * interiorArrivalsMult * ratingMult * demand.factor * mods.arrivals;
 
   return {
     open: isOpen(b) && dishes.length > 0,
@@ -208,6 +240,8 @@ export function branchParams(b: BranchState, menu: MenuState, branch: BranchId, 
     seats: seatCounts(b),
     avgPrice,
     avgCookSec,
+    budget: demand.budget,
+    demandFactor: demand.factor,
   };
 }
 

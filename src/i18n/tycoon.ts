@@ -45,6 +45,9 @@ interface Strings {
     readonly needs: string;
     readonly hire: string;
     readonly fullTeam: string;
+    readonly dismiss: string;
+    readonly dismissed: string;
+    readonly wagePerDay: string;
     readonly addStoveFirst: string;
     readonly unlock: string;
     readonly improve: string;
@@ -57,6 +60,8 @@ interface Strings {
     readonly ready: string;
     readonly reward: string;
     readonly menuNote: string;
+    readonly budgetLine: string;
+    readonly budgetOver: string;
     readonly sellsFor: string;
     readonly sellsForHere: string;
     /** "{dish}" and "{pct}" placeholders. */
@@ -412,6 +417,9 @@ const id: Strings = {
     needs: "Butuh {what}",
     hire: "Rekrut",
     fullTeam: "Tim penuh",
+    dismiss: "Kurangi satu",
+    dismissed: "Satu {name} diberhentikan. Gajinya tidak ditagih lagi.",
+    wagePerDay: "gaji {money}/hari",
     addStoveFirst: "Tambah kompor dulu",
     unlock: "Buka resep",
     improve: "Tingkatkan",
@@ -423,7 +431,9 @@ const id: Strings = {
     done: "Selesai",
     ready: "Siap!",
     reward: "Hadiah {amount}",
-    menuNote: "Resep berlaku di semua cabang. Tiap level menaikkan harga 15%.",
+    menuNote: "Resep berlaku di semua cabang. Tiap level menaikkan harga 8%; bintang menaikkan kualitas dan anggaran tamu.",
+    budgetLine: "Tagihan rata-rata {bill} · anggaran tamu {budget}",
+    budgetOver: "Harga di atas anggaran tamu: {pct}% tamu urung datang. Naikkan rating atau suasana, atau jangan naikkan harga dulu.",
     sellsFor: "Harga {price} · masak {sec} dtk",
     sellsForHere: "Harga di sini {price} · berikutnya {next}",
     localSpecialty: "Andalan lokal: {dish} +{pct}%",
@@ -656,10 +666,7 @@ const id: Strings = {
   },
   tier: { mudah: "Mudah", sedang: "Sedang", sulit: "Sulit" },
   goal: {
-    build_kitchen: "Bangun dapur pertamamu",
-    build_dining: "Siapkan ruang makan",
-    hire_chef: "Rekrut seorang koki",
-    hire_waiter: "Rekrut pelayan dan buka pintu",
+    hire_waiter: "Rekrut pembantu pertama dan buka warung",
     serve_25: "Layani 25 tamu",
     decor_1: "Percantik warungmu: bangun interior Lv 1",
     dish_star: "Naikkan satu menu ke ★1 (level 5)",
@@ -707,6 +714,7 @@ const id: Strings = {
     notTired: "Koki belum lelah",
     onBreak: "Koki sedang istirahat",
     treated: "Tim sudah ditraktir",
+    lastStaff: "Warung butuh minimal satu orang di posisi ini",
   },
   missing: {
     kitchen: "Bangun dapur",
@@ -946,6 +954,9 @@ const en: Strings = {
     needs: "Needs {what}",
     hire: "Hire",
     fullTeam: "Full team",
+    dismiss: "Let one go",
+    dismissed: "One {name} let go. No more wages for them.",
+    wagePerDay: "{money}/day wage",
     addStoveFirst: "Add a stove first",
     unlock: "Unlock",
     improve: "Improve",
@@ -957,7 +968,9 @@ const en: Strings = {
     done: "Done",
     ready: "Ready!",
     reward: "Reward {amount}",
-    menuNote: "Recipes are shared by every branch. Each level raises the price by 15%.",
+    menuNote: "Recipes are shared by every branch. Each level raises the price by 8%; stars raise quality and what guests will spend.",
+    budgetLine: "Average bill {bill} · guests' budget {budget}",
+    budgetOver: "Prices are above the guests' budget: {pct}% of guests stay away. Raise the rating or the ambience, or hold prices for now.",
     sellsFor: "Sells for {price} · cooks in {sec}s",
     sellsForHere: "Sells for {price} here · next {next}",
     localSpecialty: "Local favourite: {dish} +{pct}%",
@@ -1190,10 +1203,7 @@ const en: Strings = {
   },
   tier: { mudah: "Easy", sedang: "Medium", sulit: "Hard" },
   goal: {
-    build_kitchen: "Build your first kitchen",
-    build_dining: "Set up the dining hall",
-    hire_chef: "Hire a chef",
-    hire_waiter: "Hire a waiter and open the doors",
+    hire_waiter: "Hire your first helper and open the warung",
     serve_25: "Serve 25 guests",
     decor_1: "Make it yours: build interior Lv 1",
     dish_star: "Get one dish to ★1 (level 5)",
@@ -1241,6 +1251,7 @@ const en: Strings = {
     notTired: "The chefs aren't tired yet",
     onBreak: "The chefs are already on a break",
     treated: "The team has already been treated",
+    lastStaff: "The warung needs at least one person in this role",
   },
   missing: {
     kitchen: "Build a kitchen",

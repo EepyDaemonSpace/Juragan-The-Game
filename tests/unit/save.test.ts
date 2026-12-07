@@ -56,7 +56,7 @@ function fullState(): GameState {
     lastStatement: {
       day: 5,
       net: 61_000,
-      branches: { kemang: { gross: 500_000, cogs: 190_000, tips: 0, guests: 60, openSec: 600, wages: 210_000, rent: 80_000, utilities: 25_000, cleaning: 18_000, net: -23_000 } },
+      branches: { kemang: { gross: 500_000, cogs: 190_000, tips: 0, guests: 60, openSec: 600, maintenance: 12_000, wages: 210_000, rent: 80_000, utilities: 25_000, cleaning: 18_000, net: -23_000 } },
     },
   };
 }

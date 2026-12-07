@@ -27,6 +27,7 @@ import {
   earnTip,
   sell,
   hire,
+  dismiss,
   initialState,
   openBranch,
   homeBranch,
@@ -69,6 +70,8 @@ interface StoreShape {
   buyFacility: (id: FacilityId) => boolean;
   buyLot: () => boolean;
   hire: (role: StaffRole) => boolean;
+  /** Lets one staff member of a role go at the branch on screen (keeps at least one). */
+  dismiss: (role: StaffRole) => boolean;
   upgradeDish: (id: DishId) => boolean;
   openBranch: (id: BranchId) => boolean;
   /** Travel to any location (owned or not). */
@@ -164,6 +167,7 @@ export const useTycoon = create<StoreShape>((set, get) => {
     buyFacility: (id) => apply(counted(buyFacility(get().game, get().game.activeBranch, id), { upgrade: 1 })),
     buyLot: () => apply(counted(buyNextLot(get().game, get().game.activeBranch), { upgrade: 1 })),
     hire: (role) => apply(counted(hire(get().game, get().game.activeBranch, role), { upgrade: 1 })),
+    dismiss: (role) => apply(dismiss(get().game, get().game.activeBranch, role)),
     upgradeDish: (id) => {
       const before = dishStars(get().game.menu[id] ?? 0);
       const ok = apply(counted(upgradeDish(get().game, id), { cook: 1 }));
