@@ -1,0 +1,225 @@
+/**
+ * Unit tests for weather system (weather.ts, GDD §4.8 T2 MVP).
+ */
+import { describe, expect, it } from "vitest";
+import {
+  WEATHER,
+  generateForecast,
+  rollWeather,
+  calculateWeatherModifiers,
+  suggestCounters,
+  isSevereWeather,
+  T2_WEATHER_TYPES,
+  type WeatherType,
+  type WeatherModifiers,
+} from "@game/tycoon/weather";
+
+describe("WEATHER definitions (§4.8)", () => {
+  it("has all 7 weather types", () => {
+    const ids = Object.keys(WEATHER);
+    expect(ids).toHaveLength(7);
+    expect(ids).toContain("cerah");
+    expect(ids).toContain("berawan");
+    expect(ids).toContain("hujan_ringan");
+    expect(ids).toContain("hujan_deras");
+    expect(ids).toContain("badai");
+    expect(ids).toContain("gelombang_panas");
+    expect(ids).toContain("banjir");
+  });
+
+  it("every weather type has required fields", () => {
+    for (const weather of Object.values(WEATHER)) {
+      expect(weather.id).toBeDefined();
+      expect(weather.name).toBeTruthy();
+      expect(weather.arrivalsMult).toBeGreaterThanOrEqual(0);
+      expect(weather.coldDrinkMult).toBeGreaterThanOrEqual(0);
+      expect(weather.takeawayMult).toBeGreaterThanOrEqual(0);
+      expect(weather.deliverySlipChance).toBeGreaterThanOrEqual(0);
+      expect(weather.deliverySlipChance).toBeLessThanOrEqual(1);
+      expect(weather.spoilageMult).toBeGreaterThanOrEqual(0);
+      expect(typeof weather.terraceAvailable).toBe("boolean");
+      expect(typeof weather.powerCutRisk).toBe("boolean");
+      expect(weather.frequency).toBeGreaterThanOrEqual(0);
+    }
+  });
+});
+
+describe("Weather modifiers", () => {
+  it("cerah increases cold drinks", () => {
+    const modifiers = calculateWeatherModifiers("cerah");
+    expect(modifiers.coldDrinks).toBe(1.5);
+    expect(modifiers.terraceUsable).toBe(true);
+  });
+
+  it("hujan_ringan reduces walk-ins and terrace", () => {
+    const modifiers = calculateWeatherModifiers("hujan_ringan");
+    expect(modifiers.arrivals).toBe(0.85);
+    expect(modifiers.takeaway).toBe(1.2);
+    expect(modifiers.terraceUsable).toBe(false);
+  });
+
+  it("hujan_ringan with awning keeps terrace usable", () => {
+    const modifiers = calculateWeatherModifiers("hujan_ringan", true);
+    expect(modifiers.terraceUsable).toBe(true);
+  });
+
+  it("hujan_deras severely reduces arrivals", () => {
+    const modifiers = calculateWeatherModifiers("hujan_deras");
+    expect(modifiers.arrivals).toBe(0.65);
+    expect(modifiers.takeaway).toBe(1.3);
+  });
+
+  it("badai has power cut risk and delivery slip", () => {
+    const modifiers = calculateWeatherModifiers("badai");
+    expect(modifiers.powerCutRisk).toBe(true);
+    expect(modifiers.deliverySlipChance).toBe(0.25);
+  });
+
+  it("gelombang_panas increases cold drinks ×2 and spoilage", () => {
+    const modifiers = calculateWeatherModifiers("gelombang_panas");
+    expect(modifiers.coldDrinks).toBe(2.0);
+    expect(modifiers.spoilage).toBe(1.3);
+  });
+
+  it("berawan is neutral", () => {
+    const modifiers = calculateWeatherModifiers("berawan");
+    expect(modifiers.arrivals).toBe(1.0);
+    expect(modifiers.coldDrinks).toBe(1.0);
+    expect(modifiers.takeaway).toBe(1.0);
+    expect(modifiers.terraceUsable).toBe(true);
+  });
+});
+
+describe("suggestCounters (§4.8 responses)", () => {
+  it("hujan_ringan suggests awning", () => {
+    const counters = { awning: false, drainage: false, backupPower: false, coldStorage: false, indoorSeating: false };
+    const suggestions = suggestCounters("hujan_ringan", counters);
+    expect(suggestions).toContain("awning");
+  });
+
+  it("hujan_ringan with awning and indoor seating has no suggestions", () => {
+    const counters = { awning: true, drainage: false, backupPower: false, coldStorage: false, indoorSeating: true };
+    const suggestions = suggestCounters("hujan_ringan", counters);
+    expect(suggestions).toHaveLength(0);
+  });
+
+  it("hujan_deras suggests indoor seating", () => {
+    const counters = { awning: false, drainage: false, backupPower: false, coldStorage: false, indoorSeating: false };
+    const suggestions = suggestCounters("hujan_deras", counters);
+    expect(suggestions).toContain("indoor_seating");
+  });
+
+  it("badai suggests backup power", () => {
+    const counters = { awning: false, drainage: false, backupPower: false, coldStorage: false, indoorSeating: false };
+    const suggestions = suggestCounters("badai", counters);
+    expect(suggestions).toContain("backup_power");
+  });
+
+  it("gelombang_panas suggests cold storage", () => {
+    const counters = { awning: false, drainage: false, backupPower: false, coldStorage: false, indoorSeating: false };
+    const suggestions = suggestCounters("gelombang_panas", counters);
+    expect(suggestions).toContain("cold_storage");
+  });
+});
+
+describe("isSevereWeather (§4.8 acceptance)", () => {
+  it("severe weather returns true", () => {
+    expect(isSevereWeather("hujan_deras")).toBe(true);
+    expect(isSevereWeather("badai")).toBe(true);
+    expect(isSevereWeather("banjir")).toBe(true);
+    expect(isSevereWeather("gelombang_panas")).toBe(true);
+  });
+
+  it("non-severe weather returns false", () => {
+    expect(isSevereWeather("cerah")).toBe(false);
+    expect(isSevereWeather("berawan")).toBe(false);
+    expect(isSevereWeather("hujan_ringan")).toBe(false);
+  });
+});
+
+describe("T2_WEATHER_TYPES", () => {
+  it("contains only cerah and hujan_ringan", () => {
+    expect(T2_WEATHER_TYPES).toEqual(["cerah", "hujan_ringan"]);
+  });
+});
+
+describe("generateForecast (§4.1, §4.8)", () => {
+  it("correctly forecasts with FORECAST_ACCURACY", () => {
+    // Test with known random values
+    // random < 0.85 → accurate
+    const accurateForecast = generateForecast("hujan_deras", 0.5);
+    expect(accurateForecast.predicted).toBe("hujan_deras");
+    expect(accurateForecast.accurate).toBe(true);
+
+    // random >= 0.85 → inaccurate
+    const inaccurateForecast = generateForecast("cerah", 0.9);
+    expect(inaccurateForecast.accurate).toBe(false);
+    expect(inaccurateForecast.predicted).not.toBe("cerah");
+  });
+
+  it("actual weather is always correct", () => {
+    const forecast = generateForecast("hujan_deras", 0.5);
+    expect(forecast.actual).toBe("hujan_deras");
+  });
+});
+
+describe("rollWeather (§4.8 frequency)", () => {
+  it("rolls based on frequency weights", () => {
+    // Test multiple times to verify distribution
+    const results: Record<string, number> = {};
+
+    for (let i = 0; i < 100; i++) {
+      const weather = rollWeather(Math.random());
+      results[weather] = (results[weather] || 0) + 1;
+    }
+
+    // All weather types should appear
+    expect(results.cerah).toBeGreaterThan(0);
+    expect(results.berawan).toBeGreaterThan(0);
+    expect(results.hujan_ringan).toBeGreaterThan(0);
+  });
+});
+
+describe("Weather modifier integration", () => {
+  it("weather affects arrivals multiplier", () => {
+    const modifiers: WeatherModifiers = {
+      cerah: calculateWeatherModifiers("cerah"),
+      berawan: calculateWeatherModifiers("berawan"),
+      hujan_ringan: calculateWeatherModifiers("hujan_ringan"),
+      hujan_deras: calculateWeatherModifiers("hujan_deras"),
+    };
+
+    // Heavy rain should have lowest arrivals
+    expect(modifiers.hujan_deras.arrivals).toBeLessThan(modifiers.hujan_ringan.arrivals);
+    expect(modifiers.hujan_ringan.arrivals).toBeLessThan(modifiers.berawan.arrivals);
+  });
+
+  it("weather affects takeaway/delivery", () => {
+    const modifiers = {
+      cerah: calculateWeatherModifiers("cerah"),
+      hujan_ringan: calculateWeatherModifiers("hujan_ringan"),
+      hujan_deras: calculateWeatherModifiers("hujan_deras"),
+    };
+
+    // Rain should increase takeaway (more people want to go home)
+    expect(modifiers.hujan_ringan.takeaway).toBeGreaterThan(modifiers.cerah.takeaway);
+    expect(modifiers.hujan_deras.takeaway).toBeGreaterThan(modifiers.hujan_ringan.takeaway);
+  });
+});
+
+describe("T2 MVP weather selection", () => {
+  it("T2 uses only cerah and hujan_ringan", () => {
+    // In a real implementation, T2 would only use these two types
+    const t2Weather = T2_WEATHER_TYPES;
+    expect(t2Weather).toHaveLength(2);
+
+    // Verify they have the expected properties
+    const cerah = WEATHER.cerah;
+    const hujan = WEATHER.hujan_ringan;
+
+    expect(cerah.frequency).toBeGreaterThan(0);
+    expect(hujan.frequency).toBeGreaterThan(0);
+    expect(cerah.id).toBe("cerah");
+    expect(hujan.id).toBe("hujan_ringan");
+  });
+});
