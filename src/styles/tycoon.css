@@ -5520,3 +5520,67 @@ body {
   line-height: 1.4;
   color: var(--t-ink-soft);
 }
+
+/* ---------------------------------------- the closing card's money (§3.7 U9) */
+
+.hud-day__flow {
+  display: grid;
+  gap: 0.125rem;
+  margin: 0.25rem 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.75rem;
+}
+
+.hud-day__flow li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  animation: day-flow-in 0.4s var(--ease) both;
+}
+
+/* sales first, then each cost, landing on the profit */
+.hud-day__flow li:nth-child(2) { animation-delay: 0.45s; }
+.hud-day__flow li:nth-child(3) { animation-delay: 0.9s; }
+.hud-day__flow li:nth-child(4) { animation-delay: 1.35s; }
+.hud-day__flow li:nth-child(5) { animation-delay: 1.8s; }
+.hud-day__flow li:nth-child(6) { animation-delay: 2.25s; }
+
+.hud-day__flow b {
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-day__flow .is-in b {
+  color: #1d7a45;
+}
+
+.hud-day__flow .is-out b {
+  color: #8a1d16;
+}
+
+.hud-day__flow .is-net {
+  margin-top: 0.125rem;
+  padding-top: 0.25rem;
+  border-top: 2px solid rgb(38 35 47 / 0.15);
+  font-size: 0.875rem;
+  font-weight: 800;
+}
+
+.hud-day__flow .is-net.is-profit b {
+  color: #1d7a45;
+}
+
+.hud-day__flow .is-net.is-loss b {
+  color: #b3261e;
+}
+
+@keyframes day-flow-in {
+  from {
+    transform: translateY(-0.375rem);
+    opacity: 0;
+  }
+}
+
+.hud-day__flow.is-still li {
+  animation: none;
+}

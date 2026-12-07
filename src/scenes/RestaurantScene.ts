@@ -5,10 +5,10 @@
  */
 
 import Phaser from "phaser";
-import { BRANCHES, DISH_BY_ID, LOTS, RUSH_TIMING, type DishId } from "@game/tycoon/data";
+import { BRANCHES, DISH_BY_ID, FACILITY_BY_ID, LOTS, RUSH_TIMING, type DishId, type FacilityId } from "@game/tycoon/data";
 import { branchParams, dishPrice, emptyBranch, tierPrice, tierSatisfaction, unlockedDishes, type BranchState } from "@game/tycoon/economy";
 import { formatMoney } from "@game/tycoon/format";
-import { LOT_RECTS, ROOMS, fullTables, pointInRect, seatsFor, stovesFor } from "@game/tycoon/layout";
+import { LOT_RECTS, ROOMS, fullTables, pointInRect, seatsFor, stovesFor, type Rect } from "@game/tycoon/layout";
 import { limiter, type Limiter } from "@game/tycoon/explain";
 import { RestaurantSim, type Agent, type SimConfig, type SimEvent } from "@game/tycoon/sim";
 import { setResumeSimSource, takeResumeSim } from "@state/resume";
@@ -17,7 +17,7 @@ import { branchNetPerMin, type GameState } from "@game/tycoon/state";
 import { eventMods } from "@game/tycoon/disasters";
 import { SYSTEM_TICK_SEC } from "@game/tycoon/systems";
 import { useTycoon } from "@state/tycoon-store";
-import { emit, on } from "../ui/bus";
+import { emit, on, type PopSpot } from "../ui/bus";
 import { recordDishSale, recordOrderByHour } from "@game/tycoon/statistics";
 import { personFrame, personKey, walkFrame, type PersonFrame } from "../render/people";
 import { preloadCharacterSheets, sliceCharacterSheets } from "../render/peopleSheets";
@@ -112,6 +112,10 @@ const ICON_STYLE: Phaser.Types.GameObjects.Text.TextStyle = {
 const TIP_SCALE = 1.6;
 const MIN_ZOOM = 0.05;
 
+
+/** Facilities without a room of their own pop over the room they improve (§3.7 U9). */
+const POP_ROOM: Partial<Record<FacilityId, FacilityId>> = { tools: "kitchen", interior: "dining" };
+
 export class RestaurantScene extends Phaser.Scene {
   private view!: RestaurantView;
   private cityObjs: Phaser.GameObjects.GameObject[] = [];
@@ -191,6 +195,8 @@ export class RestaurantScene extends Phaser.Scene {
     });
     const offPick = on("challenge-pick", ({ tier }) => this.pickTier(tier));
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, offPick);
+    const offPop = on("effect-pop", ({ text, at }) => this.effectPop(text, at));
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, offPop);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       setResumeSimSource(null);
       this.unsub?.();
@@ -865,6 +871,76 @@ export class RestaurantScene extends Phaser.Scene {
   }
 
   /** A guest gave up waiting: a short red cue over where they sat. */
+  /**
+   * A purchase's effect floats up over the room it changed (§3.7 U9): "+7 tamu/hari ✨".
+   * Rooms without their own floor (tools, interior) pop over the room they improve; under
+   * reduced motion it holds still and fades.
+   */
+  private effectPop(text: string, at: PopSpot): void {
+    const roomOf = (f: FacilityId): Rect | undefined => ROOMS.find((r) => r.facility === (POP_ROOM[f] ?? f))?.rect;
+    const rect =
+      at.kind === "facility"
+        ? (roomOf(at.id) ?? LOT_RECTS[FACILITY_BY_ID[at.id].lot])
+        : at.kind === "staff"
+          ? roomOf(at.role === "chef" ? "kitchen" : "dining")
+          : at.kind === "lot"
+            ? LOT_RECTS[at.n]
+            : roomOf("kitchen");
+    if (!rect) return;
+    const s = toScreen((rect.x0 + rect.x1) / 2, (rect.y0 + rect.y1) / 2);
+    // a rounded green pill with a gold rim and a pointer down to the room, over a soft shadow
+    const label = this.add
+      .text(0, 0, text, {
+        fontFamily: '"Plus Jakarta Sans", system-ui, sans-serif',
+        fontSize: "24px",
+        fontStyle: "bold",
+        color: "#ffffff",
+      })
+      .setOrigin(0.5, 0.5)
+      .setResolution(2)
+      .setShadow(0, 1, "rgba(0,0,0,0.25)", 2);
+    const w = label.width + 36;
+    const h = 46;
+    const pill = this.add.graphics();
+    pill.fillStyle(0x26232f, 0.18).fillEllipse(0, h / 2 + 22, w * 0.7, 10);
+    pill.fillStyle(0x1d7a45, 1).fillRoundedRect(-w / 2, -h / 2, w, h, h / 2);
+    pill.fillStyle(0x2f9a57, 1).fillRoundedRect(-w / 2 + 3, -h / 2 + 3, w - 6, h / 2 - 2, { tl: h / 2 - 3, tr: h / 2 - 3, bl: 4, br: 4 });
+    pill.fillStyle(0x1d7a45, 1).fillTriangle(-10, h / 2 - 1, 10, h / 2 - 1, 0, h / 2 + 13);
+    pill.lineStyle(3, 0xf5b82e, 1).strokeRoundedRect(-w / 2, -h / 2, w, h, h / 2);
+    const node = this.add.container(s.x, s.y - 70, [pill, label]).setDepth(5_000_002);
+    const done = (): void => {
+      node.destroy();
+    };
+    if (this.calmMotion) {
+      this.tweens.add({ targets: node, alpha: { from: 1, to: 0 }, delay: 2000, duration: 500, onComplete: done });
+      return;
+    }
+    // springs in, drifts up a little, then fades; a few gold sparks burst from it
+    node.setScale(0.3);
+    this.tweens.add({ targets: node, scale: 1, duration: 420, ease: "Back.easeOut" });
+    this.tweens.add({ targets: node, y: node.y - 26, duration: 2200, ease: "Sine.easeOut" });
+    this.tweens.add({ targets: node, alpha: 0, delay: 1700, duration: 500, ease: "Quad.easeIn", onComplete: done });
+    for (let k = 0; k < 6; k++) {
+      const a = -Math.PI / 2 + (k - 2.5) * 0.45;
+      const spark = this.add
+        .text(node.x, node.y, "✦", { fontFamily: "system-ui, sans-serif", fontSize: `${16 + (k % 3) * 4}px`, color: "#f5b82e" })
+        .setOrigin(0.5)
+        .setResolution(2)
+        .setDepth(5_000_003);
+      this.tweens.add({
+        targets: spark,
+        x: node.x + Math.cos(a) * (w / 2 + 18),
+        y: node.y + Math.sin(a) * 60,
+        alpha: { from: 1, to: 0 },
+        scale: { from: 0.6, to: 1.2 },
+        delay: 120,
+        duration: 700,
+        ease: "Cubic.easeOut",
+        onComplete: () => spark.destroy(),
+      });
+    }
+  }
+
   private walkoutPop(gx: number, gy: number, text: string = S().ui.walkoutPop): void {
     const s = toScreen(gx, gy);
     const txt = this.add

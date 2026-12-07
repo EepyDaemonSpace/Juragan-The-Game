@@ -81,7 +81,7 @@ import {
 } from "@game/tycoon/progression";
 import { S, fmt, lang, onLangChange, setLang } from "@i18n/tycoon";
 import { persistTycoon, useTycoon, type OfflineReport } from "@state/tycoon-store";
-import { COSTS, type OfflineBranch } from "@game/tycoon/ledger";
+import { COSTS, statementTotal, type OfflineBranch } from "@game/tycoon/ledger";
 import { cashAlert, recoveryPlan, sellValue, type RecoveryAction } from "@game/tycoon/recovery";
 import { bestTier, effectOf, limiter, preview, suggestion, tierNets, type Preview, type Purchase } from "@game/tycoon/explain";
 import { DEFAULT_START, START_MODES, startSetup, type StartModeId } from "@game/tycoon/startModes";
@@ -283,12 +283,22 @@ function branchOf(g: GameState): BranchState {
 
 
 /** Tonight's net result on the closed-for-the-night banner, once the books for `day` are settled. */
-function closedResult(g: GameState, day: number): string {
+/**
+ * The closing card's money (§3.7 U9): sales in, then each cost out, landing on the day's
+ * profit. The lines appear one after another (CSS), so the economy is something you watch.
+ */
+function closedResult(g: GameState, day: number, still: boolean): string {
   const st = g.lastStatement;
   if (!st || st.day !== day) return "";
-  const b = S().books;
-  const text = fmt(st.net >= 0 ? b.bannerProfit : b.bannerLoss, { money: formatMoney(Math.abs(st.net)) });
-  return `<small class="hud-day__net${st.net < 0 ? " is-loss" : ""}">${escapeHtml(text)}</small>`;
+  const t = statementTotal(st);
+  const parts = S().finance.money.parts;
+  const line = (cls: string, label: string, text: string): string => `<li class="${cls}"><span>${escapeHtml(label)}</span><b>${escapeHtml(text)}</b></li>`;
+  const out = (label: string, n: number): string => (n > 0 ? line("is-out", label, `−${formatMoney(n)}`) : "");
+  return `<ol class="hud-day__flow${still ? " is-still" : ""}">
+    ${line("is-in", S().books.gross, `+${formatMoney(t.gross + t.tips)}`)}
+    ${out(parts.cogs, t.cogs)}${out(parts.wages, t.wages)}${out(parts.rent, t.rent)}${out(parts.other, t.utilities + t.maintenance + t.cleaning)}
+    ${line(`is-net ${st.net < 0 ? "is-loss" : "is-profit"}`, parts.net, formatMoney(st.net))}
+  </ol>`;
 }
 
 /** The price tier switch's faces (§3.7 U4): shape and words, not colour alone. */
@@ -1151,16 +1161,24 @@ export class Hud {
         if (metric && store.rerollMission(metric)) playSfx("click");
         break;
       }
-      case "facility":
+      case "facility": {
+        const gain = this.gainText("facility", id);
         // the scene plays the build sound when the room changes
-        if (store.buyFacility(id as FacilityId)) this.toast(fmt(s.upgraded, { name: S().facility[id as FacilityId].name }), "good");
+        if (store.buyFacility(id as FacilityId)) {
+          this.toast(fmt(s.upgraded, { name: S().facility[id as FacilityId].name }), "good");
+          if (gain) emit("effect-pop", { text: gain, at: { kind: "facility", id: id as FacilityId } });
+        }
         break;
-      case "hire":
+      }
+      case "hire": {
+        const gain = this.gainText("hire", id);
         if (store.hire(id as StaffRole)) {
           playSfx("hire");
           this.toast(fmt(s.hired, { name: S().staff[id as StaffRole].name.toLowerCase() }), "good");
+          if (gain) emit("effect-pop", { text: gain, at: { kind: "staff", role: id as StaffRole } });
         }
         break;
+      }
       case "tier": {
         const [dish, tier] = id.split(":") as [DishId, PriceTier];
         if (store.setPriceTier(dish, tier)) playSfx("click");
@@ -1198,15 +1216,24 @@ export class Hud {
       case "dismiss":
         if (store.dismiss(id as StaffRole)) this.toast(fmt(s.dismissed, { name: S().staff[id as StaffRole].name.toLowerCase() }), "info");
         break;
-      case "dish":
+      case "dish": {
+        const gain = this.gainText("dish", id);
         if (store.upgradeDish(id as DishId)) {
           playSfx("upgrade");
           this.toast(fmt(s.dishImproved, { name: DISHES.find((d) => d.id === id)?.name ?? "" }), "good");
+          if (gain) emit("effect-pop", { text: gain, at: { kind: "kitchen" } });
         }
         break;
-      case "lot":
-        if (store.buyLot()) this.toast(s.landBought, "good");
+      }
+      case "lot": {
+        const n = Math.min(4, (branchOf(store.game).lots ?? 1) + 1) as LotNumber;
+        const gain = this.gainText("lot", String(n));
+        if (store.buyLot()) {
+          this.toast(s.landBought, "good");
+          if (gain) emit("effect-pop", { text: gain, at: { kind: "lot", n } });
+        }
         break;
+      }
       case "branch-open":
         if (store.openBranch(id as BranchId)) {
           playSfx("fanfare");
@@ -2562,6 +2589,9 @@ export class Hud {
   // ------------------------------------------------------------ clock and calendar
 
   private clockNight: boolean | null = null;
+  /** The closing card as last drawn: redrawing it only on change lets its lines play once (§3.7 U9). */
+  private dayBannerHtml = "";
+  private flowPlayedDay = -1;
 
   /** Clock chip and the closed-for-the-night summary (gameplay-loop.md §4.6); the scene draws the sky. */
   private renderClock(g: GameState): void {
@@ -2587,9 +2617,15 @@ export class Hud {
     this.dayBanner.hidden = t.phase !== "tutup";
     if (t.phase === "tutup") {
       const d = g.dayStats;
-      this.dayBanner.innerHTML = `${badge("moon", "hud-event__icon")}<span class="hud-event__text"><b>${escapeHtml(
+      const html = `${badge("moon", "hud-event__icon")}<span class="hud-event__text"><b>${escapeHtml(
         fmt(c.closedTitle, { weekday: c.weekday[t.weekday] ?? "", n: t.day }),
-      )}</b><small>${escapeHtml(fmt(c.summary, { served: d.served, money: formatMoney(d.earned), walkouts: d.walkouts }))}</small>${closedResult(g, t.day)}<small>${escapeHtml(c.reopen)}</small></span>`;
+      )}</b><small>${escapeHtml(fmt(c.summary, { served: d.served, money: formatMoney(d.earned), walkouts: d.walkouts }))}</small>${closedResult(g, t.day, this.flowPlayedDay === t.day)}<small>${escapeHtml(c.reopen)}</small></span>`;
+      if (html !== this.dayBannerHtml) {
+        this.dayBanner.innerHTML = html;
+        this.dayBannerHtml = html;
+        // the lines play in once a day; later redraws (late guests paying) show them still
+        if (g.lastStatement?.day === t.day) this.flowPlayedDay = t.day;
+      }
     }
   }
 
@@ -2796,11 +2832,21 @@ export class Hud {
 
   /** Before → after for buying one more of something on the branch on screen (§3.6 "four questions"). */
   private showPreview(node: HTMLElement, g: GameState, kind: "facility" | "hire" | "dish" | "lot", id: string, available: boolean): Preview | null {
+    const p = available ? this.previewOf(g, kind, id) : null;
+    node.hidden = !p;
+    if (!p) return null;
+    const x = S().explain;
+    const delta = Math.round(p.net[1] - p.net[0]);
+    const neck = p.bottleneck[0] !== p.bottleneck[1] ? ` · ${fmt(x.previewNeck, { from: x.necks[p.bottleneck[0]], to: x.necks[p.bottleneck[1]] })}` : "";
+    setText(node, fmt(x.preview, { g0: Math.round(p.guests[0]), g1: Math.round(p.guests[1]), delta: `${delta >= 0 ? "+" : ""}${formatMoney(delta)}` }) + neck);
+    node.classList.toggle("is-loss", delta < 0);
+    return p;
+  }
+
+  /** What buying one more of something on the branch on screen would change, cached by state (§3.6). */
+  private previewOf(g: GameState, kind: "facility" | "hire" | "dish" | "lot", id: string): Preview | null {
     const b = g.branches[g.activeBranch];
-    if (!available || !b) {
-      node.hidden = true;
-      return null;
-    }
+    if (!b) return null;
     const key = JSON.stringify([kind, id, g.activeBranch, b, g.menu]);
     let p = this.previews.get(key);
     if (p === undefined) {
@@ -2819,14 +2865,16 @@ export class Hud {
       if (this.previews.size > 300) this.previews.clear();
       this.previews.set(key, p);
     }
-    node.hidden = !p;
-    if (!p) return null;
-    const x = S().explain;
-    const delta = Math.round(p.net[1] - p.net[0]);
-    const neck = p.bottleneck[0] !== p.bottleneck[1] ? ` · ${fmt(x.previewNeck, { from: x.necks[p.bottleneck[0]], to: x.necks[p.bottleneck[1]] })}` : "";
-    setText(node, fmt(x.preview, { g0: Math.round(p.guests[0]), g1: Math.round(p.guests[1]), delta: `${delta >= 0 ? "+" : ""}${formatMoney(delta)}` }) + neck);
-    node.classList.toggle("is-loss", delta < 0);
     return p;
+  }
+
+  /** A purchase's gain as its card shows it, to pop over the room (§3.7 U9); null when it adds nothing. */
+  private gainText(kind: "facility" | "hire" | "dish" | "lot", id: string): string | null {
+    const p = this.previewOf(useTycoon.getState().game, kind, id);
+    const e = p ? effectOf(p) : null;
+    if (!e || e.kind === "none") return null;
+    const x = S().explain;
+    return e.kind === "guests" ? fmt(x.effectGuests, { n: e.n }) : fmt(x.effectProfit, { money: formatMoney(e.money) });
   }
 
   /** The recovery plan the finance sheet shows, so its buttons know which move they are. */

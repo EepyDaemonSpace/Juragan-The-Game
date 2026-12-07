@@ -367,8 +367,6 @@ interface Strings {
     readonly byBranch: string;
     readonly closedProfit: string;
     readonly closedLoss: string;
-    readonly bannerProfit: string;
-    readonly bannerLoss: string;
     readonly offlineHint: string;
     readonly offlineLine: string;
     readonly offlineCosts: string;
@@ -1000,8 +998,6 @@ const id: Strings = {
     byBranch: "Laba bersih per cabang",
     closedProfit: "Tutup buku hari ke-{n}: laba bersih {money}",
     closedLoss: "Tutup buku hari ke-{n}: rugi {money}",
-    bannerProfit: "Laba bersih {money}",
-    bannerLoss: "Rugi {money}",
     offlineHint: "Ini laba bersih: penjualan dikurangi bahan, gaji, sewa dan listrik. Tanpa kamu, warung bekerja lebih pelan dan ada batas jamnya.",
     offlineLine: "{time} · efisiensi {pct}%",
     offlineCosts: "Bahan & biaya",
@@ -1684,8 +1680,6 @@ const en: Strings = {
     byBranch: "Net profit by branch",
     closedProfit: "Books closed for day {n}: net profit {money}",
     closedLoss: "Books closed for day {n}: net loss {money}",
-    bannerProfit: "Net profit {money}",
-    bannerLoss: "Net loss {money}",
     offlineHint: "This is net profit: sales minus ingredients, wages, rent and power. Without you the warung runs slower, for a limited number of hours.",
     offlineLine: "{time} · {pct}% efficiency",
     offlineCosts: "Ingredients & costs",
