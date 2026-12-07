@@ -2,14 +2,17 @@
  * Prints the economy harness (design/gdd/gameplay-loop.md §12.10) for a fresh save.
  * Run: npm run sim:economy -- [days]
  */
-import { bestPayback, buyCheapest, grossModel, runHarness, type DayModel, type Strategy } from "@game/tycoon/harness";
+import { bestPayback, buyCheapest, grossModel, netModel, runHarness, type DayModel, type Strategy } from "@game/tycoon/harness";
 import { initialState } from "@game/tycoon/state";
 
 const days = Number(process.argv[2] ?? 60);
 const checkpoints = [1, 2, 3, 5, 7, 10, 14, 21, 30, 45, 60, 90, 120].filter((d) => d <= days);
 const rp = (n: number): string => `${n < 0 ? "-" : ""}Rp${Math.round(Math.abs(n)).toLocaleString("id-ID")}`;
 
-const models: [string, DayModel][] = [["gross (today)", grossModel]];
+const models: [string, DayModel][] = [
+  ["gross (before T1b)", grossModel],
+  ["net (T1b running costs)", netModel],
+];
 const strategies: [string, Strategy][] = [
   ["2 rush everything", buyCheapest],
   ["6 one-branch optimiser", bestPayback(10)],

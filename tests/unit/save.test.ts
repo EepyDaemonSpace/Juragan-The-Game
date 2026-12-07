@@ -51,6 +51,12 @@ function fullState(): GameState {
     dayStats: { day: 6, served: 40, earned: 120_000, walkouts: 2 },
     kitchenFatigue: { kemang: 72.5 },
     level10PlaySec: 1_800,
+    ledger: { day: 6, branches: { kemang: { gross: 120_000, cogs: 45_600, tips: 3_000, guests: 40, openSec: 290 } } },
+    lastStatement: {
+      day: 5,
+      net: 61_000,
+      branches: { kemang: { gross: 500_000, cogs: 190_000, tips: 0, guests: 60, openSec: 600, wages: 210_000, rent: 80_000, utilities: 25_000, cleaning: 18_000, net: -23_000 } },
+    },
   };
 }
 

@@ -525,6 +525,15 @@ body {
   white-space: nowrap;
 }
 
+.hud-res__rate.is-loss,
+.hud-day__net.is-loss {
+  color: #b3261e;
+}
+
+.hud-day__net {
+  font-weight: 800;
+}
+
 /* round buttons beside the money: rankings, stats, settings */
 .hud-tools {
   display: flex;
@@ -4302,3 +4311,60 @@ body {
   }
 }
 
+
+/* Daily statement in the statistics sheet (ledger.ts, gameplay-loop.md §7) */
+.hud-books__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-books__table th,
+.hud-books__table td {
+  padding: 0.25rem 0.4rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.hud-books__table th[scope="row"] {
+  text-align: left;
+  font-weight: 600;
+  white-space: normal;
+}
+
+.hud-books__table thead th {
+  font-size: 0.75rem;
+  opacity: 0.75;
+}
+
+.hud-books__net {
+  border-top: 2px solid currentColor;
+  font-weight: 800;
+}
+
+.hud-books .is-profit {
+  color: #1d7a45;
+}
+
+.hud-books .is-loss {
+  color: #b3261e;
+}
+
+.hud-books h4 {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 0.8rem;
+}
+
+.hud-books__branches {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+}
+
+.hud-books__branches li {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.15rem 0;
+}

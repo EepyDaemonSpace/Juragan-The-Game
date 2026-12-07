@@ -9,7 +9,8 @@
  */
 import { CLOCK, PHASES } from "./calendar";
 import { BRANCHES, DISHES, FACILITIES, type BranchId } from "./data";
-import { missingToOpen, ratePerMin, type MissingCode } from "./economy";
+import { branchParams, missingToOpen, ratePerMin, throughput, type EventMods, type MissingCode } from "./economy";
+import { COSTS, cogsPerMin, dailyCosts } from "./ledger";
 import {
   buyFacility,
   buyNextLot,
@@ -27,12 +28,17 @@ import {
 const OPEN_GAME_MINUTES = PHASES.reduce((s, p) => s + (p.end - p.start), 0);
 const PHASE_SEC = PHASES.map((p) => ({ traffic: CLOCK.traffic[p.id], sec: ((p.end - p.start) / OPEN_GAME_MINUTES) * CLOCK.dayLengthSec }));
 
+/** Sums a per-minute rate over one full game day, each phase at its traffic. */
+function overDay(perMin: (mods: EventMods) => number): number {
+  return PHASE_SEC.reduce((sum, p) => sum + (perMin({ arrivals: p.traffic, cookSpeed: 1 }) / 60) * p.sec, 0);
+}
+
 /** What one branch takes in during one full game day, at today's prices. */
 export function branchDayGross(s: GameState, id: BranchId): number {
   const b = s.branches[id];
   if (!b) return 0;
   const bonus = incomeBonus(s);
-  return PHASE_SEC.reduce((sum, p) => sum + (ratePerMin(b, s.menu, id, bonus, { arrivals: p.traffic, cookSpeed: 1 }) / 60) * p.sec, 0);
+  return overDay((m) => ratePerMin(b, s.menu, id, bonus, m));
 }
 
 /** One game day's result for the whole chain. */
@@ -75,6 +81,23 @@ function openOwned(s: GameState): GameState {
   }
   return g;
 }
+
+/** With the books (ledger.ts, Tier 1b): gross − ingredients − wages, rent, utilities and cleaning. */
+export const netModel: DayModel = (s) => {
+  let gross = 0;
+  let kept = 0;
+  for (const def of BRANCHES) {
+    const b = s.branches[def.id];
+    if (!b) continue;
+    const g = branchDayGross(s, def.id);
+    const cogs = overDay((m) => cogsPerMin(b, s.menu, def.id, m));
+    const guests = overDay((m) => throughput(branchParams(b, s.menu, def.id, 1, m)).served);
+    const c = dailyCosts(b, def.id);
+    gross += g;
+    kept += g - cogs - c.wages - c.rent - c.utilities - guests * COSTS.cleaningPerGuest;
+  }
+  return { gross, kept };
+};
 
 /** Everything a player could buy right now, as tried actions. */
 function candidates(s: GameState): Bought[] {

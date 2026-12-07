@@ -30,6 +30,8 @@ import {
   lotCost,
   offlineEarnings,
   ratePerMin,
+  branchParams,
+  throughput,
   staffCap,
   type MenuState,
 } from "./economy";
@@ -42,6 +44,7 @@ import { recordTip } from "./statistics";
 import { eventMods, type DisasterEvent } from "./disasters";
 import { addReviews } from "./rating";
 import { CLOCK, advanceClock, emptyDayStats, gameTime, type DayStats } from "./calendar";
+import { closeDay, cogsPerMin, costsPerMin, dayClosed, emptyLedger, recordOpenTime, recordTake, type DayStatement, type Ledger } from "./ledger";
 import type { SpotIssue } from "./layout";
 import type { Signature } from "./designCatalog";
 import type { MissionDay } from "./missions";
@@ -104,6 +107,10 @@ export interface GameState {
   readonly kitchenFatigue: Readonly<Partial<Record<BranchId, number>>>;
   /** Play time (s) when reputation level 10 was first reached, for the speed board; null until then (JUR-022). */
   readonly level10PlaySec: number | null;
+  /** The open day's takings per branch, settled at 02:00 (ledger.ts, §7). */
+  readonly ledger: Ledger;
+  /** The last closed day's statement; null before the first close. */
+  readonly lastStatement: DayStatement | null;
 }
 
 export type ReasonCode =
@@ -185,6 +192,8 @@ export function initialState(now: number = Date.now()): GameState {
     dayStats: emptyDayStats(1),
     kitchenFatigue: {},
     level10PlaySec: null,
+    ledger: emptyLedger(1),
+    lastStatement: null,
   };
 }
 
@@ -316,12 +325,25 @@ export function earn(s: GameState, amount: number, guests: number): GameState {
   };
 }
 
-/** Advances the game clock by `realSec` of play; a new day (06:00) starts fresh day counters. */
+/**
+ * Guests paid `gross` for food whose ingredients cost `cogs`: cash keeps the difference
+ * (§7 accounting flow), lifetime sales and guests count the gross, and the day's
+ * takings record both for the statement.
+ */
+export function sell(s: GameState, branch: BranchId, gross: number, cogs: number, guests: number): GameState {
+  const g = earn(s, gross, guests);
+  return recordTake({ ...g, money: g.money - cogs }, branch, { gross, cogs, guests });
+}
+
+/** Advances the game clock by `realSec` of play; a new day (06:00) starts fresh day counters, and 02:00 closes the books. */
 export function tickClock(s: GameState, realSec: number): GameState {
   if (realSec <= 0) return s;
   const worldMinutes = advanceClock(s.worldMinutes, realSec);
   const day = gameTime(worldMinutes).day;
-  return { ...s, worldMinutes, dayStats: day !== s.dayStats.day ? emptyDayStats(day) : s.dayStats };
+  let g: GameState = { ...recordOpenTime(s, realSec), worldMinutes, dayStats: day !== s.dayStats.day ? emptyDayStats(day) : s.dayStats };
+  // the warung closes at 02:00: settle the day's books (a long catch-up can pass more than one close)
+  for (let i = 0; i < 7 && dayClosed(g); i++) g = closeDay(g).state;
+  return g;
 }
 
 /** Adds to today's counters (served and earned from play, walk-outs). */
@@ -338,8 +360,8 @@ export function recordReviews(s: GameState, branchId: BranchId, stars: readonly 
 }
 
 /** Earn money from a tip bubble (also records to statistics). */
-export function earnTip(s: GameState, amount: number): GameState {
-  return recordTip(earn(s, amount, 0), amount);
+export function earnTip(s: GameState, amount: number, branch: BranchId = s.activeBranch): GameState {
+  return recordTake(recordTip(earn(s, amount, 0), amount), branch, { tips: amount });
 }
 
 export function claimGoal(s: GameState, goalId: string): ActionResult {
@@ -384,6 +406,24 @@ export function totalIncomePerMin(s: GameState, now?: number): number {
     if (b) r += ratePerMin(b, s.menu, def.id, bonus, now === undefined ? undefined : eventMods(s.activeDisasters, def.id, now));
   }
   return r;
+}
+
+/**
+ * Estimated net profit per minute of play across every owned branch (the HUD's rate):
+ * sales minus ingredients, minus each day's running costs spread over the day (§7).
+ */
+export function netIncomePerMin(s: GameState, now: number): number {
+  const bonus = incomeBonus(s);
+  let r = 0;
+  let guests = 0;
+  for (const def of BRANCHES) {
+    const b = s.branches[def.id];
+    if (!b) continue;
+    const mods = eventMods(s.activeDisasters, def.id, now);
+    r += ratePerMin(b, s.menu, def.id, bonus, mods) - cogsPerMin(b, s.menu, def.id, mods);
+    guests += throughput(branchParams(b, s.menu, def.id, 1, mods)).served;
+  }
+  return r - costsPerMin(s, guests);
 }
 
 /**

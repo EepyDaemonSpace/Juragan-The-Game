@@ -1,5 +1,6 @@
 /** Tiny typed event bus between the Phaser scene and the DOM HUD. */
 
+import type { DayStatement } from "@game/tycoon/ledger";
 import type { BranchId, DishId, FacilityId, RushId } from "@game/tycoon/data";
 import type { DecorId, TableRoom } from "@game/tycoon/designCatalog";
 import type { DisasterType } from "@game/tycoon/disasters";
@@ -45,6 +46,8 @@ export interface BusEvents {
   "challenge-pick": { tier: ChallengeTier };
   /** A newer online save (another device) replaced this session's state. */
   "cloud-loaded": Record<string, never>;
+  /** The warung closed for the night (02:00) and the day's books were settled (ledger.ts, §7). */
+  "day-closed": { statement: DayStatement };
   /** A branch's kitchen fatigue crossed a warning level (§10.3.1). */
   fatigue: { branchId: BranchId; level: number };
   /** An event began in a branch (disasters.ts). */

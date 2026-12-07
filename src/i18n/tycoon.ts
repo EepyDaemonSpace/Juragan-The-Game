@@ -307,6 +307,27 @@ interface Strings {
     readonly dishes: string;
     readonly seconds: string;
   };
+  readonly books: {
+    readonly title: string;
+    readonly hint: string;
+    readonly today: string;
+    readonly dayN: string;
+    readonly gross: string;
+    readonly cogs: string;
+    readonly tips: string;
+    readonly wages: string;
+    readonly rent: string;
+    readonly utilities: string;
+    readonly cleaning: string;
+    readonly net: string;
+    readonly none: string;
+    readonly byBranch: string;
+    readonly closedProfit: string;
+    readonly closedLoss: string;
+    readonly bannerProfit: string;
+    readonly bannerLoss: string;
+    readonly rateHint: string;
+  };
   readonly design: {
     readonly title: string;
     readonly hint: string;
@@ -775,6 +796,27 @@ const id: Strings = {
     sold: "{n} terjual",
     dishes: "{n} menu",
     seconds: "{n} dtk",
+  },
+  books: {
+    title: "Laporan harian",
+    hint: "Penjualan bukan laba: bahan dipotong tiap pesanan, gaji, sewa, listrik dan kebersihan ditagih saat warung tutup pukul 02:00.",
+    today: "Hari ini",
+    dayN: "Hari ke-{n}",
+    gross: "Penjualan",
+    cogs: "Bahan (HPP)",
+    tips: "Tip",
+    wages: "Gaji",
+    rent: "Sewa",
+    utilities: "Listrik, air & gas",
+    cleaning: "Kebersihan",
+    net: "Laba bersih",
+    none: "Laporan pertama keluar saat warung tutup pukul 02:00.",
+    byBranch: "Laba bersih per cabang",
+    closedProfit: "Tutup buku hari ke-{n}: laba bersih {money}",
+    closedLoss: "Tutup buku hari ke-{n}: rugi {money}",
+    bannerProfit: "Laba bersih {money}",
+    bannerLoss: "Rugi {money}",
+    rateHint: "Perkiraan laba bersih per menit: penjualan dikurangi bahan dan biaya harian",
   },
   design: {
     title: "Desain",
@@ -1279,6 +1321,27 @@ const en: Strings = {
     sold: "{n} sold",
     dishes: "{n} dishes",
     seconds: "{n}s",
+  },
+  books: {
+    title: "Daily statement",
+    hint: "Sales aren't profit: ingredients come off every order; wages, rent, utilities and cleaning are charged when the warung closes at 02:00.",
+    today: "Today",
+    dayN: "Day {n}",
+    gross: "Sales",
+    cogs: "Ingredients (COGS)",
+    tips: "Tips",
+    wages: "Wages",
+    rent: "Rent",
+    utilities: "Power, water & gas",
+    cleaning: "Cleaning",
+    net: "Net profit",
+    none: "The first statement comes when the warung closes at 02:00.",
+    byBranch: "Net profit by branch",
+    closedProfit: "Books closed for day {n}: net profit {money}",
+    closedLoss: "Books closed for day {n}: net loss {money}",
+    bannerProfit: "Net profit {money}",
+    bannerLoss: "Net loss {money}",
+    rateHint: "Estimated net profit per minute: sales minus ingredients and daily running costs",
   },
   design: {
     title: "Design",
