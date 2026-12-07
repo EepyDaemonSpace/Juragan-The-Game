@@ -21,6 +21,7 @@ import {
   openBranch,
   payInstallment,
   reputationUp,
+  setPriceTier,
   upgradeDish,
   type ActionResult,
   type GameState,
@@ -98,13 +99,38 @@ export const buyCheapest: Strategy = (s) => {
   return g;
 };
 
+/** Sets each branch's dish price tiers to whatever keeps the most per day (§5.4), one dish at a time. */
+export function tuneTiers(s: GameState, model: DayModel): GameState {
+  let g = s;
+  for (const def of BRANCHES) {
+    if (!g.branches[def.id]) continue;
+    for (const d of DISHES) {
+      if ((g.menu[d.id] ?? 0) <= 0) continue;
+      let best = g;
+      let bestKept = model(g).kept;
+      for (const t of ["murah", "normal", "mahal"] as const) {
+        const r = setPriceTier(g, def.id, d.id, t);
+        if (!r.ok) continue;
+        const kept = model(r.state).kept;
+        if (kept > bestKept + 1) {
+          best = r.state;
+          bestKept = kept;
+        }
+      }
+      g = best;
+    }
+  }
+  return g;
+}
+
 /**
  * §12.10 strategy 6 ("one-branch optimiser"): buys whatever raises the kept money per
  * day the most per rupiah spent, while it pays back within `paybackDays`.
  */
-export function bestPayback(paybackDays = 10): Strategy {
+export function bestPayback(paybackDays = 10, tiers = true): Strategy {
   return (s, model) => {
     let g = openOwned(s);
+    if (tiers) g = tuneTiers(g, model);
     for (let i = 0; i < 200; i++) {
       const base = model(g).kept;
       let best: GameState | null = null;
@@ -119,10 +145,10 @@ export function bestPayback(paybackDays = 10): Strategy {
           best = o.state;
         }
       }
-      if (!best) return g;
+      if (!best) return tiers ? tuneTiers(g, model) : g;
       g = best;
     }
-    return g;
+    return tiers ? tuneTiers(g, model) : g;
   };
 }
 

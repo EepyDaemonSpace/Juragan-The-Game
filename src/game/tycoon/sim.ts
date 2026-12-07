@@ -108,6 +108,8 @@ export interface SimConfig {
   readonly branch?: BranchId;
   /** Stars of each dish (progression.ts dishStars); they lift reviews. Missing = 0. */
   readonly dishStars?: Readonly<Partial<Record<DishId, number>>>;
+  /** What each dish's price tier adds to a guest's satisfaction (§5.4); 0 when missing. */
+  readonly dishPriceMood?: Readonly<Partial<Record<DishId, number>>>;
   /** The game calendar starts rushes (`startRush`); the sim's own 150–240 s timer is off. */
   readonly scheduledRushes?: boolean;
 }
@@ -648,7 +650,8 @@ export class RestaurantSim {
           if (price > 0) {
             const amount = guestBill(price, this.cfg.params, seat?.vip ?? false);
             const stars = a.dish ? (this.cfg.dishStars?.[a.dish] ?? 0) : 0;
-            const review = reviewStars(guestSatisfaction(a.waited ?? 0, a.patience ?? GUESTS.patienceSec, stars));
+            const mood = a.dish ? (this.cfg.dishPriceMood?.[a.dish] ?? 0) : 0;
+            const review = reviewStars(guestSatisfaction(a.waited ?? 0, a.patience ?? GUESTS.patienceSec, stars, mood));
             events.push({ type: "paid", amount, x: a.x, y: a.y, vip: seat?.vip ?? false, review, ...(a.dish ? { dish: a.dish } : {}) });
           }
           if (a.seatId) this.occupied.delete(a.seatId);

@@ -6,7 +6,7 @@
 
 import { get as idbGet, set as idbSet } from "idb-keyval";
 import { BRANCHES, BRANCH_BY_ID, DISHES, cityReleased, FACILITIES, LEGACY_BRANCH_IDS, LOTS, type BranchId, type DishId, type FacilityId } from "./data";
-import { emptyBranch, type BranchState } from "./economy";
+import { emptyBranch, type BranchState, type PriceTier } from "./economy";
 import { DAILY_DAYS, NO_DAILY, PROFIT_PER_POINT, REP_MAX, addDays, repLevel, repThreshold, type DailyState } from "./progression";
 import { SHOP_BY_ID } from "./shop";
 import { parseProfile } from "./profile";
@@ -47,13 +47,14 @@ const SAVE_KEY = "warung-mimpi:tycoon:v1";
  * v7: added `level10PlaySec`, the speed board's play-time clock (JUR-022).
  * v8: added the day's `ledger` (takings per branch) and the `lastStatement` (ledger.ts, §7).
  * v9: added `juraganPoints` (§8.2); an older save converts lifetime earnings at 1 point per Rp1,000, once.
+ * v13: branches may carry `priceTiers` per dish (§5.4); missing means Normal.
  * v12: added `recovery` (Mode Pemulihan, §7.2) and branches closed for now (`paused`).
  * v11: added the family `loan` (§7.3); an older save has none (it didn't start with one).
  * v10: the daily gift follows the calendar: `start`, `last`, the locked `week` and the `claimed` days (§7.7);
  *     an older claim count (`day`) becomes a calendar week.
  * Older saves parse through the same validators: missing fields take their defaults.
  */
-export const TYCOON_SAVE_VERSION = 12;
+export const TYCOON_SAVE_VERSION = 13;
 
 interface SaveFile {
   readonly version: number;
@@ -84,12 +85,26 @@ function parseBranch(raw: unknown): BranchState | undefined {
     ...(Array.isArray(raw.reviews) ? { reviews: parseReviews(raw.reviews) } : {}),
     ...(raw.homeKitchen === true ? { homeKitchen: true } : {}),
     ...(raw.paused === true ? { paused: true } : {}),
+    ...parseTiers(raw.priceTiers),
   };
   const look = parseLook(raw.look);
   if (!look) return base;
   // positions are re-checked against the layout rules; anything that no longer fits is dropped
   const withLook: BranchState = { ...base, look };
   return { ...withLook, look: { ...look, decor: validDecor(withLook) ?? [] } };
+}
+
+const TIERS: ReadonlySet<string> = new Set(["murah", "mahal"]);
+
+/** Known dishes at a non-Normal tier (§5.4); nothing when none. */
+function parseTiers(raw: unknown): { priceTiers?: Partial<Record<DishId, PriceTier>> } {
+  if (!isRecord(raw)) return {};
+  const out: Partial<Record<DishId, PriceTier>> = {};
+  for (const d of DISHES) {
+    const v = raw[d.id];
+    if (typeof v === "string" && TIERS.has(v)) out[d.id] = v as PriceTier;
+  }
+  return Object.keys(out).length > 0 ? { priceTiers: out } : {};
 }
 
 /** Whole stars 1–5, newest last, at most `RATING.window`. */

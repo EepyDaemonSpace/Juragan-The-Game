@@ -4611,3 +4611,34 @@ body {
   font-size: 0.8rem;
   opacity: 0.8;
 }
+
+/* Price tiers per dish (gameplay-loop.md §5.4) */
+.hud-tiers {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.25rem;
+  margin-top: 0.35rem;
+}
+
+.hud-tiers__btn {
+  border: 1px solid var(--hud-line);
+  border-radius: 0.5rem;
+  background: transparent;
+  padding: 0.25rem 0.2rem;
+  font: inherit;
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.hud-tiers__btn.is-active {
+  border-color: var(--t-gold);
+  background: rgb(245 184 46 / 18%);
+}
+
+.hud-tiers__profit {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.68rem;
+  opacity: 0.85;
+}

@@ -35,7 +35,7 @@ import {
   staffCap,
   type MenuState,
 } from "./economy";
-import type { BranchState } from "./economy";
+import type { BranchState, PriceTier } from "./economy";
 import { GOALS } from "./goals";
 import { offlineMult } from "./shop";
 import { checkName, isGender, type Profile } from "./profile";
@@ -364,6 +364,21 @@ export function dismiss(s: GameState, branchId: BranchId, role: StaffRole): Acti
   const count = role === "chef" ? b.chefs : b.waiters;
   if (count <= 1) return fail("lastStaff");
   const next: BranchState = role === "chef" ? { ...b, chefs: b.chefs - 1 } : { ...b, waiters: b.waiters - 1 };
+  return { ok: true, state: withBranch(s, branchId, next, 0) };
+}
+
+/**
+ * Sets a dish's price tier at a branch (§5.4): free, any time, recovery included (it is a
+ * price, not a purchase). Only for a dish on the menu.
+ */
+export function setPriceTier(s: GameState, branchId: BranchId, dish: DishId, tier: PriceTier): ActionResult {
+  const b = getBranch(s, branchId);
+  if (!b) return fail("noBranch");
+  if ((s.menu[dish] ?? 0) <= 0) return fail("noItem");
+  const tiers: Partial<Record<DishId, PriceTier>> = { ...b.priceTiers, [dish]: tier };
+  if (tier === "normal") delete tiers[dish];
+  const { priceTiers: _old, ...rest } = b;
+  const next: BranchState = Object.keys(tiers).length > 0 ? { ...rest, priceTiers: tiers } : rest;
   return { ok: true, state: withBranch(s, branchId, next, 0) };
 }
 
