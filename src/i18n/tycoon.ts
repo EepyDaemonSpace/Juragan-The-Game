@@ -434,6 +434,9 @@ interface Strings {
     readonly pause: string;
     readonly reopen: string;
     readonly closedNow: string;
+    /** Asked before closing the last open branch (§14 T1-8). */
+    readonly lastOpenWarn: string;
+    readonly lastOpenConfirm: string;
     readonly alertRecovery: string;
     readonly alertLow: string;
     readonly alertPaused: string;
@@ -1083,6 +1086,8 @@ const id: Strings = {
     pause: "Tutup sementara",
     reopen: "Buka lagi",
     closedNow: "tutup sementara",
+    lastOpenWarn: "{name} satu-satunya cabang yang buka. Kalau ditutup, semua pemasukan berhenti, tapi sewa dan perawatan tetap dibayar.",
+    lastOpenConfirm: "Ya, tutup",
     alertRecovery: "Mode Pemulihan",
     alertLow: "Kas menipis",
     alertPaused: "Ada cabang tutup",
@@ -1765,6 +1770,8 @@ const en: Strings = {
     pause: "Close for now",
     reopen: "Open again",
     closedNow: "closed for now",
+    lastOpenWarn: "{name} is your only open branch. Closing it stops all income, while rent and upkeep still have to be paid.",
+    lastOpenConfirm: "Yes, close it",
     alertRecovery: "Recovery mode",
     alertLow: "Cash running low",
     alertPaused: "A branch is closed",

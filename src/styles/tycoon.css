@@ -5589,3 +5589,39 @@ body {
 .hud-top__center > .is-waiting {
   display: none;
 }
+
+/* closing the last open branch asks first (§14 T1-8) */
+.hud-finance__list li.hud-finance__confirm {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.75rem;
+  background: #fde3e1;
+}
+
+.hud-finance__confirm p {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #8a1d16;
+}
+
+.hud-finance__confirm span {
+  display: flex;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.hud-finance__confirm .btn {
+  width: auto;
+  min-height: 2.5rem;
+  padding-inline: 1rem;
+}
+
+/* closing is the risky choice: red, not the usual green */
+.hud-finance__confirm .btn[data-confirm] {
+  background: #c83a2a;
+  color: #fff;
+}

@@ -82,7 +82,7 @@ import {
 import { S, fmt, lang, onLangChange, setLang } from "@i18n/tycoon";
 import { persistTycoon, useTycoon, type OfflineReport } from "@state/tycoon-store";
 import { COSTS, statementTotal, type OfflineBranch } from "@game/tycoon/ledger";
-import { cashAlert, recoveryPlan, sellValue, type RecoveryAction } from "@game/tycoon/recovery";
+import { cashAlert, isLastOpen, recoveryPlan, sellValue, type RecoveryAction } from "@game/tycoon/recovery";
 import { bestTier, effectOf, limiter, preview, suggestion, tierNets, type Preview, type Purchase } from "@game/tycoon/explain";
 import { DEFAULT_START, START_MODES, startSetup, type StartModeId } from "@game/tycoon/startModes";
 import { emit, on, type UiTab } from "./bus";
@@ -1208,8 +1208,21 @@ export class Hud {
         break;
       }
       case "pause-branch":
-      case "reopen-branch":
-        if (store.setPaused(id as BranchId, target.dataset.action === "pause-branch")) this.showFinance();
+      case "reopen-branch": {
+        const pausing = target.dataset.action === "pause-branch";
+        // closing the last open branch stops all income: ask once, inline (§14 T1-8)
+        if (pausing && isLastOpen(store.game, id as BranchId) && target.dataset.confirm !== "1") {
+          this.pauseConfirm = id as BranchId;
+          this.showFinance();
+          break;
+        }
+        this.pauseConfirm = null;
+        if (store.setPaused(id as BranchId, pausing)) this.showFinance();
+        break;
+      }
+      case "pause-cancel":
+        this.pauseConfirm = null;
+        this.showFinance();
         break;
       case "sell": {
         const fid = id as FacilityId;
@@ -2890,6 +2903,9 @@ export class Hud {
     return e.kind === "guests" ? fmt(x.effectGuests, { n: e.n }) : fmt(x.effectProfit, { money: formatMoney(e.money) });
   }
 
+  /** The branch whose close switch is waiting for a second tap (the last open one, §14 T1-8). */
+  private pauseConfirm: BranchId | null = null;
+
   /** The recovery plan the finance sheet shows, so its buttons know which move they are. */
   private financePlan: RecoveryAction[] = [];
 
@@ -2932,7 +2948,7 @@ export class Hud {
       id: "finance-title",
       icon: "coin",
       title: escapeHtml(S().finance.money.title),
-      body: financeBody(g, this.financePlan, detailsOpen),
+      body: financeBody(g, this.financePlan, detailsOpen, this.pauseConfirm),
     });
     this.financeLive = liveParts(g);
     this.coach("finance");
