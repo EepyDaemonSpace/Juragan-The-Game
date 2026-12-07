@@ -234,7 +234,7 @@ body {
 }
 
 /* anything you can press sinks into its shadow */
-:is(.hud-brand, .hud-rep, .hud-tool):active {
+:is(.hud-brand, .hud-rep, .hud-tool, .hud-res):active {
   transform: translateY(3px);
   box-shadow: var(--hud-press);
 }
@@ -477,7 +477,18 @@ body {
   min-width: 0;
   min-height: var(--chip-h);
   padding: 0.3125rem 1rem 0.3125rem 0.3125rem;
+  border: 0;
   border-radius: 999px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+/* the cash opens Keuangan (§3.7 U1) */
+.hud-res:focus-visible {
+  outline: 3px solid var(--t-gold);
+  outline-offset: 2px;
 }
 
 .hud-res__coin {
@@ -4575,6 +4586,197 @@ body {
 .hud-finance__plan .btn {
   width: 100%;
   text-align: left;
+}
+
+/* Keuangan, the one money home (gameplay-loop.md §3.7 U1) */
+.hud-finance .is-profit {
+  color: #1d7a45;
+}
+
+.hud-finance .is-loss {
+  color: #b3261e;
+}
+
+.hud-fin__hero {
+  display: grid;
+  justify-items: center;
+  gap: 0.1rem;
+  margin: 0.25rem 0 0.5rem;
+  text-align: center;
+}
+
+.hud-fin__hero small {
+  font-size: 0.8rem;
+  font-weight: 700;
+  opacity: 0.8;
+}
+
+.hud-fin__big {
+  font-size: 2.25rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.hud-fin__prev {
+  font-size: 0.85rem;
+}
+
+.hud-fin__section h3,
+.hud-fin__warn h3 {
+  margin: 0.75rem 0 0.35rem;
+  font-size: 0.85rem;
+}
+
+.hud-fin__section p {
+  margin: 0.2rem 0;
+  font-size: 0.85rem;
+}
+
+.hud-fin__bar {
+  display: flex;
+  height: 0.9rem;
+  overflow: hidden;
+  border-radius: 99px;
+  background: rgb(0 0 0 / 8%);
+}
+
+.hud-fin__seg {
+  display: block;
+  height: 100%;
+}
+
+/* icons-plus-colour legend: every segment is also named with its amount */
+.hud-fin__seg--cogs { background: #e8913a; }
+.hud-fin__seg--wages { background: #5b7fd6; }
+.hud-fin__seg--rent { background: #9a6bc9; }
+.hud-fin__seg--other { background: #8f9aa6; }
+.hud-fin__seg--net { background: #2e9e5b; }
+
+.hud-fin__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.78rem;
+}
+
+.hud-fin__legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.hud-fin__dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+}
+
+.hud-fin__chips {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.4rem;
+  margin: 0.75rem 0 0.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.hud-fin__chip {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.45rem 0.5rem;
+  border-radius: 0.75rem;
+  background: rgb(0 0 0 / 5%);
+  text-align: center;
+}
+
+.hud-fin__chip small {
+  font-size: 0.72rem;
+  font-weight: 700;
+  opacity: 0.8;
+}
+
+.hud-fin__chip b {
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.hud-fin__chip.is-warn {
+  box-shadow: inset 0 0 0 2px #e0a100;
+}
+
+.hud-fin__safe {
+  margin: 0.2rem 0 0;
+  font-size: 0.78rem;
+  text-align: center;
+  opacity: 0.85;
+}
+
+.hud-fin__warn {
+  margin: 0.25rem 0 0.5rem;
+  padding: 0.5rem 0.7rem 0.7rem;
+  border-radius: 0.75rem;
+  background: #fff4d6;
+}
+
+.hud-fin__warn.is-recovery {
+  background: #fde3e1;
+}
+
+.hud-fin__warn h3 {
+  margin-top: 0.2rem;
+}
+
+.hud-fin__warn h4,
+.hud-fin__details h4 {
+  margin: 0.6rem 0 0.25rem;
+  font-size: 0.8rem;
+}
+
+.hud-fin__section .btn {
+  margin-top: 0.4rem;
+  width: 100%;
+}
+
+.hud-fin__details {
+  margin-top: 0.75rem;
+  border-top: 1px solid rgb(0 0 0 / 10%);
+  padding-top: 0.5rem;
+}
+
+.hud-fin__details summary {
+  cursor: pointer;
+  font-weight: 800;
+  font-size: 0.85rem;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  list-style: none;
+}
+
+.hud-fin__details summary::-webkit-details-marker {
+  display: none;
+}
+
+.hud-fin__details summary::before {
+  content: "▸";
+  transition: transform 0.15s;
+}
+
+.hud-fin__details[open] summary::before {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-fin__details summary::before {
+    transition: none;
+  }
 }
 
 /* Explaining the economy (gameplay-loop.md §3.6) */
