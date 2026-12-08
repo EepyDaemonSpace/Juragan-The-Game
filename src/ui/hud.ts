@@ -56,7 +56,7 @@ import {
 import { formatHours, formatMoney } from "@game/tycoon/format";
 import { GOALS, nextGoal, type GoalId } from "@game/tycoon/goals";
 import { MISSION_METRICS, allDoneBonus, missionDone, missionPoints, type Mission, type MissionMetric } from "@game/tycoon/missions";
-import { branchCount, branchMods, buyFacility, buyNextLot, cityUnlocked, campaignForecast, emergencyCost, forecastServings, hire, isVisiting, eraOf, orderCost, orderPlanOf, upgradeDish, weatherOn, workingReserve, type Failure, type GameState } from "@game/tycoon/state";
+import { branchCount, branchMods, buyFacility, buyNextLot, cityUnlocked, campaignForecast, emergencyCost, forecastServings, gameTime, hire, isVisiting, eraOf, orderCost, orderPlanOf, upgradeDish, weatherOn, workingReserve, type Failure, type GameState } from "@game/tycoon/state";
 import { DisasterType, FATIGUE, isEventActive, treatCost } from "@game/tycoon/disasters";
 import { canRestBreak } from "@game/tycoon/staffCare";
 import { branchRating } from "@game/tycoon/rating";
@@ -84,7 +84,7 @@ import {
   type LevelPerk,
 } from "@game/tycoon/progression";
 import { S, fmt, lang, onLangChange, setLang } from "@i18n/tycoon";
-import { FORECAST_ACCURACY, WEATHER, type WeatherType } from "@game/tycoon/weather";
+import { FORECAST_ACCURACY, WEATHER, isSevereWeather, type WeatherType } from "@game/tycoon/weather";
 import { servingsInStock } from "@game/tycoon/ingredients";
 import { EMERGENCY_SERVINGS, type OrderPlan } from "@game/tycoon/suppliers";
 import { T2_CAMPAIGNS, campaignBoost, campaignStrength } from "@game/tycoon/campaigns";
@@ -1565,6 +1565,12 @@ export class Hud {
     }
     this.refresh();
     if (tab === "build" || tab === "staff" || tab === "menu" || tab === "goals") this.coach(tab);
+    // Show weather coach when severe weather is forecast
+    const g = get();
+    if (tab === "build" && g) {
+      const tomorrow = weatherOn(g, g.activeBranch, gameTime(g.worldMinutes).day + 1).forecast;
+      if (isSevereWeather(tomorrow)) this.coach("weather");
+    }
 
     if (focus) {
       const card = this.panelBody.querySelector<HTMLElement>(`[data-card="${focus}"]`);
@@ -3048,6 +3054,7 @@ export class Hud {
    * warning when the warung can't serve the extra guests, and its launch button.
    */
   private showCampaigns(): void {
+    this.coach("campaign"); // Show coach tip on first open
     const c = S().campaign;
     const g = useTycoon.getState().game;
     const b = g.branches[g.activeBranch];

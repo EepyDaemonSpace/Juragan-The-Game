@@ -15,7 +15,13 @@ export type FacilityId =
   | "terrace"
   | "staffroom"
   | "office"
-  | "billboard";
+  | "billboard"
+  // Weather counters (§4.8) - one-time purchases
+  | "awning"
+  | "drainage"
+  | "backup_power"
+  | "cold_storage";
+
 
 export type LotNumber = 1 | 2 | 3 | 4;
 
@@ -127,6 +133,39 @@ export const FACILITIES: readonly FacilityDef[] = [
     maxLevel: 3,
     baseCost: 40_000_000,
     growth: 2.5,
+  },
+  // Weather counters (§4.8) - one-time purchases (maxLevel: 1)
+  {
+    id: "awning",
+    icon: "☂️",
+    lot: 3, // needs terrace
+    maxLevel: 1,
+    baseCost: 8_000_000,
+    growth: 1,
+  },
+  {
+    id: "drainage",
+    icon: "🌊",
+    lot: 2,
+    maxLevel: 1,
+    baseCost: 12_000_000,
+    growth: 1,
+  },
+  {
+    id: "backup_power",
+    icon: "⚡",
+    lot: 2,
+    maxLevel: 1,
+    baseCost: 15_000_000,
+    growth: 1,
+  },
+  {
+    id: "cold_storage",
+    icon: "❄️",
+    lot: 2, // needs storage
+    maxLevel: 1,
+    baseCost: 10_000_000,
+    growth: 1,
   },
 ];
 

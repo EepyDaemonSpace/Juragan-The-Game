@@ -258,18 +258,46 @@ export interface WeatherModifiers {
  */
 export function calculateWeatherModifiers(
   weather: WeatherType,
-  hasAwning: boolean = false,
+  counters: Partial<WeatherCounters> = {},
 ): WeatherModifiers {
   const def = WEATHER[weather];
 
+  // Base effects
+  let terraceUsable = def.terraceAvailable;
+  let arrivals = def.arrivalsMult;
+  let spoilage = def.spoilageMult;
+  let powerCutRisk = def.powerCutRisk;
+
+  // Counters mitigate effects
+  if (counters.awning && weather === "hujan_ringan") {
+    terraceUsable = true; // awning makes terrace usable in light rain
+  }
+
+  if (counters.indoorSeating) {
+    // Indoor seating reduces weather impact on arrivals
+    arrivals = Math.min(arrivals + 0.15, 1.0);
+  }
+
+  if (counters.drainage && weather === "banjir") {
+    arrivals = Math.min(arrivals + 0.2, 1.0); // drainage helps flood accessibility
+  }
+
+  if (counters.backupPower && powerCutRisk > 0) {
+    powerCutRisk = 0; // backup power prevents outages
+  }
+
+  if (counters.coldStorage && weather === "gelombang_panas") {
+    spoilage = spoilage * 0.5; // cold storage halves heatwave spoilage
+  }
+
   return {
-    arrivals: def.arrivalsMult,
+    arrivals,
     coldDrinks: def.coldDrinkMult,
     takeaway: def.takeawayMult,
     deliverySlipChance: def.deliverySlipChance,
-    spoilage: def.spoilageMult,
-    terraceUsable: def.terraceAvailable || (hasAwning && weather === "hujan_ringan"),
-    powerCutRisk: def.powerCutRisk,
+    spoilage,
+    terraceUsable,
+    powerCutRisk,
   };
 }
 

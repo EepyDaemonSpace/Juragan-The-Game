@@ -34,6 +34,18 @@ import { COLD_DRINKS } from "./weather";
 import { CLOCK, PHASES, type Phase } from "./calendar";
 import { GUEST_TYPES, dishAffordability, dishQuality, phaseMix, preferenceFor, type GuestTypeId } from "./guests";
 import { dishStars } from "./progression";
+import { type WeatherCounters } from "./weather";
+
+/** Extract weather counters from branch facilities (§4.8). */
+export function getWeatherCounters(b: BranchState): Partial<WeatherCounters> {
+  return {
+    awning: level(b, "awning") > 0,
+    drainage: level(b, "drainage") > 0,
+    backupPower: level(b, "backup_power") > 0,
+    coldStorage: level(b, "cold_storage") > 0,
+    indoorSeating: level(b, "dining") >= 3 || level(b, "vip") >= 2, // significant indoor capacity
+  };
+}
 
 export interface BranchState {
   /** Number of lots owned, 1..4. Lots are bought in order. */
@@ -79,6 +91,8 @@ export interface BranchState {
   readonly lastCampaign?: CampaignReport;
   /** Stock-out policy per dish (§9); default "stop_selling". */
   readonly stockOutPolicy?: Readonly<Partial<Record<DishId, StockOutPolicy>>>;
+  /** Weather counters (§4.8): awning, drainage, backup power, cold storage, indoor seating. */
+  readonly weatherCounters?: Readonly<Partial<Record<keyof import("./weather").WeatherCounters, boolean>>>;
 }
 
 /** A dish's price tier (gameplay-loop.md §5.4), chosen per branch. */

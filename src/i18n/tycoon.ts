@@ -605,7 +605,7 @@ interface Strings {
   };
   /** First-time coach marks and the Panduan dialog (gameplay-loop.md §3.7 U8a). */
   readonly coach: {
-    readonly tips: Readonly<Record<"build" | "staff" | "menu" | "goals" | "finance" | "level", string>>;
+    readonly tips: Readonly<Record<"build" | "staff" | "menu" | "goals" | "finance" | "level" | "weather" | "campaign", string>>;
     readonly ok: string;
     readonly skipAll: string;
     readonly guide: string;
@@ -1495,6 +1495,8 @@ const id: Strings = {
       goals: "Selesaikan misi harian untuk uang dan poin Juragan. Lima misi baru setiap hari.",
       finance: "Laba hari ini = penjualan dikurangi Bahan, Gaji, Sewa dan lainnya. Hijau untung, merah rugi.",
       level: "Laba dan misi menaikkan level. Hadiah level berikutnya ada di daftar ini.",
+      weather: "Cuaca buruk mengurangi tamu. Beli Kanopi untuk teras tetap pakai saat hujan ringan, atau Kursi Indoor untuk perlindungan penuh.",
+      campaign: "Kampanye promosi menarik lebih banyak tamu tipe tertentu. Lihat ramalan tamu untuk memilih kampanye yang tepat.",
     },
     ok: "Oke",
     skipAll: "Lewati semua",
@@ -2429,6 +2431,8 @@ const en: Strings = {
       goals: "Finish daily missions for cash and Juragan points. Five new missions every day.",
       finance: "Today's profit = sales minus Ingredients, Wages, Rent and other costs. Green is profit, red is a loss.",
       level: "Profit and missions raise your level. The next level rewards are in this list.",
+      weather: "Bad weather reduces guests. Buy an Awning so the terrace works in light rain, or Indoor Seating for full protection.",
+      campaign: "Marketing campaigns attract more guests of specific types. Check the guest forecast to pick the right campaign.",
     },
     ok: "OK",
     skipAll: "Skip all",
@@ -2447,6 +2451,8 @@ const en: Strings = {
       { term: "Juragan points", def: "From profit and missions; they raise your Juragan level." },
     ],
     replay: "Show the tips again",
+    replayDone: "The tips will appear again in each panel",
+  },
     replayDone: "Tips will show again in each panel",
   },
   explain: {
