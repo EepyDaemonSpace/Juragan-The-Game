@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PRICE_TIERS, branchParams, tierSatisfaction, type BranchState } from "@game/tycoon/economy";
+import { PRICE_TIERS, branchParams, tierPrice, tierSatisfaction, type BranchState } from "@game/tycoon/economy";
 import { chainDayNet } from "@game/tycoon/estimate";
 import { netModel, tuneTiers } from "@game/tycoon/harness";
 import { dishCost } from "@game/tycoon/ledger";
@@ -23,25 +23,24 @@ function tiered(g: GameState, tier: "murah" | "normal" | "mahal"): GameState {
 }
 
 describe("price tiers (GDD §5.4)", () => {
-  it("Mahal raises the bill ×1.25 and Murah lowers it ×0.8; ingredients cost the same", () => {
-    const bill = (g: GameState) => {
-      const p = branchParams(g.branches.kemang as BranchState, g.menu, "kemang");
-      return p.avgPrice * p.priceMult;
-    };
+  it("Mahal raises a dish's bill ×1.25 and Murah lowers it ×0.8; ingredients cost the same", () => {
     const g = game();
-    expect(bill(tiered(g, "mahal"))).toBeCloseTo(bill(g) * PRICE_TIERS.mahal.price);
-    expect(bill(tiered(g, "murah"))).toBeCloseTo(bill(g) * PRICE_TIERS.murah.price);
+    expect(tierPrice(tiered(g, "mahal").branches.kemang as BranchState, "nasi_goreng")).toBe(PRICE_TIERS.mahal.price);
+    expect(tierPrice(tiered(g, "murah").branches.kemang as BranchState, "nasi_goreng")).toBe(PRICE_TIERS.murah.price);
     expect(dishCost("nasi_goreng", 1)).toBe(dishCost("nasi_goreng", 1)); // tiers never touch COGS
   });
 
   it("raising a price lowers demand once the bill passes the budget", () => {
-    const g = game({ es_teh: 8, nasi_goreng: 8 });
+    // one dish, so price-sensitive guests can't switch to a cheaper one
+    const g = game({ nasi_goreng: 8 });
     const demand = (s: GameState) => branchParams(s.branches.kemang as BranchState, s.menu, "kemang").demandFactor;
     expect(demand(tiered(g, "mahal"))).toBeLessThan(demand(g));
   });
 
   it("a price increase doesn't always raise total profit (§5.4 acceptance)", () => {
-    const over = game({ es_teh: 12, nasi_goreng: 12 });
+    // seats and staff to spare, and a dish past every type's budget (even families' Rp70k): the guests a price loses aren't replaced
+    const roomy: BranchState = { lots: 1, facilities: { kitchen: 6, dining: 8 }, chefs: 6, waiters: 6 };
+    const over = game({ nasi_goreng: 25 }, roomy);
     expect(chainDayNet(tiered(over, "mahal")).kept).toBeLessThan(chainDayNet(over).kept);
   });
 

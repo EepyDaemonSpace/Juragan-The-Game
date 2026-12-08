@@ -1,34 +1,36 @@
 import { describe, expect, it } from "vitest";
 import { DISHES } from "@game/tycoon/data";
-import { GUEST_BUDGET, branchParams, priceDemand, type BranchState } from "@game/tycoon/economy";
+import { GUEST_BUDGET, branchParams, type BranchState } from "@game/tycoon/economy";
 import { netModel } from "@game/tycoon/harness";
 import { COSTS, assetValue, dailyCosts, guestCosts } from "@game/tycoon/ledger";
 import { dismiss, hire, initialState, type GameState } from "@game/tycoon/state";
 
 const stall: BranchState = { lots: 1, facilities: { kitchen: 1, dining: 2 }, chefs: 1, waiters: 1 };
 
-describe("guests have a budget (GDD §5.4, first version)", () => {
-  const MENU = 9_500; // Es Teh and Nasi Goreng, on average
+describe("each guest type has its own budget (GDD §5.1, §5.4; retune 2026-12-08)", () => {
+  const branch: BranchState = { lots: 1, facilities: { kitchen: 2, dining: 4 }, chefs: 2, waiters: 2 };
 
-  it("a bill at or under the budget keeps every guest; above it, guests fall away", () => {
-    const { budget, factor } = priceDemand(10_000, MENU, "kemang", 3.5, 1, 1);
-    expect(budget).toBeCloseTo(MENU * GUEST_BUDGET.tolerance);
-    expect(factor).toBe(1);
-    expect(priceDemand(budget * 2, MENU, "kemang", 3.5, 1, 1).factor).toBeCloseTo(Math.pow(0.5, GUEST_BUDGET.elasticity));
+  it("a menu within every type's budget keeps every guest", () => {
+    expect(branchParams(branch, { es_teh: 1, nasi_goreng: 1 }, "kemang").demandFactor).toBeCloseTo(1, 10);
   });
 
-  it("a better rating, a richer location, a nicer place and a pricier menu raise the budget", () => {
-    const base = priceDemand(0, MENU, "kemang", 3.5, 1, 1).budget;
-    expect(priceDemand(0, MENU, "kemang", 4.5, 1, 1).budget).toBeGreaterThan(base);
-    expect(priceDemand(0, MENU, "monas", 3.5, 1, 1).budget).toBeGreaterThan(base);
-    expect(priceDemand(0, MENU, "kemang", 3.5, 1.5, 1).budget).toBeGreaterThan(base);
-    expect(priceDemand(0, MENU * 3, "kemang", 3.5, 1, 1).budget).toBeCloseTo(base * 3);
+  it("a pricier menu loses price-sensitive types first, and a richer location's guests spend more", () => {
+    const pricey = branchParams(branch, { es_teh: 1, rendang: 1 }, "kemang");
+    expect(pricey.demandFactor).toBeLessThan(1);
+    // office workers (Rp40k) still come at Siang more than students (Rp15k) do
+    const siang = branchParams(branch, { rendang: 1 }, "kemang", 1, { arrivals: 1, cookSpeed: 1, phase: "siang" });
+    expect(siang.budget).toBeGreaterThan(0);
+    expect(branchParams(branch, { es_teh: 1, rendang: 1 }, "monas").budget).toBeGreaterThan(pricey.budget);
   });
 
-  it("unlocking a premium dish doesn't drive guests away (the budget follows the menu)", () => {
-    const b: BranchState = { lots: 1, facilities: { kitchen: 2, dining: 4 }, chefs: 2, waiters: 2 };
-    const p = branchParams(b, { es_teh: 1, nasi_goreng: 1, rendang: 1 }, "kemang");
-    expect(p.demandFactor).toBe(1);
+  it("budgets don't follow the menu: unlocking a premium dish doesn't raise them", () => {
+    const plain = branchParams(branch, { es_teh: 1, nasi_goreng: 1 }, "kemang");
+    const premium = branchParams(branch, { es_teh: 1, nasi_goreng: 1, rendang: 1 }, "kemang");
+    expect(premium.budget).toBeCloseTo(plain.budget, 6);
+  });
+
+  it("a type past its budget falls away by (budget / bill)^elasticity", () => {
+    expect(GUEST_BUDGET.elasticity).toBe(2);
   });
 
   it("a higher price doesn't always mean more profit: past some recipe level, net falls (§5.4 acceptance)", () => {

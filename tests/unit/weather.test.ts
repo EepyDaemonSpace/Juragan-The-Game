@@ -10,8 +10,6 @@ import {
   suggestCounters,
   isSevereWeather,
   T2_WEATHER_TYPES,
-  type WeatherType,
-  type WeatherModifiers,
 } from "@game/tycoon/weather";
 
 describe("WEATHER definitions (§4.8)", () => {
@@ -147,18 +145,29 @@ describe("generateForecast (§4.1, §4.8)", () => {
   it("correctly forecasts with FORECAST_ACCURACY", () => {
     // Test with known random values
     // random < 0.85 → accurate
-    const accurateForecast = generateForecast("hujan_deras", 0.5);
+    const accurateForecast = generateForecast("hujan_deras", 0.5, 0);
     expect(accurateForecast.predicted).toBe("hujan_deras");
     expect(accurateForecast.accurate).toBe(true);
 
     // random >= 0.85 → inaccurate
-    const inaccurateForecast = generateForecast("cerah", 0.9);
+    const inaccurateForecast = generateForecast("cerah", 0.9, 0.5);
     expect(inaccurateForecast.accurate).toBe(false);
     expect(inaccurateForecast.predicted).not.toBe("cerah");
   });
 
+  it("a wrong forecast can predict clear or cloudy weather", () => {
+    // The accuracy roll and the weather roll are independent: a low weather roll lands on cerah
+    expect(generateForecast("berawan", 0.9, 0.1).predicted).toBe("cerah");
+  });
+
+  it("a wrong forecast never names the actual weather", () => {
+    for (const roll of [0, 0.25, 0.5, 0.75, 0.99]) {
+      expect(generateForecast("hujan_ringan", 0.86, roll).predicted).not.toBe("hujan_ringan");
+    }
+  });
+
   it("actual weather is always correct", () => {
-    const forecast = generateForecast("hujan_deras", 0.5);
+    const forecast = generateForecast("hujan_deras", 0.5, 0);
     expect(forecast.actual).toBe("hujan_deras");
   });
 });
@@ -182,7 +191,7 @@ describe("rollWeather (§4.8 frequency)", () => {
 
 describe("Weather modifier integration", () => {
   it("weather affects arrivals multiplier", () => {
-    const modifiers: WeatherModifiers = {
+    const modifiers = {
       cerah: calculateWeatherModifiers("cerah"),
       berawan: calculateWeatherModifiers("berawan"),
       hujan_ringan: calculateWeatherModifiers("hujan_ringan"),

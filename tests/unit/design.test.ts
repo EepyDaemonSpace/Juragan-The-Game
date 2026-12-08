@@ -69,12 +69,13 @@ describe("catalog", () => {
     expect(ambienceBonus(1e9)).toBeLessThan(AMBIENCE_CAP);
   });
 
-  it("decor charm raises menu prices", () => {
+  it("decor charm draws guests (§5.2 ambience), not higher prices (§6.1, retune 2026-12-08)", () => {
     const plain = bigBranch();
     const decorated = bigBranch({ decor: [{ id: "lampion", x: 2, y: 8.5 }] });
     expect(decorCharm(decorated.look)).toBe(DECOR_BY_ID.lampion.charm);
     const menu = { es_teh: 1 };
-    expect(branchParams(decorated, menu, "kemang").priceMult).toBeCloseTo(branchParams(plain, menu, "kemang").priceMult * ambienceMult(decorated.look));
+    expect(branchParams(decorated, menu, "kemang").priceMult).toBe(branchParams(plain, menu, "kemang").priceMult);
+    expect(branchParams(decorated, menu, "kemang").arrivalsPerMin).toBeCloseTo(branchParams(plain, menu, "kemang").arrivalsPerMin * ambienceMult(decorated.look), 10);
   });
 });
 

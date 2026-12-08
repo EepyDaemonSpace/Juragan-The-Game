@@ -9,8 +9,6 @@ import {
   shouldDeliver,
   deliverOrder,
   generateReorderSuggestions,
-  type SupplierId,
-  type PurchaseOrder,
 } from "@game/tycoon/suppliers";
 
 describe("SUPPLIERS definitions (§9.1 table)", () => {
@@ -201,51 +199,53 @@ describe("createPurchaseOrder (§9 lifecycle)", () => {
 });
 
 describe("shouldDeliver (§9.1 reliability)", () => {
-  it("returns false before expected delivery day", () => {
+  it("does not deliver before the expected day", () => {
     const order = createPurchaseOrder("ord-001", "agen", "beras", 10, 12_000, 1);
     // Expected day 2, current day 1
-    expect(shouldDeliver(order, 1, 0.5)).toBe(false);
+    expect(shouldDeliver(order, 1, 0.5).deliver).toBe(false);
   });
 
-  it("returns true on expected day for reliable supplier", () => {
+  it("delivers on the expected day from a reliable supplier", () => {
     const order = createPurchaseOrder("ord-001", "agen", "beras", 10, 12_000, 1);
-    // Agen is 100% reliable
-    expect(shouldDeliver(order, 2, 0.5)).toBe(true);
+    expect(shouldDeliver(order, 2, 0.5).deliver).toBe(true);
   });
 
-  it("respects supplier reliability", () => {
+  it("marks an unlucky pasar order late without changing the original", () => {
     const order = createPurchaseOrder("ord-001", "pasar", "beras", 10, 10_000, 1);
-    // Pasar is 90% reliable
+    expect(shouldDeliver(order, 1, 0.5).deliver).toBe(true); // random < 0.9 = on time
 
-    // random < 0.9 = on time
-    expect(shouldDeliver(order, 1, 0.5)).toBe(true);
-
-    // random >= 0.9 = late
     const lateOrder = createPurchaseOrder("ord-002", "pasar", "beras", 10, 10_000, 1);
-    expect(shouldDeliver(lateOrder, 1, 0.95)).toBe(false);
-    expect(lateOrder.status).toBe("late");
+    const result = shouldDeliver(lateOrder, 1, 0.95);
+    expect(result.deliver).toBe(false);
+    expect(result.order.status).toBe("late");
+    expect(lateOrder.status).toBe("pending");
   });
 
-  it("returns false for already delivered orders", () => {
-    const order = createPurchaseOrder("ord-001", "agen", "beras", 10, 12_000, 1);
-    order.status = "delivered";
+  it("delivers a late order at the next check, never late twice", () => {
+    const order = createPurchaseOrder("ord-001", "pasar", "beras", 10, 10_000, 1);
+    const late = shouldDeliver(order, 1, 0.95).order;
+    expect(shouldDeliver(late, 2, 0.99).deliver).toBe(true);
+  });
 
-    expect(shouldDeliver(order, 2, 0.5)).toBe(false);
+  it("does not deliver an order already delivered", () => {
+    const order = { ...createPurchaseOrder("ord-001", "agen", "beras", 10, 12_000, 1), status: "delivered" as const };
+    expect(shouldDeliver(order, 2, 0.5).deliver).toBe(false);
   });
 });
 
 describe("deliverOrder (§9 lifecycle)", () => {
-  it("marks order as delivered", () => {
+  it("returns the order marked delivered without changing the original", () => {
     const order = createPurchaseOrder("ord-001", "agen", "beras", 10, 12_000, 1);
-    deliverOrder(order, 2, 90);
+    const { order: delivered } = deliverOrder(order, 2, 90);
 
-    expect(order.status).toBe("delivered");
-    expect(order.deliveredDay).toBe(2);
+    expect(delivered.status).toBe("delivered");
+    expect(delivered.deliveredDay).toBe(2);
+    expect(order.status).toBe("pending");
   });
 
   it("returns batch details with correct qty and cost", () => {
     const order = createPurchaseOrder("ord-001", "agen", "beras", 10, 12_000, 1);
-    const batch = deliverOrder(order, 2, 90);
+    const { batch } = deliverOrder(order, 2, 90);
 
     expect(batch.qty).toBe(10);
     expect(batch.unitCost).toBe(12_000);
@@ -253,7 +253,7 @@ describe("deliverOrder (§9 lifecycle)", () => {
 
   it("calculates expiry day from shelf life", () => {
     const order = createPurchaseOrder("ord-001", "agen", "beras", 10, 12_000, 1);
-    const batch = deliverOrder(order, 2, 90); // 90-day shelf life
+    const { batch } = deliverOrder(order, 2, 90); // 90-day shelf life
 
     expect(batch.expiresDay).toBe(92); // 2 + 90
   });
@@ -261,7 +261,7 @@ describe("deliverOrder (§9 lifecycle)", () => {
   it("applies supplier quality adjustment", () => {
     // Premium supplier: +0.10 quality, but clamped to 1.0
     const order = createPurchaseOrder("ord-001", "premium", "beras", 10, 15_000, 1);
-    const batch = deliverOrder(order, 2, 90);
+    const { batch } = deliverOrder(order, 2, 90);
 
     // 1.0 + 0.10 = 1.10, clamped to 1.0
     expect(batch.quality).toBe(1.0);
@@ -271,21 +271,17 @@ describe("deliverOrder (§9 lifecycle)", () => {
     const order = createPurchaseOrder("ord-001", "pasar", "beras", 10, 10_000, 1);
 
     // +0.05 variance: 1.0 + 0 + 0.05 = 1.05, clamped to 1.0
-    const batchGood = deliverOrder(order, 2, 90, 0.05);
-    expect(batchGood.quality).toBe(1.0);
+    expect(deliverOrder(order, 2, 90, 0.05).batch.quality).toBe(1.0);
 
     // -0.05 variance: 1.0 + 0 - 0.05 = 0.95
     const order2 = createPurchaseOrder("ord-002", "pasar", "beras", 10, 10_000, 1);
-    const batchBad = deliverOrder(order2, 2, 90, -0.05);
-    expect(batchBad.quality).toBeCloseTo(0.95, 10);
+    expect(deliverOrder(order2, 2, 90, -0.05).batch.quality).toBeCloseTo(0.95, 10);
   });
 
   it("clamps quality to 0-1 range", () => {
     const order = createPurchaseOrder("ord-001", "premium", "beras", 10, 15_000, 1);
     // Premium +0.10, variance +0.10 = 1.20, clamped to 1.0
-    const batch = deliverOrder(order, 2, 90, 0.10);
-
-    expect(batch.quality).toBe(1.0);
+    expect(deliverOrder(order, 2, 90, 0.10).batch.quality).toBe(1.0);
   });
 });
 
@@ -311,22 +307,23 @@ describe("generateReorderSuggestions (§9 reorder assistant)", () => {
       es: 5_000,
     };
 
-    const suggestions = generateReorderSuggestions(100, currentStock, basePrices, "agen", 1.15);
+    const suggestions = generateReorderSuggestions({ nasi_goreng: 100 }, currentStock, basePrices, "agen", 1.15);
 
-    expect(suggestions.length).toBeGreaterThan(0);
-
-    // Beras: needs 100 × 1.15 - 5 = 110 kg
-    const beras = suggestions.find((s) => s.ingredientId === "beras");
-    expect(beras).toBeDefined();
-    expect(beras?.recommendedQty).toBeGreaterThan(100);
+    // §9: forecastServings × usagePerServing × safetyFactor − usableStock
+    // beras: 100 × 0.15 kg × 1.15 − 5 = 12.25 kg; telur: 100 × 1 × 1.15 − 20 = 95
+    expect(suggestions.find((s) => s.ingredientId === "beras")?.recommendedQty).toBeCloseTo(12.25, 2);
+    expect(suggestions.find((s) => s.ingredientId === "telur")?.recommendedQty).toBeCloseTo(95, 2);
+    // es_teh is not forecast, so none of its ingredients are suggested
+    expect(suggestions.find((s) => s.ingredientId === "teh")).toBeUndefined();
   });
 
   it("includes supplier and pricing", () => {
     const currentStock = { beras: 0, telur: 0, minyak: 0, bumbu: 0, teh: 0, gula: 0, es: 0 };
     const basePrices = { beras: 12_000, telur: 2_500, minyak: 15_000, bumbu: 8_000, teh: 10_000, gula: 13_000, es: 5_000 };
 
-    const suggestions = generateReorderSuggestions(10, currentStock, basePrices, "agen");
+    const suggestions = generateReorderSuggestions({ nasi_goreng: 10, es_teh: 10 }, currentStock, basePrices, "agen");
 
+    expect(suggestions.length).toBeGreaterThan(0);
     for (const suggestion of suggestions) {
       expect(suggestion.supplier).toBe("agen");
       expect(suggestion.unitPrice).toBeGreaterThan(0);
@@ -338,7 +335,7 @@ describe("generateReorderSuggestions (§9 reorder assistant)", () => {
     const currentStock = { beras: 5, telur: 0, minyak: 0, bumbu: 0, teh: 0, gula: 0, es: 0 };
     const basePrices = { beras: 12_000, telur: 2_500, minyak: 15_000, bumbu: 8_000, teh: 10_000, gula: 13_000, es: 5_000 };
 
-    const suggestions = generateReorderSuggestions(10, currentStock, basePrices, "agen", 1.0);
+    const suggestions = generateReorderSuggestions({ nasi_goreng: 100 }, currentStock, basePrices, "agen", 1.0);
 
     const beras = suggestions.find((s) => s.ingredientId === "beras");
     expect(beras?.projectedStock).toBeGreaterThan(5); // current + recommended
@@ -348,7 +345,7 @@ describe("generateReorderSuggestions (§9 reorder assistant)", () => {
     const currentStock = { beras: 1000, telur: 1000, minyak: 1000, bumbu: 1000, teh: 1000, gula: 1000, es: 1000 };
     const basePrices = { beras: 12_000, telur: 2_500, minyak: 15_000, bumbu: 8_000, teh: 10_000, gula: 13_000, es: 5_000 };
 
-    const suggestions = generateReorderSuggestions(10, currentStock, basePrices, "agen");
+    const suggestions = generateReorderSuggestions({ nasi_goreng: 10, es_teh: 10 }, currentStock, basePrices, "agen");
 
     expect(suggestions).toHaveLength(0);
   });

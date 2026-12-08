@@ -3,7 +3,8 @@
  * T2 MVP: packaging, payment fees, waste, permits.
  */
 
-import type { OrderChannel } from "./data";
+/** How an order is placed or paid; maps to a packaging and a payment-fee rule. */
+export type OrderChannel = "direct" | "takeaway" | "delivery" | "cash" | "card" | "qris";
 
 // ------------------------------------------------------------ types
 
@@ -133,7 +134,7 @@ export function calculatePackagingCost(
   const tierMult = 1 + (branchTier - 1) * 0.1; // +10% per tier
 
   // Quality multiplier
-  const qualityMult: Record<string, number> = {
+  const qualityMult: Record<"basic" | "better" | "best", number> = {
     basic: 1.0,
     better: 1.5,
     best: 2.0,
@@ -145,184 +146,42 @@ export function calculatePackagingCost(
   return Math.round(baseRate * tierMult * qualityMult[quality] * deliveryMult);
 }
 
-/**
- * Calculate payment fee (T2 MVP).
- * Cash: 0%, QRIS: variable by merchant tier, Card: fixed.
- * T2: simplified to per-transaction fee.
- *
- * Order channels map to payment channels:
- * - takeaway, delivery → QRIS (digital payments)
- * - cash → cash
- * - direct → QRIS (direct order)
- */
-export function calculatePaymentFee(
-  channel: OrderChannel,
-  amount: number,
-  merchantTier: number = 1,
-): number {
-  // Map order channel to payment channel
-  const paymentChannel: Record<string, string> = {
-    takeaway: "qris",
-    delivery: "qris",
-    direct: "qris",
-    cash: "cash",
-    card: "card",
-    qris: "qris",
-  };
+// ------------------------------------------------------------ fees and permits (T2 phase 4)
 
-  const mappedChannel = paymentChannel[channel] || "qris";
+/** Business size, from yearly sales (PP 7/2021: micro ≤ Rp2bn, small ≤ Rp15bn, medium above). */
+export type MerchantTier = "mikro" | "kecil" | "menengah";
 
-  // T2 MVP: simplified payment fees
-  switch (mappedChannel) {
-    case "cash":
-      return 0; // Cash has no fee
+/** Game days in a game year: 12 months of 28 days (§4.6). */
+export const GAME_YEAR_DAYS = 336;
 
-    case "qris":
-      // QRIS: 0% for UMI (small) merchants up to Rp500k
-      // Simplified: small fee based on tier
-      const baseFee = 200; // Rp 200 base
-      return Math.round(baseFee * merchantTier);
+/** Yearly sales limits of each tier (Rp). */
+export const TIER_LIMITS: Readonly<Record<Exclude<MerchantTier, "menengah">, number>> = { mikro: 2_000_000_000, kecil: 15_000_000_000 };
 
-    case "card":
-      // Card: fixed fee + percentage
-      const fixedFee = 300; // Rp 300 fixed
-      const percent = 0.02; // 2% of transaction
-      return Math.round(fixedFee + amount * percent);
-
-    default:
-      return 0;
-  }
+/** The chain's tier, from one game day's sales across every branch as a yearly rate. */
+export function merchantTier(chainDayGross: number): MerchantTier {
+  const year = chainDayGross * GAME_YEAR_DAYS;
+  return year <= TIER_LIMITS.mikro ? "mikro" : year <= TIER_LIMITS.kecil ? "kecil" : "menengah";
 }
 
-/**
- * Calculate waste cost (T2 MVP).
- * Waste = spoiled stock + leftover prep + burnt dishes.
- * Cost = wasteQuantity × ingredientCost.
- */
-export function calculateWasteCost(
-  spoiledQty: number,
-  ingredientBasePrice: number,
-  qualityAdjust: number = 1.0,
-): number {
-  // Cost = quantity × base price × quality factor
-  return Math.round(spoiledQty * ingredientBasePrice * qualityAdjust);
-}
+/** Share of guests who pay by QRIS; the rest pay cash, which has no fee (§7). Game estimate. */
+export const QRIS_SHARE = 0.4;
 
 /**
- * Calculate permit cost (T2 MVP).
- * Monthly fee based on business size (branch count, rating).
+ * QRIS merchant discount rate by tier (§7 "payment fees are real": Bank Indonesia, 0% for
+ * micro merchants on bills up to Rp500,000, 0.3% above; 0.7% for larger merchants).
+ * Every guest bill in the game is far under Rp500,000, so a micro merchant pays nothing.
  */
-export function calculatePermitCost(
-  branchCount: number = 1,
-  avgRating: number = 3.0,
-  businessSize: "UMI" | "Kecil" | "Sedang" | "Besar" = "UMI",
-): number {
-  // T2 MVP: simplified permit fees
-  const baseRates: Record<string, number> = {
-    UMI: 50_000, // Rp 50k/month for micro
-    Kecil: 100_000, // Rp 100k
-    Sedang: 250_000, // Rp 250k
-    Besar: 500_000, // Rp 500k
-  };
+export const QRIS_MDR: Readonly<Record<MerchantTier, number>> = { mikro: 0, kecil: 0.007, menengah: 0.007 };
 
-  // Rating bonus (bad rating = lower cost)
-  const ratingMult = 1 + (avgRating - 3) * 0.05; // -5% to +10% based on rating
-
-  const baseRate = baseRates[businessSize] || baseRates["UMI"];
-
-  return Math.round(baseRate * ratingMult * branchCount);
+/** A day's payment fees on a branch's gross sales: the QRIS share at its tier's rate. */
+export function paymentFees(gross: number, tier: MerchantTier): number {
+  return Math.round(gross * QRIS_SHARE * QRIS_MDR[tier]);
 }
 
-// ------------------------------------------------------------ cost summary
+/** Permits and simplified tax per branch per game month, by tier (§7: labelled a game estimate; never a % of sales). */
+export const PERMITS_MONTHLY: Readonly<Record<MerchantTier, number>> = { mikro: 50_000, kecil: 300_000, menengah: 1_000_000 };
 
-/** Daily cost summary (§7). */
-export interface DailyCostSummary {
-  readonly ingredients: number;
-  readonly packaging: number;
-  readonly payment: number;
-  readonly wages: number;
-  readonly rent: number;
-  readonly utilities: number;
-  readonly cleaning: number;
-  readonly maintenance: number;
-  readonly marketing: number;
-  readonly delivery: number;
-  readonly permits: number;
-  readonly total: number;
-}
-
-/**
- * Calculate all daily costs (T2 MVP).
- * Returns summary of all costs for the day statement.
- */
-export function calculateDailyCosts(
-  orders: readonly {
-    readonly channel: OrderChannel;
-    readonly amount: number;
-    readonly hasPackaging: boolean;
-  }[],
-  branch: {
-    readonly branchTier?: number;
-    readonly merchantTier?: number;
-    readonly staffCost?: number;
-    readonly rentPerDay?: number;
-    readonly electricityCost?: number;
-    readonly cleaningCost?: number;
-  },
-  waste: {
-    readonly spoiledQty?: number;
-    readonly ingredientBasePrice?: number;
-  },
-): DailyCostSummary {
-  // Packaging: per takeaway/delivery order
-  const packaging = orders
-    .filter((o) => o.hasPackaging)
-    .reduce((sum, o) => sum + calculatePackagingCost(o.channel, branch.branchTier), 0);
-
-  // Payment fees: per transaction
-  const payment = orders.reduce((sum, o) => sum + calculatePaymentFee(o.channel, o.amount, branch.merchantTier), 0);
-
-  // Wages: per day (fixed rate)
-  const wages = branch.staffCost ?? 0;
-
-  // Rent: per day (accrued from weekly)
-  const rent = branch.rentPerDay ?? 0;
-
-  // Utilities: per day (based on hours open, night lighting)
-  const utilities = branch.electricityCost ?? 0;
-
-  // Cleaning: daily
-  const cleaning = branch.cleaningCost ?? 0;
-
-  // Maintenance: not tracked daily in T2 MVP
-  const maintenance = 0;
-
-  // Marketing: cost of active campaigns (T2: track per campaign)
-  const marketing = 0;
-
-  // Delivery commission: not tracked in T2 MVP
-  const delivery = 0;
-
-  // Permits: monthly, but can show in daily statement (pro-rated)
-  const permits = calculatePermitCost(1, 3.0, "UMI") / 30; // pro-rated
-
-  // Waste: when stock spoils
-  const ingredients = waste.spoiledQty ? calculateWasteCost(waste.spoiledQty, waste.ingredientBasePrice ?? 0) : 0;
-
-  const total = packaging + payment + wages + rent + utilities + cleaning + maintenance + marketing + delivery + permits + ingredients;
-
-  return {
-    ingredients,
-    packaging,
-    payment,
-    wages,
-    rent,
-    utilities,
-    cleaning,
-    maintenance,
-    marketing,
-    delivery,
-    permits,
-    total,
-  };
+/** One branch's permits for one game day (a 28-day month). */
+export function permitsPerDay(tier: MerchantTier): number {
+  return Math.round(PERMITS_MONTHLY[tier] / 28);
 }

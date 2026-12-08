@@ -12,6 +12,7 @@ import type { GoalId } from "@game/tycoon/goals";
 import type { MissionMetric, MissionTier } from "@game/tycoon/missions";
 import type { Bottleneck, ChallengeTier } from "@game/tycoon/rushChallenge";
 import type { Phase, Season } from "@game/tycoon/calendar";
+import type { WeatherType } from "@game/tycoon/weather";
 import type { ReasonCode } from "@game/tycoon/state";
 import type { DecorId, DesignRoom, FinishId, FloorId, FurnitureId, WallId } from "@game/tycoon/designCatalog";
 import type { SpotIssue } from "@game/tycoon/layout";
@@ -70,6 +71,9 @@ interface Strings {
     readonly budgetOver: string;
     readonly sellsFor: string;
     readonly sellsForHere: string;
+    /** A recipe dish's stock on its menu card (§9): servings left, or sold out. */
+    readonly stockLeft: string;
+    readonly soldOutBadge: string;
     /** "{dish}" and "{pct}" placeholders. */
     readonly localSpecialty: string;
     readonly localBadge: string;
@@ -265,6 +269,8 @@ interface Strings {
     readonly ratingChip: string;
     readonly ratingAbout: string;
     readonly turnedAwayPop: string;
+    /** Over a guest who left because their dish and every other one sold out (§9). */
+    readonly soldOutPop: string;
     readonly challengeGoal: string;
     readonly challengeHint: Readonly<Record<Bottleneck, string>>;
     readonly challengePick: string;
@@ -315,8 +321,221 @@ interface Strings {
     readonly summary: string;
     readonly reopen: string;
     readonly special: Readonly<Record<"newYear" | "independence", string>>;
+    /** Weather (§4.8): its name, what it does, today's and tomorrow's line. */
+    readonly weather: Readonly<Record<WeatherType, string>>;
+    readonly effectGuests: string;
+    readonly effectDrinks: string;
+    readonly effectNone: string;
+    readonly weatherToday: string;
+    readonly besok: string;
+    readonly forecastNote: string;
+    /** The closing card's shift stars (§4) and its two buttons (§3.1). */
+    readonly starsLabel: string;
+    readonly starsWhy: Readonly<Record<"all" | "walkouts" | "satisfaction", string>>;
+    readonly starsPoints: string;
+    readonly startNow: string;
+    readonly rest: string;
+    readonly resting: string;
+    /** Stock on the closing card (§9): what ran out today and tonight's order for tomorrow. */
+    readonly soldOut: string;
+    readonly restock: string;
+  };
+  /** The market panel (§5.9 basic): who comes when, what they like, what they pick here. */
+  readonly market: {
+    readonly row: string;
+    readonly open: string;
+    readonly title: string;
+    readonly sub: string;
+    readonly type: Readonly<Record<"ojek" | "office" | "student" | "family" | "tourist" | "vip" | "foodie" | "begadang" | "delivery", string>>;
+    readonly likes: Readonly<Record<"rice" | "noodles" | "drinks" | "soups" | "snacks" | "premium" | "specialty", string>>;
+    readonly line: string;
+    readonly hint: string;
+  };
+  /** The menu board (§8.4): slots, the special, roles and the menu report. */
+  readonly menuBoard: {
+    readonly slots: string;
+    readonly focus: string;
+    readonly special: string;
+    readonly noSpecial: string;
+    readonly onMenu: string;
+    readonly addToMenu: string;
+    readonly full: string;
+    readonly makeSpecial: string;
+    readonly isSpecial: string;
+    readonly role: Readonly<Record<"andalan" | "pelengkap" | "untung" | "cepat" | "penarik", string>>;
+    readonly group: Readonly<Record<"star" | "workhorse" | "puzzle" | "dog", string>>;
+    readonly tip: Readonly<Record<"star" | "workhorse" | "puzzle" | "dog", string>>;
+    readonly line: string;
+    readonly open: string;
+    readonly title: string;
+    readonly sub: string;
+    readonly row: string;
+    readonly soldOutBusy: string;
+    readonly soldOutShort: string;
+    readonly empty: string;
+  };
+  /** Marketing campaigns (§7.4): the Promosi dialog, its row and the closing card's lines. */
+  readonly campaign: {
+    readonly title: string;
+    readonly sub: string;
+    readonly name: Readonly<Record<"spanduk" | "promo_medsos", string>>;
+    readonly note: Readonly<Record<"spanduk" | "promo_medsos", string>>;
+    readonly forecast: string;
+    readonly warn: string;
+    readonly repeat: string;
+    readonly launch: string;
+    readonly running: string;
+    readonly none: string;
+    readonly open: string;
+    readonly viral: string;
+    readonly report: string;
+    readonly tomorrow: string;
+    readonly rules: string;
+  };
+  /** Persiapan's stock order (§9 reorder assistant, §9.1 suppliers) and the emergency buy. */
+  readonly order: {
+    readonly title: string;
+    readonly sub: string;
+    readonly howMuch: string;
+    readonly fromWho: string;
+    readonly level: Readonly<Record<"hemat" | "seimbang" | "aman", { readonly name: string; readonly note: string }>>;
+    readonly supplier: Readonly<Record<"agen" | "pasar", { readonly name: string; readonly note: string }>>;
+    readonly cost: string;
+    readonly tonight: string;
+    readonly note: string;
+    readonly forecast: string;
+    readonly row: string;
+    readonly open: string;
+    readonly emergency: string;
   };
   readonly rush: Readonly<Record<RushId, { readonly title: string; readonly blurb: string }>>;
+  readonly t2Phase2: {
+    readonly prepWindow: {
+      readonly title: string;
+      readonly phaseLabel: string;
+      readonly timeLeft: string;
+      readonly skip: string;
+      readonly weather: string;
+      readonly guestMix: string;
+      readonly guests: string;
+      readonly suggested: string;
+      readonly focus: string;
+      readonly special: string;
+      readonly lateOpen: string;
+      readonly order: string;
+      readonly marketing: string;
+      readonly events: string;
+      readonly none: string;
+      readonly nextDay: string;
+      readonly qty: string;
+      readonly budget: string;
+      readonly tier: string;
+      readonly total: string;
+      readonly phase: Readonly<Record<Phase, string>>;
+    };
+    readonly shiftReport: {
+      readonly title: string;
+      readonly stars: string;
+      readonly starsDesc: string;
+      readonly statement: string;
+      readonly menuReport: string;
+      readonly popularity: string;
+      readonly popularityDesc: string;
+      readonly warnings: string;
+      readonly noWarnings: string;
+    };
+    readonly marketPanel: {
+      readonly title: string;
+      readonly guestMix: string;
+      readonly phase: string;
+      readonly share: string;
+      readonly rival: string;
+      readonly advantage: Readonly<Record<"higher" | "equal" | "lower", string>>;
+    };
+    readonly weather: {
+      readonly title: string;
+      readonly cerah: string;
+      readonly berawan: string;
+      readonly hujanRingan: string;
+      readonly hujanDeras: string;
+      readonly badai: string;
+      readonly gelombangPanas: string;
+      readonly banjir: string;
+      readonly forecast: string;
+      readonly accurate: string;
+      readonly inaccurate: string;
+      readonly effects: string;
+      readonly arrivals: string;
+      readonly coldDrinks: string;
+      readonly takeaway: string;
+      readonly terrace: string;
+      readonly powerCut: string;
+      readonly spoilage: string;
+      readonly counter: string;
+      readonly awning: string;
+      readonly indoor: string;
+      readonly backupPower: string;
+      readonly coldStorage: string;
+    };
+    readonly campaigns: {
+      readonly spanduk: string;
+      readonly spandukDesc: string;
+      readonly promoMedsos: string;
+      readonly promoMedsosDesc: string;
+      readonly promoPembukaan: string;
+      readonly promoPembukaanDesc: string;
+      readonly startCampaign: string;
+      readonly forecast: string;
+      readonly cost: string;
+      readonly extraGuests: string;
+      readonly capacityWarning: string;
+      readonly viralPotential: string;
+    };
+    readonly suppliers: {
+      readonly title: string;
+      readonly pasar: string;
+      readonly pasarDesc: string;
+      readonly agen: string;
+      readonly agenDesc: string;
+      readonly darurat: string;
+      readonly daruratDesc: string;
+      readonly order: string;
+      readonly qty: string;
+      readonly price: string;
+      readonly cost: string;
+      readonly expected: string;
+      readonly delivery: string;
+      readonly sameDay: string;
+      readonly nextDay: string;
+      readonly reliability: string;
+      readonly minOrder: string;
+      readonly noMinOrder: string;
+      readonly orderPlaced: string;
+      readonly pending: string;
+      readonly delivered: string;
+      readonly late: string;
+    };
+    readonly ingredients: {
+      readonly title: string;
+      readonly stock: string;
+      readonly batches: string;
+      readonly expiry: string;
+      readonly quality: string;
+      readonly unused: string;
+      readonly expired: string;
+      readonly lowStock: string;
+      readonly outOfStock: string;
+      readonly reorder: string;
+      readonly recommended: string;
+      readonly cost: string;
+      readonly projected: string;
+      readonly stockoutPolicy: string;
+      readonly stopSelling: string;
+      readonly emergencyBuy: string;
+      readonly substitute: string;
+      readonly limit: string;
+    };
+  };
   readonly board: {
     readonly tabs: Readonly<Record<BoardType, string>>;
     readonly about: Readonly<Record<BoardType, string>>;
@@ -361,6 +580,9 @@ interface Strings {
     readonly rent: string;
     readonly utilities: string;
     readonly cleaning: string;
+    /** §7 cost lines: QRIS fees and permits (a game estimate). */
+    readonly fees: string;
+    readonly permits: string;
     readonly maintenance: string;
     readonly net: string;
     readonly none: string;
@@ -378,6 +600,7 @@ interface Strings {
     readonly loanDelayed: string;
     readonly loanRepaid: string;
     readonly reserveWarn: string;
+    readonly shiftStarsRep: string;
   };
   /** First-time coach marks and the Panduan dialog (gameplay-loop.md §3.7 U8a). */
   readonly coach: {
@@ -456,7 +679,7 @@ interface Strings {
       readonly firstDay: string;
       readonly where: string;
       readonly noSales: string;
-      readonly parts: Readonly<Record<"cogs" | "wages" | "rent" | "other" | "net", string>>;
+      readonly parts: Readonly<Record<"cogs" | "waste" | "marketing" | "wages" | "rent" | "other" | "net", string>>;
       readonly assets: string;
       readonly cash: string;
       readonly debt: string;
@@ -467,6 +690,10 @@ interface Strings {
       readonly loanLine: string;
       readonly details: string;
       readonly warnTitle: string;
+      readonly pinjaman?: {
+        readonly title?: string;
+        readonly comingSoon?: string;
+      };
     };
   };
   readonly design: {
@@ -565,6 +792,8 @@ const id: Strings = {
     budgetOver: "Harga di atas anggaran tamu: {pct}% tamu urung datang. Naikkan rating atau suasana, atau jangan naikkan harga dulu.",
     sellsFor: "Harga {price} · masak {sec} dtk",
     sellsForHere: "Harga di sini {price} · berikutnya {next}",
+    stockLeft: "Stok ±{n} porsi",
+    soldOutBadge: "Habis",
     localSpecialty: "Andalan lokal: {dish} +{pct}%",
     localBadge: "Andalan +{pct}%",
     guestsPerMin: "Tamu per menit",
@@ -772,6 +1001,7 @@ const id: Strings = {
     missionAt: "{title} di {branch}",
     ratingChip: "★ {r}",
     turnedAwayPop: "🚪 Penuh!",
+    soldOutPop: "🚫 {dish} habis",
     challengeGoal: "Layani {n} tamu sebelum ramai selesai, maksimal {w} tamu pergi",
     challengeHint: {
       kitchen: "Dapur akan kewalahan: tambah koki atau alat masak",
@@ -879,6 +1109,9 @@ const id: Strings = {
     noLoan: "Tidak ada pinjaman",
     recovery: "Mode Pemulihan: belanja dikunci sampai kas pulih",
     notInRecovery: "Pinjaman darurat hanya ada saat Mode Pemulihan",
+    campaignRunning: "Masih ada promosi yang berjalan di sini",
+    menuFull: "Slot menu penuh: keluarkan satu menu dulu, atau naikkan level dapur",
+    menuLast: "Menu butuh minimal satu hidangan",
     rescueUsed: "Pinjaman darurat sudah dipakai di pemulihan ini",
     keepOne: "Warung butuh minimal satu, atau koki kehilangan kompor",
   },
@@ -936,6 +1169,110 @@ const id: Strings = {
     summary: "{served} tamu · {money} · {walkouts} pergi",
     reopen: "Buka lagi 06:00",
     special: { newYear: "Tahun Baru", independence: "Hari Kemerdekaan" },
+    weather: {
+      cerah: "Cerah, panas",
+      berawan: "Berawan",
+      hujan_ringan: "Hujan ringan",
+      hujan_deras: "Hujan deras",
+      badai: "Badai petir",
+      gelombang_panas: "Gelombang panas",
+      banjir: "Banjir lokal",
+    },
+    effectGuests: "tamu {pct}",
+    effectDrinks: "minuman es ×{x}",
+    effectNone: "tanpa efek",
+    weatherToday: "Cuaca hari ini: {weather} · {effect}",
+    besok: "Besok: {weather} · {effect}",
+    forecastNote: "Perkiraan, {pct}% tepat",
+    starsLabel: "Bintang shift",
+    starsWhy: { all: "Shift sempurna!", walkouts: "Tamu pergi lebih dari 8%", satisfaction: "Kepuasan tamu di bawah 75" },
+    starsPoints: "+{points} poin Juragan",
+    startNow: "Lanjut",
+    rest: "Istirahat",
+    resting: "Jam berhenti. Ketuk Lanjut kalau sudah siap.",
+    soldOut: "🚫 Habis hari ini: {list}",
+    restock: "🧺 Bahan untuk besok sudah dipesan: {money}",
+  },
+  market: {
+    row: "👥 Sekarang: {list}",
+    open: "Pasar",
+    title: "Tamu di sini",
+    sub: "Siapa yang datang tiap waktu, dan apa yang mereka pilih",
+    type: {
+      ojek: "Ojek & komuter",
+      office: "Pekerja kantor",
+      student: "Pelajar",
+      family: "Keluarga",
+      tourist: "Turis",
+      vip: "Tamu VIP",
+      foodie: "Pecinta kuliner",
+      begadang: "Begadang",
+      delivery: "Pesan antar",
+    },
+    likes: { rice: "nasi", noodles: "mie", drinks: "minuman", soups: "berkuah", snacks: "camilan", premium: "premium", specialty: "khas daerah" },
+    line: "{pct}% · suka {likes} · di sini paling pilih {dish}",
+    hint: "Spanduk menarik lebih banyak pelajar dan ojek. Menu yang cocok dengan tamu tiap waktu laku lebih banyak.",
+  },
+  menuBoard: {
+    slots: "🍽️ Menu di sini: {n}/{slots} slot",
+    focus: " · slot kosong: masak +{pct}%",
+    special: "⭐ Spesial: {dish} (+20% dipilih tamu)",
+    noSpecial: "⭐ Belum ada menu spesial",
+    onMenu: "Di menu ✓",
+    addToMenu: "Masukkan ke menu",
+    full: "Slot menu penuh",
+    makeSpecial: "⭐ Jadikan spesial",
+    isSpecial: "⭐ Spesial",
+    role: { andalan: "Andalan", pelengkap: "Pelengkap", untung: "Pencetak untung", cepat: "Cepat saji", penarik: "Penarik" },
+    group: { star: "Laris & untung", workhorse: "Laris tapi tipis", puzzle: "Untung tapi sepi", dog: "Sepi & tipis" },
+    tip: { star: "pertahankan mutunya", workhorse: "naikkan harga atau hemat bahan", puzzle: "jadikan spesial atau promosikan", dog: "keluarkan dari menu" },
+    line: "🍽️ {group}: {dishes}",
+    open: "Laporan menu",
+    title: "Laporan menu",
+    sub: "Hari ke-{n} di cabang ini",
+    row: "{n} porsi · untung {money}",
+    soldOutBusy: "{dish} habis karena laris",
+    soldOutShort: "{dish} habis karena stok kurang",
+    empty: "Belum ada yang terjual.",
+  },
+  campaign: {
+    title: "Promosi",
+    sub: "Datangkan lebih banyak tamu",
+    name: { spanduk: "Spanduk & brosur", promo_medsos: "Promo medsos" },
+    note: { spanduk: "+15% tamu · 1 hari", promo_medsos: "+25% tamu · 2 hari · kadang viral" },
+    forecast: "≈ +{low}–{high} tamu",
+    warn: "⚠ Warung bakal penuh: ±{n} tamu sehari tak terlayani (antre, pergi)",
+    repeat: "Diulang terlalu cepat: efeknya setengah",
+    launch: "Pasang · {money}",
+    running: "📣 {name} sampai hari ke-{day}",
+    none: "📣 Belum ada promosi",
+    open: "Promosi",
+    viral: "🔥 {name} viral hari ini!",
+    report: "📣 {name} selesai: +{guests} tamu, hasil {money} setelah biaya",
+    tomorrow: "📣 Besok: {name}",
+    rules: "Satu promosi per cabang. Promosi berhenti saat game ditutup.",
+  },
+  order: {
+    title: "Pesanan bahan",
+    sub: "Dipesan tiap malam, datang besok pagi",
+    howMuch: "Berapa banyak",
+    fromWho: "Dari mana",
+    level: {
+      hemat: { name: "Hemat", note: "pas perkiraan, bisa habis" },
+      seimbang: { name: "Seimbang", note: "+15% cadangan" },
+      aman: { name: "Aman", note: "+35%, jarang habis" },
+    },
+    supplier: {
+      agen: { name: "Agen Pak Joko", note: "harga biasa · datang 06:00 · selalu tepat · min. Rp50rb" },
+      pasar: { name: "Pasar", note: "−15% · harga naik-turun ±8% · 1 dari 10 telat 2 jam" },
+    },
+    cost: "≈ {money}",
+    tonight: "Pesanan malam ini: {money}. Ganti pilihan = pesanan diganti.",
+    note: "Kalau tidak diatur, pilihan terakhir dipakai lagi.",
+    forecast: "Perkiraan besok: ±{n} porsi (dari penjualan nyata dan cuaca)",
+    row: "🧺 Bahan besok: {level} · {supplier} · {money}",
+    open: "Atur",
+    emergency: "Beli darurat · {money}",
   },
   rush: {
     malam_minggu: { title: "Malam Minggu", blurb: "Anak muda nongkrong di kafe, ramai sampai larut!" },
@@ -946,6 +1283,137 @@ const id: Strings = {
     car_free_day: { title: "Car Free Day", blurb: "Jalan ditutup, pelari dan pesepeda mampir cari minum!" },
     pulang_sekolah: { title: "Jam pulang sekolah", blurb: "Anak sekolah menyerbu jajanan sepulang kelas." },
     keluarga_besar: { title: "Keluarga besar", blurb: "Rombongan keluarga datang makan malam bersama!" },
+  },
+  t2Phase2: {
+    prepWindow: {
+      title: "Persiapan",
+      phaseLabel: "Fase: {phase}",
+      timeLeft: "Sisa: {time}",
+      skip: "Lewati {time}",
+      weather: "Cuaca",
+      guestMix: "Campuran Tamu",
+      guests: "Tamu",
+      suggested: "Disarankan",
+      focus: "Fokus",
+      special: "Spesial",
+      lateOpen: "Buka telat",
+      order: "Beli Bahan",
+      marketing: "Pemasaran",
+      events: "Acara",
+      none: "Tidak ada",
+      nextDay: "Besok",
+      qty: "{n} porsi",
+      budget: "Anggaran: {money}",
+      tier: "Tier {n}",
+      total: "{count} pesanan",
+      phase: { pagi: "Pagi", siang: "Siang", sore: "Sore", malam: "Malam", larut: "Larut", tutup: "Tutup" },
+    },
+    shiftReport: {
+      title: "Laporan",
+      stars: "Bintang",
+      starsDesc: "3 bintang: pelayanan hebat, 2 bintang: baik, 1 bintang: perlu perbaikan",
+      statement: "Laporan Harian",
+      menuReport: "Laporan Menu",
+      popularity: "Popularitas",
+      popularityDesc: "Dish popularity and suggestions based on guest behavior",
+      warnings: "Peringatan",
+      noWarnings: "Tidak ada peringatan",
+    },
+    marketPanel: {
+      title: "Pasar",
+      guestMix: "Campuran Tamu",
+      phase: "Fase",
+      share: "Saham",
+      rival: "Rival",
+      advantage: {
+        higher: "Lebih baik",
+        equal: "Sama",
+        lower: "Lebih buruk",
+      },
+    },
+    weather: {
+      title: "Cuaca",
+      cerah: "Cerah / Panas",
+      berawan: "Berawan",
+      hujanRingan: "Hujan Ringan",
+      hujanDeras: "Hujan Deras",
+      badai: "Badai Petir",
+      gelombangPanas: "Gelombang Panas",
+      banjir: "Banjir Lokal",
+      forecast: "Prakiraan",
+      accurate: "Akurat",
+      inaccurate: "Tidak akurat",
+      effects: "Efek",
+      arrivals: "Kedatangan",
+      coldDrinks: "Minuman Dingin",
+      takeaway: "Bawa Pulang",
+      terrace: "Teras",
+      powerCut: "Padam Listrik",
+      spoilage: "Kadaluarsa",
+      counter: "Pengaman",
+      awning: "Tenda",
+      indoor: "Indoor",
+      backupPower: "Power Cadangan",
+      coldStorage: "Penyimpanan Dingin",
+    },
+    campaigns: {
+      spanduk: "Spanduk",
+      spandukDesc: "Visibilitas naik +15%, tamu ojek & mahasiswa +30%",
+      promoMedsos: "Promo Medsos",
+      promoMedsosDesc: "Kedatangan naik +25%, mahasiswa +25%, 5% peluang viral",
+      promoPembukaan: "Promo Pembukaan",
+      promoPembukaanDesc: "Harga -15%, konversi tamu pertama +35%",
+      startCampaign: "Mulai Kampanye",
+      forecast: "Prakiraan",
+      cost: "Biaya",
+      extraGuests: "Tamu Tambahan",
+      capacityWarning: "Peringatan Kapasitas",
+      viralPotential: "Potensi Viral",
+    },
+    suppliers: {
+      title: "Pemasok",
+      pasar: "Pasar Tradisional",
+      pasarDesc: "Harga 15% lebih murah, fluktuasi tinggi, 90% keandalan",
+      agen: "Agen / Grosir",
+      agenDesc: "Harga normal, 100% keandalan, pengiriman besok",
+      darurat: "Darurat",
+      daruratDesc: "Harga 60% lebih mahal, pengiriman seketika",
+      order: "Beli",
+      qty: "Jumlah",
+      price: "Harga",
+      cost: "Biaya",
+      expected: "Perkiraan",
+      delivery: "Pengiriman",
+      sameDay: "Hari ini",
+      nextDay: "Besok",
+      reliability: "Keandalan",
+      minOrder: "Min. Pesanan",
+      noMinOrder: "Tidak ada",
+      orderPlaced: "Pesanan ditempatkan",
+      pending: "Menunggu",
+      delivered: "Terkirim",
+      late: "Terlambat",
+    },
+    ingredients: {
+      title: "Bahan",
+      stock: "Stok",
+      batches: "Batch",
+      expiry: "Kadaluarsa",
+      quality: "Kualitas",
+      unused: "Belum dipakai",
+      expired: "Kadaluarsa",
+      lowStock: "Stok rendah",
+      outOfStock: "Habis",
+      reorder: "Pesan Ulang",
+      recommended: "Direkomendasikan",
+      cost: "Biaya",
+      projected: "Perkiraan",
+      stockoutPolicy: "Kebijakan Habis",
+      stopSelling: "Berhenti jual",
+      emergencyBuy: "Beli darurat",
+      substitute: "Ganti bahan",
+      limit: "Batasi porsi",
+    },
   },
   board: {
     tabs: { lifetime: "Terkaya", speed: "Tercepat Lv 10", weekly: "Minggu ini" },
@@ -995,6 +1463,8 @@ const id: Strings = {
     rent: "Sewa",
     utilities: "Listrik, air & gas",
     cleaning: "Kebersihan",
+    fees: "Biaya QRIS",
+    permits: "Izin & pajak (perkiraan)",
     maintenance: "Perawatan peralatan",
     net: "Laba bersih",
     none: "Laporan pertama keluar saat warung tutup pukul 02:00.",
@@ -1012,6 +1482,7 @@ const id: Strings = {
     loanDelayed: "Kas kurang, cicilan {money} ditunda seminggu.",
     loanRepaid: "Utang keluarga lunas!",
     reserveWarn: "Memakai cadangan modal kerja: sisa kas di bawah biaya 2 hari",
+    shiftStarsRep: "Bintang: {points} poin",
   },
   coach: {
     tips: {
@@ -1105,7 +1576,7 @@ const id: Strings = {
       firstDay: "Hari pertama",
       where: "Ke mana uang penjualan hari ini",
       noSales: "Belum ada penjualan hari ini.",
-      parts: { cogs: "Bahan", wages: "Gaji", rent: "Sewa", other: "Lainnya", net: "Laba" },
+      parts: { cogs: "Bahan", waste: "Bahan basi", marketing: "Promosi", wages: "Gaji", rent: "Sewa", other: "Lainnya", net: "Laba" },
       assets: "Aset",
       cash: "Kas",
       debt: "Utang",
@@ -1116,6 +1587,10 @@ const id: Strings = {
       loanLine: "Cicilan {money} hari Minggu · sisa utang {left}",
       details: "Rincian",
       warnTitle: "Perlu perhatian",
+      pinjaman: {
+        title: "Pinjaman",
+        comingSoon: "Fitur pinjaman akan tersedia segera.",
+      },
     },
   },
   design: {
@@ -1249,6 +1724,8 @@ const en: Strings = {
     budgetOver: "Prices are above the guests' budget: {pct}% of guests stay away. Raise the rating or the ambience, or hold prices for now.",
     sellsFor: "Sells for {price} · cooks in {sec}s",
     sellsForHere: "Sells for {price} here · next {next}",
+    stockLeft: "Stock ≈{n} servings",
+    soldOutBadge: "Sold out",
     localSpecialty: "Local favourite: {dish} +{pct}%",
     localBadge: "Local +{pct}%",
     guestsPerMin: "Guests per minute",
@@ -1456,6 +1933,7 @@ const en: Strings = {
     missionAt: "{title} at {branch}",
     ratingChip: "★ {r}",
     turnedAwayPop: "🚪 Full!",
+    soldOutPop: "🚫 {dish} sold out",
     challengeGoal: "Serve {n} guests before the rush ends, with at most {w} walk-outs",
     challengeHint: {
       kitchen: "The kitchen will overflow: add chefs or tools",
@@ -1563,6 +2041,9 @@ const en: Strings = {
     noLoan: "There is no loan",
     recovery: "Recovery mode: spending is locked until cash recovers",
     notInRecovery: "A rescue loan is only offered in recovery mode",
+    campaignRunning: "A campaign is already running here",
+    menuFull: "The menu slots are full: take a dish off, or raise the kitchen level",
+    menuLast: "The menu needs at least one dish",
     rescueUsed: "The rescue loan has already been used in this recovery",
     keepOne: "The warung needs at least one, or a cook would lose their stove",
   },
@@ -1620,6 +2101,110 @@ const en: Strings = {
     summary: "{served} guests · {money} · {walkouts} walk-outs",
     reopen: "Opens again at 06:00",
     special: { newYear: "New Year", independence: "Independence Day" },
+    weather: {
+      cerah: "Clear and hot",
+      berawan: "Cloudy",
+      hujan_ringan: "Light rain",
+      hujan_deras: "Heavy rain",
+      badai: "Thunderstorm",
+      gelombang_panas: "Heatwave",
+      banjir: "Local flood",
+    },
+    effectGuests: "guests {pct}",
+    effectDrinks: "iced drinks ×{x}",
+    effectNone: "no effect",
+    weatherToday: "Weather today: {weather} · {effect}",
+    besok: "Tomorrow: {weather} · {effect}",
+    forecastNote: "Forecast, {pct}% right",
+    starsLabel: "Shift stars",
+    starsWhy: { all: "A perfect shift!", walkouts: "More than 8% of guests walked out", satisfaction: "Guest satisfaction under 75" },
+    starsPoints: "+{points} Juragan points",
+    startNow: "Continue",
+    rest: "Rest",
+    resting: "The clock is stopped. Tap Continue when you're ready.",
+    soldOut: "🚫 Sold out today: {list}",
+    restock: "🧺 Tomorrow's ingredients ordered: {money}",
+  },
+  market: {
+    row: "👥 Now: {list}",
+    open: "Market",
+    title: "Guests here",
+    sub: "Who comes at each time, and what they pick",
+    type: {
+      ojek: "Ojek & commuters",
+      office: "Office workers",
+      student: "Students",
+      family: "Families",
+      tourist: "Tourists",
+      vip: "VIP guests",
+      foodie: "Food lovers",
+      begadang: "Night owls",
+      delivery: "Delivery",
+    },
+    likes: { rice: "rice", noodles: "noodles", drinks: "drinks", soups: "soups", snacks: "snacks", premium: "premium", specialty: "local dishes" },
+    line: "{pct}% · likes {likes} · picks {dish} most here",
+    hint: "Banners bring more students and ojek. A menu that fits each time's guests sells more.",
+  },
+  menuBoard: {
+    slots: "🍽️ Menu here: {n}/{slots} slots",
+    focus: " · empty slots: cooking +{pct}%",
+    special: "⭐ Special: {dish} (+20% chosen)",
+    noSpecial: "⭐ No special yet",
+    onMenu: "On the menu ✓",
+    addToMenu: "Put on the menu",
+    full: "Menu slots full",
+    makeSpecial: "⭐ Make it the special",
+    isSpecial: "⭐ Special",
+    role: { andalan: "Signature", pelengkap: "Side", untung: "Profit maker", cepat: "Fast seller", penarik: "Crowd puller" },
+    group: { star: "Popular & profitable", workhorse: "Popular, thin margin", puzzle: "Profitable, quiet", dog: "Quiet & thin" },
+    tip: { star: "keep its quality", workhorse: "raise its price or cut its cost", puzzle: "make it the special or promote it", dog: "take it off the menu" },
+    line: "🍽️ {group}: {dishes}",
+    open: "Menu report",
+    title: "Menu report",
+    sub: "Day {n} at this branch",
+    row: "{n} servings · {money} profit",
+    soldOutBusy: "{dish} sold out from strong demand",
+    soldOutShort: "{dish} sold out from short stock",
+    empty: "Nothing sold yet.",
+  },
+  campaign: {
+    title: "Marketing",
+    sub: "Bring in more guests",
+    name: { spanduk: "Banner & flyers", promo_medsos: "Social media promo" },
+    note: { spanduk: "+15% guests · 1 day", promo_medsos: "+25% guests · 2 days · may go viral" },
+    forecast: "≈ +{low}–{high} guests",
+    warn: "⚠ The warung will be full: ≈{n} guests a day it can't serve (queues, walk-outs)",
+    repeat: "Repeated too soon: half the effect",
+    launch: "Launch · {money}",
+    running: "📣 {name} until day {day}",
+    none: "📣 No campaign running",
+    open: "Marketing",
+    viral: "🔥 {name} went viral today!",
+    report: "📣 {name} done: +{guests} guests, {money} after its cost",
+    tomorrow: "📣 Tomorrow: {name}",
+    rules: "One campaign per branch. Campaigns pause while the game is closed.",
+  },
+  order: {
+    title: "Ingredient order",
+    sub: "Ordered each night, arrives next morning",
+    howMuch: "How much",
+    fromWho: "From whom",
+    level: {
+      hemat: { name: "Lean", note: "just the forecast, may sell out" },
+      seimbang: { name: "Balanced", note: "+15% spare" },
+      aman: { name: "Safe", note: "+35%, rarely sells out" },
+    },
+    supplier: {
+      agen: { name: "Pak Joko's wholesale", note: "normal price · arrives 06:00 · always on time · min. Rp50k" },
+      pasar: { name: "Market", note: "−15% · price moves ±8% · 1 in 10 is 2 hours late" },
+    },
+    cost: "≈ {money}",
+    tonight: "Tonight's order: {money}. Changing it replaces the order.",
+    note: "If you don't change it, the last choice is used again.",
+    forecast: "Tomorrow's forecast: ≈{n} servings (from real sales and the weather)",
+    row: "🧺 Tomorrow's stock: {level} · {supplier} · {money}",
+    open: "Change",
+    emergency: "Emergency buy · {money}",
   },
   rush: {
     malam_minggu: { title: "Saturday night", blurb: "Young crowds hang out at the cafés until late!" },
@@ -1630,6 +2215,137 @@ const en: Strings = {
     car_free_day: { title: "Car Free Day", blurb: "The road is closed; joggers and cyclists drop in for a drink!" },
     pulang_sekolah: { title: "After school", blurb: "Students swarm in for snacks after class." },
     keluarga_besar: { title: "Big family", blurb: "Whole families arrive for dinner together!" },
+  },
+  t2Phase2: {
+    prepWindow: {
+      title: "Prep",
+      phaseLabel: "Phase: {phase}",
+      timeLeft: "Left: {time}",
+      skip: "Skip {time}",
+      weather: "Weather",
+      guestMix: "Guest Mix",
+      guests: "Guests",
+      suggested: "Suggested",
+      focus: "Focus",
+      special: "Special",
+      lateOpen: "Late open",
+      order: "Order",
+      marketing: "Marketing",
+      events: "Events",
+      none: "None",
+      nextDay: "Next Day",
+      qty: "{n} qty",
+      budget: "Budget: {money}",
+      tier: "Tier {n}",
+      total: "{count} orders",
+      phase: { pagi: "Morning", siang: "Midday", sore: "Afternoon", malam: "Night", larut: "Late night", tutup: "Closed" },
+    },
+    shiftReport: {
+      title: "Report",
+      stars: "Stars",
+      starsDesc: "3 stars: great service, 2 stars: good, 1 star: needs improvement",
+      statement: "Daily Statement",
+      menuReport: "Menu Report",
+      popularity: "Popularity",
+      popularityDesc: "Dish popularity and suggestions based on guest behavior",
+      warnings: "Warnings",
+      noWarnings: "No warnings",
+    },
+    marketPanel: {
+      title: "Market",
+      guestMix: "Guest Mix",
+      phase: "Phase",
+      share: "Share",
+      rival: "Rival",
+      advantage: {
+        higher: "Higher",
+        equal: "Equal",
+        lower: "Lower",
+      },
+    },
+    weather: {
+      title: "Weather",
+      cerah: "Clear / Hot",
+      berawan: "Cloudy",
+      hujanRingan: "Light Rain",
+      hujanDeras: "Heavy Rain",
+      badai: "Thunderstorm",
+      gelombangPanas: "Heatwave",
+      banjir: "Local Flood",
+      forecast: "Forecast",
+      accurate: "Accurate",
+      inaccurate: "Inaccurate",
+      effects: "Effects",
+      arrivals: "Arrivals",
+      coldDrinks: "Cold Drinks",
+      takeaway: "Takeaway",
+      terrace: "Terrace",
+      powerCut: "Power Cut",
+      spoilage: "Spoilage",
+      counter: "Counter",
+      awning: "Awning",
+      indoor: "Indoor",
+      backupPower: "Backup Power",
+      coldStorage: "Cold Storage",
+    },
+    campaigns: {
+      spanduk: "Banner",
+      spandukDesc: "Visibility +15%, ojek & student guests +30%",
+      promoMedsos: "Social Media Promo",
+      promoMedsosDesc: "Traffic +25%, student guests +25%, 5% viral chance",
+      promoPembukaan: "Opening Promo",
+      promoPembukaanDesc: "Prices -15%, +35 first-visit conversion",
+      startCampaign: "Start Campaign",
+      forecast: "Forecast",
+      cost: "Cost",
+      extraGuests: "Extra Guests",
+      capacityWarning: "Capacity Warning",
+      viralPotential: "Viral Potential",
+    },
+    suppliers: {
+      title: "Suppliers",
+      pasar: "Traditional Market",
+      pasarDesc: "15% cheaper, high volatility, 90% reliability",
+      agen: "Wholesaler (Pak Joko)",
+      agenDesc: "Base price, 100% reliable, next-day delivery",
+      darurat: "Emergency",
+      daruratDesc: "60% premium, same-phase delivery",
+      order: "Order",
+      qty: "Qty",
+      price: "Price",
+      cost: "Cost",
+      expected: "Expected",
+      delivery: "Delivery",
+      sameDay: "Same day",
+      nextDay: "Next day",
+      reliability: "Reliability",
+      minOrder: "Min Order",
+      noMinOrder: "None",
+      orderPlaced: "Order placed",
+      pending: "Pending",
+      delivered: "Delivered",
+      late: "Late",
+    },
+    ingredients: {
+      title: "Ingredients",
+      stock: "Stock",
+      batches: "Batches",
+      expiry: "Expiry",
+      quality: "Quality",
+      unused: "Unused",
+      expired: "Expired",
+      lowStock: "Low stock",
+      outOfStock: "Out of stock",
+      reorder: "Reorder",
+      recommended: "Recommended",
+      cost: "Cost",
+      projected: "Projected",
+      stockoutPolicy: "Stockout Policy",
+      stopSelling: "Stop selling",
+      emergencyBuy: "Emergency buy",
+      substitute: "Substitute",
+      limit: "Limit portions",
+    },
   },
   board: {
     tabs: { lifetime: "Richest", speed: "Fastest to Lv 10", weekly: "This week" },
@@ -1679,6 +2395,8 @@ const en: Strings = {
     rent: "Rent",
     utilities: "Power, water & gas",
     cleaning: "Cleaning",
+    fees: "QRIS fees",
+    permits: "Permits & tax (estimate)",
     maintenance: "Equipment upkeep",
     net: "Net profit",
     none: "The first statement comes when the warung closes at 02:00.",
@@ -1696,6 +2414,7 @@ const en: Strings = {
     loanDelayed: "Cash is short: the {money} installment moves a week.",
     loanRepaid: "The family loan is paid off!",
     reserveWarn: "Dips into working capital: cash left would cover under 2 days of costs",
+    shiftStarsRep: "Stars: {points} points",
   },
   coach: {
     tips: {
@@ -1789,7 +2508,7 @@ const en: Strings = {
       firstDay: "First day",
       where: "Where today's sales went",
       noSales: "No sales yet today.",
-      parts: { cogs: "Ingredients", wages: "Wages", rent: "Rent", other: "Other", net: "Profit" },
+      parts: { cogs: "Ingredients", waste: "Spoiled stock", marketing: "Marketing", wages: "Wages", rent: "Rent", other: "Other", net: "Profit" },
       assets: "Assets",
       cash: "Cash",
       debt: "Debt",
@@ -1800,6 +2519,10 @@ const en: Strings = {
       loanLine: "Installment {money} on Minggu · {left} still owed",
       details: "Details",
       warnTitle: "Needs attention",
+      pinjaman: {
+        title: "Loans",
+        comingSoon: "Loan features coming soon.",
+      },
     },
   },
   design: {

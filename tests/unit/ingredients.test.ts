@@ -137,9 +137,9 @@ describe("sortBatchesFEFO (§9 FEFO policy)", () => {
     ];
 
     const sorted = sortBatchesFEFO(batches);
-    expect(sorted[0].expiresDay).toBe(10);
-    expect(sorted[1].expiresDay).toBe(20);
-    expect(sorted[2].expiresDay).toBe(30);
+    expect(sorted[0]?.expiresDay).toBe(10);
+    expect(sorted[1]?.expiresDay).toBe(20);
+    expect(sorted[2]?.expiresDay).toBe(30);
   });
 
   it("does not mutate original array", () => {
@@ -425,6 +425,19 @@ describe("consumeIngredients (§9 FEFO consumption)", () => {
     expect(berasAfter?.quantity).toBeCloseTo(10 - 0.15, 10); // 9.85 kg left
   });
 
+  it("leaves the caller's batches unchanged", () => {
+    const batches: StockBatch[] = [
+      { ingredientId: "beras", quantity: 10, quality: 1.0, receivedDay: 1, expiresDay: 91, storageType: "kering", unitCost: 12_000 },
+      { ingredientId: "telur", quantity: 50, quality: 1.0, receivedDay: 1, expiresDay: 22, storageType: "dingin", unitCost: 2_500 },
+      { ingredientId: "minyak", quantity: 2, quality: 1.0, receivedDay: 1, expiresDay: 181, storageType: "kering", unitCost: 15_000 },
+      { ingredientId: "bumbu", quantity: 5, quality: 1.0, receivedDay: 1, expiresDay: 61, storageType: "kering", unitCost: 8_000 },
+    ];
+
+    consumeIngredients("nasi_goreng", batches, 1);
+
+    expect(batches.map((b) => b.quantity)).toEqual([10, 50, 2, 5]);
+  });
+
   it("fails when ingredients insufficient", () => {
     const batches: StockBatch[] = [
       { ingredientId: "beras", quantity: 0.1, quality: 1.0, receivedDay: 1, expiresDay: 91, storageType: "kering", unitCost: 12_000 },
@@ -567,7 +580,7 @@ describe("Branch integration (§9 T2 MVP)", () => {
 
       const stock = getBranchStock(branch);
       expect(stock).toHaveLength(1);
-      expect(stock[0].ingredientId).toBe("beras");
+      expect(stock[0]?.ingredientId).toBe("beras");
     });
 
     it("returns empty array when no stock", () => {
@@ -604,7 +617,7 @@ describe("Branch integration (§9 T2 MVP)", () => {
       const updated = updateBranchStock(branch, newBatches);
 
       expect(updated.stock).toHaveLength(1);
-      expect(updated.stock?.[0].ingredientId).toBe("telur");
+      expect(updated.stock?.[0]?.ingredientId).toBe("telur");
       expect(updated.lots).toBe(1); // other fields preserved
     });
 

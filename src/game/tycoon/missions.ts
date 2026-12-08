@@ -12,6 +12,7 @@ import { BRANCHES, BRANCH_BY_ID, DISH_BY_ID, type BranchId, type DishId } from "
 import { branchParams, seatCounts, throughput, unlockedDishes } from "./economy";
 import { TIP_CHANCE, TIP_MULT, dayKey, daysBetween, eraCash } from "./progression";
 import { addPoints, earn, eraOf, fail, totalIncomePerMin, type ActionResult, type GameState } from "./state";
+import { seeded } from "./seeded";
 
 export type MissionTier = "mudah" | "sedang" | "sulit";
 export type MissionKind = "service" | "money" | "collection" | "growth";
@@ -115,19 +116,6 @@ function nice(n: number): number {
   return Math.round(n / p) * p;
 }
 
-/** FNV-1a string hash and mulberry32, so a player and a date always give the same set. */
-function seeded(key: string): () => number {
-  let h = 2166136261;
-  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
-  let a = h >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 function shuffle<T>(xs: readonly T[], rand: () => number): T[] {
   const a = [...xs];

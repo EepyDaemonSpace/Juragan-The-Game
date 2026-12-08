@@ -5,11 +5,12 @@ import { describe, expect, it } from "vitest";
 import {
   COSTS,
   calculatePackagingCost,
-  calculatePaymentFee,
-  calculateWasteCost,
-  calculatePermitCost,
-  calculateDailyCosts,
-  type DailyCostSummary,
+  GAME_YEAR_DAYS,
+  PERMITS_MONTHLY,
+  QRIS_SHARE,
+  merchantTier,
+  paymentFees,
+  permitsPerDay,
 } from "@game/tycoon/costs";
 
 describe("COSTS definitions (§7 running-cost table)", () => {
@@ -91,150 +92,25 @@ describe("calculatePackagingCost (T2 MVP)", () => {
   });
 });
 
-describe("calculatePaymentFee (T2 MVP)", () => {
-  it("cash has no fee", () => {
-    expect(calculatePaymentFee("cash", 10_000, 1)).toBe(0);
-  });
-
-  it("QRIS has small fee", () => {
-    const fee1 = calculatePaymentFee("qris", 10_000, 1);
-    const fee2 = calculatePaymentFee("qris", 10_000, 2);
-    const fee3 = calculatePaymentFee("qris", 10_000, 3);
-
-    expect(fee1).toBe(200);
-    expect(fee2).toBe(400);
-    expect(fee3).toBe(600);
-  });
-
-  it("card has fixed fee + percentage", () => {
-    const fee1 = calculatePaymentFee("card", 10_000, 1);
-    // 300 fixed + 10000 × 0.02 = 500
-    expect(fee1).toBe(500);
-
-    const fee2 = calculatePaymentFee("card", 50_000, 1);
-    // 300 fixed + 50000 × 0.02 = 1300
-    expect(fee2).toBe(1300);
+describe("merchant tier (§7, PP 7/2021)", () => {
+  it("is micro up to Rp2bn a year, small up to Rp15bn, then medium", () => {
+    expect(merchantTier(2_000_000_000 / GAME_YEAR_DAYS)).toBe("mikro");
+    expect(merchantTier(2_000_000_001 / GAME_YEAR_DAYS)).toBe("kecil");
+    expect(merchantTier(15_000_000_001 / GAME_YEAR_DAYS)).toBe("menengah");
   });
 });
 
-describe("calculateWasteCost (T2 MVP)", () => {
-  it("cost = quantity × base price", () => {
-    const cost = calculateWasteCost(100, 12_000);
-    expect(cost).toBe(1_200_000);
-  });
-
-  it("applies quality adjust", () => {
-    const base = calculateWasteCost(100, 12_000, 1.0);
-    const better = calculateWasteCost(100, 12_000, 1.2);
-    const worse = calculateWasteCost(100, 12_000, 0.8);
-
-    expect(better).toBeGreaterThan(base);
-    expect(worse).toBeLessThan(base);
-  });
-
-  it("returns 0 when no spoilage", () => {
-    expect(calculateWasteCost(0, 12_000)).toBe(0);
+describe("paymentFees (§7: real QRIS rates)", () => {
+  it("a micro merchant pays nothing; a larger one 0.7% on the QRIS share", () => {
+    expect(paymentFees(1_000_000, "mikro")).toBe(0);
+    expect(paymentFees(1_000_000, "kecil")).toBe(Math.round(1_000_000 * QRIS_SHARE * 0.007));
   });
 });
 
-describe("calculatePermitCost (T2 MVP)", () => {
-  it("UMI business costs 50k/month", () => {
-    const cost = calculatePermitCost(1, 3.0, "UMI");
-    expect(cost).toBe(50_000);
-  });
-
-  it("higher tier businesses cost more", () => {
-    const umi = calculatePermitCost(1, 3.0, "UMI");
-    const kecil = calculatePermitCost(1, 3.0, "Kecil");
-    const sedang = calculatePermitCost(1, 3.0, "Sedang");
-    const besar = calculatePermitCost(1, 3.0, "Besar");
-
-    expect(kecil).toBeGreaterThan(umi);
-    expect(sedang).toBeGreaterThan(kecil);
-    expect(besar).toBeGreaterThan(sedang);
-  });
-
-  it("rating affects cost", () => {
-    const lowRating = calculatePermitCost(1, 2.0, "UMI");
-    const highRating = calculatePermitCost(1, 4.0, "UMI");
-
-    // Rating formula: 1 + (rating - 3) * 0.05
-    // rating 2.0: 1 + (2-3)*0.05 = 0.95 → 47500
-    // rating 4.0: 1 + (4-3)*0.05 = 1.05 → 52500
-    // So high rating = higher cost (not lower as I thought)
-    expect(highRating).toBeGreaterThan(lowRating);
-  });
-
-  it("pro-rates for daily display", () => {
-    const monthly = calculatePermitCost(1, 3.0, "UMI");
-    const daily = monthly / 30;
-    expect(daily).toBeCloseTo(1666.67, 0);
-  });
-});
-
-describe("calculateDailyCosts (§7)", () => {
-  const orders = [
-    { channel: "cash" as const, amount: 15_000, hasPackaging: false },
-    { channel: "takeaway" as const, amount: 25_000, hasPackaging: true },
-    { channel: "delivery" as const, amount: 30_000, hasPackaging: true },
-  ];
-
-  const branch = {
-    branchTier: 1,
-    merchantTier: 1,
-    staffCost: 100_000,
-    rentPerDay: 20_000,
-    electricityCost: 50_000,
-    cleaningCost: 10_000,
-  };
-
-  const waste = {
-    spoiledQty: 0,
-    ingredientBasePrice: 0,
-  };
-
-  it("sums all cost categories", () => {
-    const summary = calculateDailyCosts(orders, branch, waste);
-
-    // Payment for cash is 0, but takeaway/delivery use QRIS
-    expect(summary.payment).toBe(400); // 200 + 200 for QRIS
-    expect(summary.wages).toBe(branch.staffCost);
-    expect(summary.rent).toBe(branch.rentPerDay);
-    expect(summary.utilities).toBe(branch.electricityCost);
-    expect(summary.cleaning).toBe(branch.cleaningCost);
-  });
-
-  it("includes packaging costs", () => {
-    const summary = calculateDailyCosts(orders, branch, waste);
-
-    // Takeaway: 500, Delivery: 600 (1.2×)
-    // Total: 1100
-    expect(summary.packaging).toBe(1100);
-  });
-
-  it("sums to total", () => {
-    const summary = calculateDailyCosts(orders, branch, waste);
-
-    const expectedTotal = summary.packaging + summary.payment + summary.wages + summary.rent + summary.utilities + summary.cleaning + summary.maintenance + summary.marketing + summary.delivery + summary.permits + summary.ingredients;
-    expect(summary.total).toBe(expectedTotal);
-  });
-
-  it("handles waste cost", () => {
-    const wasteData = {
-      spoiledQty: 100,
-      ingredientBasePrice: 12_000,
-    };
-
-    const summary = calculateDailyCosts(orders, branch, wasteData);
-
-    expect(summary.ingredients).toBe(1_200_000);
-  });
-
-  it("returns 0 when no orders", () => {
-    const summary = calculateDailyCosts([], branch, waste);
-
-    expect(summary.packaging).toBe(0);
-    expect(summary.payment).toBe(0);
-    expect(summary.total).toBeGreaterThan(0); // still has wages, rent, utilities
+describe("permitsPerDay (§7 game estimate)", () => {
+  it("is the tier's monthly amount spread over a 28-day month, growing with size", () => {
+    expect(permitsPerDay("mikro")).toBe(Math.round(PERMITS_MONTHLY.mikro / 28));
+    expect(permitsPerDay("kecil")).toBeGreaterThan(permitsPerDay("mikro"));
+    expect(permitsPerDay("menengah")).toBeGreaterThan(permitsPerDay("kecil"));
   });
 });

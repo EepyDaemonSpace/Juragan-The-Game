@@ -6,7 +6,6 @@ import {
   calculateGuestMix,
   calculateRivalComparison,
   buildMarketPanelData,
-  type PhaseGuestMix,
 } from "@game/tycoon/marketPanel";
 
 describe("calculateGuestMix (§5.9 basic T2)", () => {
@@ -21,7 +20,7 @@ describe("calculateGuestMix (§5.9 basic T2)", () => {
   it("each phase has shares that sum to 1.0", () => {
     const mix = calculateGuestMix();
 
-    for (const { phase, shares } of mix) {
+    for (const { shares } of mix) {
       const total = Object.values(shares).reduce((s, v) => s + (v ?? 0), 0);
       expect(total).toBeCloseTo(1.0, 10);
     }

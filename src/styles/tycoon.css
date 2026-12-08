@@ -5585,6 +5585,296 @@ body {
   animation: none;
 }
 
+/* the closing card's shift: stars, tomorrow's weather, Lanjut / Istirahat (§4, §3.1) */
+.hud-day__stars,
+.hud-day__besok,
+.hud-day__resting {
+  display: grid;
+  gap: 0.0625rem;
+  margin: 0.25rem 0 0;
+  font-size: 0.75rem;
+}
+
+.hud-day__pips {
+  font-size: 1rem;
+  letter-spacing: 0.125rem;
+  color: #a86b00;
+}
+
+.hud-day__besok b {
+  font-weight: 800;
+}
+
+.hud-day__actions {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0.375rem 0 0.125rem;
+  /* the card lets taps through to the restaurant; its buttons take them */
+  pointer-events: auto;
+}
+
+.hud-day__actions .btn {
+  min-height: 2.75rem;
+}
+
+.hud-day__soldout,
+.hud-day__restock {
+  margin: 0.125rem 0 0;
+  font-size: 0.75rem;
+}
+
+.hud-day__soldout {
+  font-weight: 800;
+  color: #8a1d16;
+}
+
+/* tonight's stock order and its Persiapan dialog (§9) */
+.hud-order-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0.25rem 0 0;
+  font-size: 0.75rem;
+}
+
+.hud-order-row__btn {
+  flex: none;
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+  /* inside the closing card, which lets taps through */
+  pointer-events: auto;
+}
+
+.hud-order-card {
+  margin: 0 0 0.5rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 0.75rem;
+  background: #fff8e8;
+}
+
+.hud-order__opts {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.hud-order__opt {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid rgb(38 35 47 / 0.12);
+  border-radius: 0.75rem;
+  background: #fff;
+  color: var(--hud-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.hud-order__opt small {
+  grid-column: 1;
+  color: var(--t-ink-soft);
+}
+
+.hud-order__opt span {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-order__opt.is-on {
+  border-color: #d89b00;
+  background: #fff4d6;
+}
+
+.hud-order__opt.is-on b::before {
+  content: "✓ ";
+}
+
+.hud-card__rescue {
+  width: 100%;
+  min-height: 2.75rem;
+  margin: 0.25rem 0;
+}
+
+/* marketing campaigns (§7.4) */
+.hud-campaign__cards {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.hud-campaign__card {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.75rem;
+  background: #fff;
+  box-shadow: inset 0 0 0 2px rgb(38 35 47 / 0.08);
+}
+
+.hud-campaign__card small {
+  color: var(--t-ink-soft);
+}
+
+.hud-campaign__forecast {
+  margin: 0;
+  font-weight: 800;
+}
+
+.hud-campaign__warn,
+.hud-campaign__weak {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #8a5a00;
+}
+
+.hud-campaign__card .btn {
+  min-height: 2.75rem;
+}
+
+.hud-day__campaign {
+  margin: 0.125rem 0 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.hud-day__campaign.is-profit {
+  color: #1d7a45;
+}
+
+.hud-day__campaign.is-loss {
+  color: #8a1d16;
+}
+
+/* the menu board (§8.4): slots, the special, on-menu toggles, roles, the report */
+.hud-menu-board span {
+  white-space: pre-line;
+}
+
+.hud-menu-board {
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.hud-card__role {
+  padding: 0.0625rem 0.375rem;
+  border-radius: 999px;
+  background: #ece8fb;
+  color: #3f2f86;
+  font-size: 0.6875rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.hud-card__menu {
+  display: flex;
+  gap: 0.375rem;
+  margin: 0.25rem 0;
+}
+
+.hud-card__menu .btn {
+  flex: 1;
+  min-height: 2.75rem;
+}
+
+.hud-card__menu .btn.is-on {
+  background: #fff4d6;
+  color: var(--hud-ink);
+  text-shadow: none;
+  box-shadow: inset 0 0 0 2px #d89b00;
+}
+
+.hud-card.is-off-menu {
+  opacity: 0.72;
+}
+
+.hud-report__list {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hud-report__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.75rem;
+  background: #fff;
+  border-left: 0.375rem solid #c9c3d6;
+}
+
+.hud-report__row span {
+  display: grid;
+}
+
+.hud-report__row small {
+  color: var(--t-ink-soft);
+}
+
+.hud-report__group {
+  text-align: right;
+}
+
+.hud-report__row--star { border-left-color: #1d7a45; }
+.hud-report__row--workhorse { border-left-color: #d89b00; }
+.hud-report__row--puzzle { border-left-color: #3f6fd6; }
+.hud-report__row--dog { border-left-color: #b3261e; }
+
+/* the basic market panel (§5.9) */
+.hud-market__list {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hud-market__list li {
+  display: grid;
+}
+
+.hud-market__list small {
+  color: var(--t-ink-soft);
+}
+
+.hud-market section.is-now {
+  box-shadow: inset 0 0 0 2px #d89b00;
+}
+
+/* a recipe dish's stock on its menu card (§9) */
+.hud-card__stock {
+  padding: 0.0625rem 0.375rem;
+  border-radius: 999px;
+  background: #eef4e8;
+  color: #2f5d1e;
+  font-size: 0.6875rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.hud-card__stock.is-out {
+  background: #fde2df;
+  color: #8a1d16;
+}
+
+.hud-clock__weather {
+  font-size: 0.875rem;
+  line-height: 1;
+}
+
+.hud-cal__weather {
+  margin: 0 0 0.75rem;
+  font-weight: 700;
+}
+
 /* one banner at a time (§3.7 U6): the others wait out of sight */
 .hud-top__center > .is-waiting {
   display: none;

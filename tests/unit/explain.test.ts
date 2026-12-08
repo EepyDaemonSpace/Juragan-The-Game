@@ -20,8 +20,8 @@ describe("what limits the warung (GDD §3.6)", () => {
 
   it("names seats, the kitchen or service with their numbers", () => {
     expect(limiter(game({ ...open, facilities: { kitchen: 1, dining: 1 } }), "kemang")).toMatchObject({ kind: "seating", seats: 2 });
-    // a 5★ rating draws more guests than one cook making Rendang and Martabak can serve
-    const slowKitchen = game({ lots: 1, facilities: { kitchen: 1, dining: 8 }, chefs: 1, waiters: 6, reviews: Array(50).fill(5) }, { menu: { rendang: 1, martabak: 1 } });
+    // a 5★ rating draws more guests than one cook making Nasi Goreng and Mie Goreng can serve (dishes every guest can afford)
+    const slowKitchen = game({ lots: 1, facilities: { kitchen: 1, dining: 8, interior: 10 }, chefs: 1, waiters: 6, reviews: Array(50).fill(5) }, { menu: { nasi_goreng: 1, mie_goreng: 1 } });
     expect(limiter(slowKitchen, "kemang")).toMatchObject({ kind: "kitchen", chefs: 1 });
     const fewServers = game({ lots: 1, facilities: { kitchen: 6, dining: 8, tools: 5, interior: 10 }, chefs: 6, waiters: 1, reviews: Array(50).fill(5) });
     expect(limiter(fewServers, "kemang")).toMatchObject({ kind: "service", waiters: 1 });

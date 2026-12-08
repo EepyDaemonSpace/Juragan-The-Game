@@ -5,9 +5,9 @@
  */
 
 import type { GuestTypeId } from "./guests";
-import { GUEST_TYPES, guestMixForPhase } from "./guests";
+import { phaseMix } from "./guests";
 import type { Phase } from "./calendar";
-import { CLOCK } from "./calendar";
+import { CLOCK, PHASES } from "./calendar";
 
 // ------------------------------------------------------------ types
 
@@ -36,24 +36,9 @@ export interface MarketPanelData {
  * Calculate guest mix for all phases (§5.1 phase multipliers).
  * T2 version uses the 4 core types; T4 adds extended types conditionally.
  */
-export function calculateGuestMix(): readonly PhaseGuestMix[] {
-  const phases: Phase[] = ["pagi", "siang", "sore", "malam", "larut"];
-
-  return phases.map((phase) => {
-    // For T2, use default multipliers (no foodie/tourist/vip yet in sim)
-    const mult: Readonly<Record<GuestTypeId, number>> = {
-      ...CLOCK.guestMult[phase as keyof typeof CLOCK.guestMult],
-      tourist: 0,
-      vip: 0,
-      foodie: 0,
-      begadang: phase === "larut" ? 1 : 0,
-      delivery: 0,
-    };
-
-    const shares = guestMixForPhase(phase, mult);
-
-    return { phase, shares };
-  });
+export function calculateGuestMix(boost: Readonly<Partial<Record<GuestTypeId, number>>> = {}): readonly PhaseGuestMix[] {
+  // the same mix the sim draws its guests from (§5.1): the core four, and begadang in Larut
+  return PHASES.map((p) => ({ phase: p.id, shares: phaseMix(p.id, CLOCK.guestMult[p.id], boost) }));
 }
 
 // ------------------------------------------------------------ rival comparison

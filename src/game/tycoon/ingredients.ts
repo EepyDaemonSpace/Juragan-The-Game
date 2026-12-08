@@ -184,17 +184,17 @@ export const RECIPE_INGREDIENTS: Readonly<Record<DishId, readonly RecipeIngredie
 export interface StockBatch {
   readonly ingredientId: IngredientId;
   /** Quantity remaining (in ingredient's unit). */
-  quantity: number;
+  readonly quantity: number;
   /** Quality 0-1 (affects dish quality). */
-  quality: number;
+  readonly quality: number;
   /** Day received (for FEFO). */
-  receivedDay: number;
+  readonly receivedDay: number;
   /** Day this batch expires. */
-  expiresDay: number;
+  readonly expiresDay: number;
   /** Storage type this batch is in. */
-  storageType: StorageType;
+  readonly storageType: StorageType;
   /** Unit cost (Rp per unit, for COGS tracking). */
-  unitCost: number;
+  readonly unitCost: number;
 }
 
 /** Stock-out policy per dish (§9 lines 3154-3162). */
@@ -223,13 +223,15 @@ export function batchQuality(
   batch: StockBatch,
   currentDay: number,
   correctStorage: StorageType,
+  /** How fast it spoils: 1 normally, less with a better storeroom (§6.1). */
+  spoilRate = 1,
 ): number {
   const ageDays = currentDay - batch.receivedDay;
   const ingredient = INGREDIENTS[batch.ingredientId];
   const shelfLife = ingredient.shelfLifeDays;
   const storageMismatch = batch.storageType === correctStorage ? 1 : 2;
 
-  const degradation = (ageDays / shelfLife) * storageMismatch;
+  const degradation = (ageDays / shelfLife) * storageMismatch * spoilRate;
   return batch.quality * Math.max(0, 1 - degradation);
 }
 
@@ -249,7 +251,7 @@ export function batchUsable(batch: StockBatch, currentDay: number): boolean {
 export interface ConsumeResult {
   /** Whether the consumption succeeded. */
   readonly success: boolean;
-  /** Batches after consumption (mutated). */
+  /** New batch list after consumption; the input is never changed. */
   readonly batches: StockBatch[];
   /** Average quality of consumed ingredients (0-1). */
   readonly avgQuality: number;
@@ -299,16 +301,17 @@ export function consumeIngredients(
     let remaining = qtyPerServing;
     const ingredient = INGREDIENTS[ingredientId];
 
-    // Sort usable batches by expiry (FEFO)
+    // Usable batches by expiry (FEFO), keeping each one's index so it can be replaced
     const usableBatches = updatedBatches
-      .filter((b) => b.ingredientId === ingredientId && batchUsable(b, currentDay))
-      .sort((a, b) => a.expiresDay - b.expiresDay);
+      .map((batch, index) => ({ batch, index }))
+      .filter(({ batch }) => batch.ingredientId === ingredientId && batchUsable(batch, currentDay))
+      .sort((a, b) => a.batch.expiresDay - b.batch.expiresDay);
 
-    for (const batch of usableBatches) {
+    for (const { batch, index } of usableBatches) {
       if (remaining <= 0) break;
 
       const consume = Math.min(remaining, batch.quantity);
-      batch.quantity -= consume;
+      updatedBatches[index] = { ...batch, quantity: batch.quantity - consume };
       remaining -= consume;
 
       // Track quality and COGS
@@ -491,4 +494,106 @@ export function isDishHabis(
 
   const batches = getBranchStock(branch);
   return !canMakeDish(dishId, batches, currentDay);
+}
+
+// ------------------------------------------------------------ live stock (T2 phase 2)
+
+/** True when the dish uses tracked ingredients (§9); other dishes keep the interim cost. */
+export function hasRecipe(dishId: DishId): boolean {
+  return (RECIPE_INGREDIENTS[dishId]?.length ?? 0) > 0;
+}
+
+/** What one serving costs at agen base prices: the estimate's COGS for a recipe dish (§9). */
+export function recipeCost(dishId: DishId): number {
+  return (RECIPE_INGREDIENTS[dishId] ?? []).reduce((sum, r) => sum + r.qtyPerServing * INGREDIENTS[r.ingredientId].basePrice, 0);
+}
+
+/**
+ * Units held of one ingredient. Spoiled batches leave at each close (`spoilBatches`), so
+ * every batch held during a day is usable and this needs no day.
+ */
+export function stockQty(batches: readonly StockBatch[], ingredientId: IngredientId): number {
+  return batches.reduce((sum, b) => (b.ingredientId === ingredientId ? sum + b.quantity : sum), 0);
+}
+
+/** Whole servings of a dish the stock can make (Infinity for a dish without a recipe). */
+export function servingsInStock(dishId: DishId, batches: readonly StockBatch[]): number {
+  const recipe = RECIPE_INGREDIENTS[dishId] ?? [];
+  if (recipe.length === 0) return Infinity;
+  // a hair of tolerance so 0.15 × 80 servings of rice still counts as 80 after float sums
+  return Math.min(...recipe.map((r) => Math.floor(stockQty(batches, r.ingredientId) / r.qtyPerServing + 1e-9)));
+}
+
+/**
+ * Take `servings` of a dish from stock, FEFO (§9), as far as stock allows: a fraction is
+ * fine (background branches serve analytically). Returns the new list (the input is
+ * never changed), the cost of what was taken, and the servings actually made.
+ */
+export function takeServings(
+  dishId: DishId,
+  batches: readonly StockBatch[],
+  servings: number,
+): { readonly batches: readonly StockBatch[]; readonly cogs: number; readonly made: number } {
+  const recipe = RECIPE_INGREDIENTS[dishId] ?? [];
+  if (recipe.length === 0 || servings <= 0) return { batches, cogs: 0, made: recipe.length === 0 ? servings : 0 };
+  const made = Math.min(servings, ...recipe.map((r) => stockQty(batches, r.ingredientId) / r.qtyPerServing));
+  if (made <= 0) return { batches, cogs: 0, made: 0 };
+  let out = [...batches];
+  let cogs = 0;
+  for (const { ingredientId, qtyPerServing } of recipe) {
+    let left = qtyPerServing * made;
+    const order = out
+      .map((batch, index) => ({ batch, index }))
+      .filter(({ batch }) => batch.ingredientId === ingredientId)
+      .sort((a, b) => a.batch.expiresDay - b.batch.expiresDay);
+    for (const { batch, index } of order) {
+      if (left <= 1e-12) break;
+      const take = Math.min(left, batch.quantity);
+      out[index] = { ...batch, quantity: batch.quantity - take };
+      cogs += take * batch.unitCost;
+      left -= take;
+    }
+  }
+  out = out.filter((b) => b.quantity > 1e-9);
+  return { batches: out, cogs, made };
+}
+
+/**
+ * At the close: batches with no quality left by `nextDay` are thrown out as waste (§9
+ * freshness), so every batch held during a day is usable. Returns the kept batches and
+ * the waste's cost.
+ */
+export function spoilBatches(batches: readonly StockBatch[], nextDay: number, spoilRate = 1): { readonly kept: readonly StockBatch[]; readonly waste: number } {
+  let waste = 0;
+  const kept = batches.filter((b) => {
+    if (batchQuality(b, nextDay, INGREDIENTS[b.ingredientId].storage, spoilRate) > 0) return true;
+    waste += b.quantity * b.unitCost;
+    return false;
+  });
+  return { kept, waste };
+}
+
+/**
+ * Put a delivered batch into stock (§9 batches): it joins a batch of the same day, price
+ * and storage; past `MAX_BATCHES` for its ingredient it joins the newest batch instead,
+ * at the averaged cost and quality and the earlier expiry (never fresher than it is).
+ */
+export function receiveBatch(batches: readonly StockBatch[], batch: StockBatch): readonly StockBatch[] {
+  const same = batches.findIndex(
+    (b) => b.ingredientId === batch.ingredientId && b.receivedDay === batch.receivedDay && b.unitCost === batch.unitCost && b.storageType === batch.storageType,
+  );
+  const mine = batches.filter((b) => b.ingredientId === batch.ingredientId);
+  const into = same >= 0 ? same : mine.length >= MAX_BATCHES ? batches.indexOf(mine.reduce((a, b) => (b.receivedDay > a.receivedDay ? b : a))) : -1;
+  if (into < 0) return [...batches, batch];
+  const old = batches[into] as StockBatch;
+  const qty = old.quantity + batch.quantity;
+  const merged: StockBatch = {
+    ...old,
+    quantity: qty,
+    unitCost: (old.unitCost * old.quantity + batch.unitCost * batch.quantity) / qty,
+    quality: (old.quality * old.quantity + batch.quality * batch.quantity) / qty,
+    expiresDay: Math.min(old.expiresDay, batch.expiresDay),
+    receivedDay: Math.min(old.receivedDay, batch.receivedDay),
+  };
+  return batches.map((b, i) => (i === into ? merged : b));
 }

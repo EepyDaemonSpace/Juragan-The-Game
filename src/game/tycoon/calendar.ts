@@ -4,7 +4,7 @@
  * since 00:00 on day 1; everything else (phase, weekday, date, season) is derived.
  */
 
-import { BRANCH_BY_ID, type BranchId, type RushDef, type RushId } from "./data";
+import { BRANCH_BY_ID, type BranchId, type DishId, type RushDef, type RushId } from "./data";
 
 export type Phase = "pagi" | "siang" | "sore" | "malam" | "larut" | "tutup";
 export type Season = "hujan" | "kemarau";
@@ -72,6 +72,17 @@ export interface GameTime {
 /** Minutes since this day's 06:00 (0 … 1439). */
 function sinceDawn(worldMinutes: number): number {
   return (((worldMinutes - 360) % 1440) + 1440) % 1440;
+}
+
+/** Real seconds until the next 06:00 while closed (Tutup); 0 while open. */
+export function secondsToDawn(worldMinutes: number): number {
+  if (phaseAt(worldMinutes) !== "tutup") return 0;
+  return (1440 - sinceDawn(worldMinutes)) / gameMinutesPerSec(worldMinutes);
+}
+
+/** The season of game day `day` (1-based), as `gameTime` gives it at that day's 06:00. */
+export function seasonOfDay(day: number): Season {
+  return gameTime(360 + (Math.max(1, day) - 1) * 1440).season;
 }
 
 export function phaseAt(worldMinutes: number): Phase {
@@ -234,6 +245,8 @@ export interface DayStats {
   readonly satisfactionSum: number;
   /** Sum of all guest wait times in seconds for calculating average (T2). */
   readonly waitTimeSum: number;
+  /** Dishes that ran out at the branch on screen today (§9: the report says what ran out). */
+  readonly soldOut?: readonly DishId[];
 }
 
 export function emptyDayStats(day: number): DayStats {
