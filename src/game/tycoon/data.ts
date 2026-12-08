@@ -389,3 +389,31 @@ export function localPriceMult(branch: BranchId | undefined, dish: DishId): numb
 export function dishWeight(branch: BranchId | undefined, dish: DishId): number {
   return branch !== undefined && LOCAL[branch]?.specialty === dish ? SPECIALTY_CHOICE_WEIGHT : 1;
 }
+
+// ========== Loan configuration (§7.3.1 Pinjaman: bank and online loans) ==========
+
+/** Bank loan terms (Kredit Usaha, weekly payment). */
+export const BANK = {
+  /** Base rate for 4 weeks of tenor (3%). */
+  rate4w: 0.03,
+  /** Penalty: +1% rate point per earlier bank loan (max +3%). */
+  penaltyPerEarlierLoan: 0.01,
+  /** Maximum tenor in days of average net profit (10 days). */
+  maxTenorDays: 10,
+  /** Minimum days open to apply (14 days). */
+  minDaysOpen: 14,
+  /** Minimum average net profit requirement over last 7 days (positive). */
+  minAvgNetProfit: 1,
+} as const;
+
+/** Online loan terms (Pinjaman Online, daily payment). */
+export const ONLINE = {
+  /** Upfront fee taken from payout (3%). */
+  feeUpfront: 0.03,
+  /** Daily interest rate (1% per day of tenor). */
+  ratePerDay: 0.01,
+  /** Late fee accrual (0.5% per day, capped at loan amount). */
+  lateFee: 0.005,
+  /** Maximum tenor in days of average net profit (10 days). */
+  maxTenorDays: 10,
+} as const;

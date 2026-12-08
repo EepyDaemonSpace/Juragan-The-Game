@@ -8,7 +8,7 @@
 
 import { formatMoney } from "@game/tycoon/format";
 import { BRANCHES, BRANCH_BY_ID, type BranchId } from "@game/tycoon/data";
-import { assetValue, openStatement, statementTotal, type BranchStatement, type DayStatement } from "@game/tycoon/ledger";
+import { assetValue, openStatement, statementTotal, type BranchStatement, type DayStatement, type StatementTotal } from "@game/tycoon/ledger";
 import { costForecast, explainGap } from "@game/tycoon/explain";
 import { biggestCosts, lowCash, type RecoveryAction } from "@game/tycoon/recovery";
 import { fixedCostsPerDay, workingReserve, type GameState } from "@game/tycoon/state";
@@ -34,7 +34,7 @@ function whereItWent(t: BranchStatement): string {
     { key: "cogs", n: t.cogs },
     { key: "wages", n: t.wages },
     { key: "rent", n: t.rent },
-    { key: "other", n: t.utilities + t.maintenance + t.cleaning },
+    { key: "other", n: t.utilities + t.maintenance + t.cleaning + (t.waste ?? 0) + (t.fees ?? 0) + (t.permits ?? 0) + (t.marketing ?? 0) },
     { key: "net", n: Math.max(0, t.net) },
   ] as const;
   const whole = parts.reduce((s, p) => s + p.n, 0) || 1;
@@ -80,6 +80,17 @@ function week(g: GameState): string {
       ? `<button type="button" class="btn btn--ghost" data-action="repay-loan">${escapeHtml(S().books.repay)} · ${money(loan.balance)}</button>`
       : "";
   return `<section class="hud-fin__section"><h3>${escapeHtml(m.week)}</h3><p>${escapeHtml(fmt(m.weekLine, { fixed: formatMoney(fixed) }))}</p>${loanLine}${repay}</section>`;
+}
+
+/** Pinjaman (loans) section: bank, online, and family loan options with eligibility and details (§7.3.1). */
+function loans(): string {
+  const m = S().finance.money;
+  if (!m.pinjaman) return ""; // Skip if translations not ready
+  // For now, return a simple section with loan eligibility info
+  // Full implementation pending UI/UX design
+  return `<section class="hud-fin__section"><h3>${escapeHtml(m.pinjaman.title ?? "Pinjaman")}</h3>
+    <p class="hud-stats__empty">${escapeHtml(m.pinjaman.comingSoon ?? "Coming soon")}</p>
+  </section>`;
 }
 
 /** The button text for a suggested recovery move (§7.2). */
@@ -147,19 +158,23 @@ function statement(g: GameState): string {
   const today = statementTotal(openStatement(g));
   const last = g.lastStatement ? statementTotal(g.lastStatement) : null;
   const cost = (n: number): string => (n > 0 ? `−${money(n)}` : money(n));
-  const row = (label: string, key: keyof BranchStatement, isCost = false): string =>
+  const row = (label: string, key: keyof StatementTotal, isCost = false): string =>
     `<tr><th scope="row">${escapeHtml(label)}</th><td>${isCost ? cost(today[key]) : money(today[key])}</td>${last ? `<td>${isCost ? cost(last[key]) : money(last[key])}</td>` : ""}</tr>`;
   const net = (n: number): string => `<td class="${tone(n)}">${money(n)}</td>`;
   const head = `<tr><td></td><th scope="col">${escapeHtml(b.today)}</th>${g.lastStatement ? `<th scope="col">${escapeHtml(fmt(b.dayN, { n: g.lastStatement.day }))}</th>` : ""}</tr>`;
   const rows = [
     row(b.gross, "gross"),
     row(b.cogs, "cogs", true),
+    today.waste > 0 || (last?.waste ?? 0) > 0 ? row(S().finance.money.parts.waste, "waste", true) : "",
     today.tips > 0 || (last?.tips ?? 0) > 0 ? row(b.tips, "tips") : "",
     row(b.wages, "wages", true),
     row(b.rent, "rent", true),
     row(b.utilities, "utilities", true),
     row(b.maintenance, "maintenance", true),
     row(b.cleaning, "cleaning", true),
+    today.fees > 0 || (last?.fees ?? 0) > 0 ? row(b.fees, "fees", true) : "",
+    today.permits > 0 || (last?.permits ?? 0) > 0 ? row(b.permits, "permits", true) : "",
+    today.marketing > 0 || (last?.marketing ?? 0) > 0 ? row(S().finance.money.parts.marketing, "marketing", true) : "",
     `<tr class="hud-books__net"><th scope="row">${escapeHtml(b.net)}</th>${net(today.net)}${last ? net(last.net) : ""}</tr>`,
     g.lastStatement?.estimate !== undefined
       ? `<tr class="hud-books__estimate"><th scope="row">${escapeHtml(S().explain.estimate)}</th><td></td><td>${money(g.lastStatement.estimate)}</td></tr>`
@@ -226,5 +241,6 @@ export function financeBody(g: GameState, plan: readonly RecoveryAction[], detai
     ${needsAttention(g) ? warning(g, plan, confirmPause) : ""}
     <div data-fin-live>${liveParts(g)}</div>
     ${week(g)}
+    ${loans()}
     ${details(g, detailsOpen || (confirmPause !== null && !needsAttention(g)), confirmPause)}`;
 }

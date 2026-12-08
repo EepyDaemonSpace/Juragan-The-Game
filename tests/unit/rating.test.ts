@@ -106,4 +106,19 @@ describe("walk-outs in the sim", () => {
     // the payment is the completed customer: it names the dish sold (JUR-019)
     for (const p of paid) expect(p.dish).toBe("es_teh");
   });
+
+  it("each payment carries the guest's satisfaction and wait for the shift report", () => {
+    const b: BranchState = { lots: 1, facilities: { kitchen: 2, dining: 1 }, chefs: 2, waiters: 2 };
+    const sim = new RestaurantSim(
+      { seats: seatsFor(b), stoves: [{ x: 2.2, y: 1.6 }, { x: 3.4, y: 1.6 }], params: branchParams(b, { es_teh: 1 }, "kemang"), dishes: ["es_teh"], dishPrices: { es_teh: 4_000 }, dishStars: { es_teh: 2 } },
+      () => 0.5,
+    );
+    const paid = run(sim, 90).filter((e): e is Extract<SimEvent, { type: "paid" }> => e.type === "paid");
+    expect(paid.length).toBeGreaterThan(0);
+    for (const p of paid) {
+      // the review is derived from the same satisfaction (§4 shift stars use the mean)
+      expect(p.review).toBe(reviewStars(p.satisfaction));
+      expect(p.waitSec).toBeGreaterThanOrEqual(0);
+    }
+  });
 });

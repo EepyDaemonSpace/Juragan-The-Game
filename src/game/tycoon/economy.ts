@@ -25,6 +25,13 @@ import {
   type LotNumber,
   type StaffRole,
 } from "./data";
+import { servingsInStock, type StockBatch, type StockOutPolicy } from "./ingredients";
+import type { OrderPlan, PurchaseOrder } from "./suppliers";
+import type { CampaignReport, RunningCampaign } from "./campaigns";
+import { COLD_DRINKS } from "./weather";
+import { CLOCK, PHASES, type Phase } from "./calendar";
+import { GUEST_TYPES, dishAffordability, dishQuality, phaseMix, preferenceFor, type GuestTypeId } from "./guests";
+import { dishStars } from "./progression";
 
 export interface BranchState {
   /** Number of lots owned, 1..4. Lots are bought in order. */
@@ -42,6 +49,30 @@ export interface BranchState {
   readonly paused?: boolean;
   /** Each dish's price tier at this branch (§5.4); a dish not listed is Normal. */
   readonly priceTiers?: Readonly<Partial<Record<DishId, PriceTier>>>;
+  /**
+   * Ingredient stock batches (§9). Missing = not tracked yet (an old save or a new branch
+   * before its first close): recipe dishes sell at the interim cost until the first order.
+   */
+  readonly stock?: readonly StockBatch[];
+  /** Orders placed and not yet delivered (§9 lifecycle); usable only once they arrive. */
+  readonly incoming?: readonly PurchaseOrder[];
+  /** How much to order each night and from whom (Persiapan, §9); missing = seimbang from the agen. */
+  readonly orderPlan?: OrderPlan;
+  /** Recent daily demand (guests served + missed for stock), weather taken out: the forecast's floor (§9). */
+  readonly demand?: number;
+  /**
+   * The dishes this branch serves, in its menu slots (§8.4). Missing = automatic: the
+   * highest-priced unlocked dishes that fit.
+   */
+  readonly menuPick?: readonly DishId[];
+  /** Today's special (§8.4): one dish on the menu draws +20% choice. */
+  readonly special?: DishId;
+  /** The marketing campaign running or booked here (§7.4); one at a time. */
+  readonly campaign?: RunningCampaign;
+  /** The last finished campaign's result, for its report and the repeat rule (§7.4). */
+  readonly lastCampaign?: CampaignReport;
+  /** Stock-out policy per dish (§9); default "stop_selling". */
+  readonly stockOutPolicy?: Readonly<Partial<Record<DishId, StockOutPolicy>>>;
 }
 
 /** A dish's price tier (gameplay-loop.md §5.4), chosen per branch. */
@@ -82,6 +113,12 @@ export type MenuState = Readonly<Partial<Record<DishId, number>>>;
 export interface EventMods {
   readonly arrivals: number;
   readonly cookSpeed: number;
+  /** Choice weight of iced drinks (§4.8 weather: a hot day ×1.5); missing = 1. */
+  readonly drinks?: number;
+  /** The phase being simulated, for its guest mix (§5.1); missing = the day's average mix. */
+  readonly phase?: Phase;
+  /** Guest-type share multipliers from a campaign (§7.4); missing = none. */
+  readonly guestBoost?: Readonly<Partial<Record<GuestTypeId, number>>>;
 }
 
 export const NO_MODS: EventMods = { arrivals: 1, cookSpeed: 1 };
@@ -100,39 +137,62 @@ export const OFFLINE_BASE_RATE = 0.4;
 export const DISH_LEVEL_PRICE = 0.08;
 
 /**
- * What guests will spend (gameplay-loop.md §5.4, a first version before price tiers and
- * guest types): an average bill above the budget loses guests, so a price that only goes up
- * can lower profit (player decision, T1f).
+ * Price sensitivity (§5.4 per guest type, retune 2026-12-08): each type has its §5.1
+ * budget × the location's purchasing power, and past it that type stays away by
+ * (budget / its bill)^elasticity. Budgets don't follow the menu or the player's wealth
+ * (§5.1); the T1 single budget that did is retired.
  */
 export const GUEST_BUDGET = {
-  /**
-   * What guests will pay over the menu's own base prices, × the location's multiplier: a
-   * menu of Es Teh and Nasi Goreng (Rp9.5k on average) gives a Kemang budget of about Rp13k,
-   * and a pricier dish brings a matching budget, so a bigger menu is never punished.
-   */
-  tolerance: 1.35,
-  /** Budget added per rating star above 3.5 (a well-loved warung can charge more). */
-  perStar: 0.15,
-  /** How much of the venue's price lift (interior, storage, restroom, decor) and of the menu's stars wealthier guests follow. */
-  standardPower: 0.5,
-  /** How sharply guests fall away above the budget: arrivals × (budget / bill)^elasticity. */
+  /** How sharply a type falls away above its budget. */
   elasticity: 2,
 } as const;
 
-/**
- * The guests' budget for this branch, and the share of guests who still come at this average
- * bill. `menuBase` is the menu's average base price (level 1, before any multiplier).
- */
-export function priceDemand(avgBill: number, menuBase: number, branch: BranchId, rating: number, venueMult: number, starQuality: number): { budget: number; factor: number } {
-  const standard = Math.pow(venueMult * starQuality, GUEST_BUDGET.standardPower);
-  const ratingAdj = Math.max(0.5, 1 + GUEST_BUDGET.perStar * (rating - 3.5));
-  // fully in step with the menu: a weaker link traps a warung whose recipe levels (which can't be
-  // undone) priced it out, until price tiers give the player a way back (§5.4, T2)
-  const budget = menuBase * GUEST_BUDGET.tolerance * BRANCH_BY_ID[branch].mult * ratingAdj * standard;
-  const factor = avgBill <= budget || avgBill <= 0 ? 1 : Math.pow(budget / avgBill, GUEST_BUDGET.elasticity);
-  return { budget, factor };
-}
+/** §6.1 venue effects that replaced price multipliers (retune 2026-12-08). */
+export const VENUE = {
+  /** Interior: guests wait this much longer per level. */
+  patiencePerInterior: 0.04,
+  /** Restroom: satisfaction added per level. */
+  satisfactionPerRestroom: 2,
+  /** Storage: spoilage slows by this much per level, down to `spoilageFloor`. */
+  spoilagePerStorage: 0.2,
+  spoilageFloor: 0.4,
+} as const;
+
 export const OFFLINE_BASE_CAP_HOURS = 2;
+
+/** Tuning for night-time electricity cost (§4). */
+export const ELECTRICITY_BASE = 120; // Rp per minute
+
+/**
+ * Night appeal factor (§4): lighting quality and ambience during Malam and Larut.
+ * Ambience counts double at night, and poorly lit warungs suffer a penalty.
+ * Returns 1.0 during day phases (Pagi, Siang, Sore).
+ */
+export function nightAppealFactor(interior: number, terrace: number, ambienceMult: number, isNight: boolean): number {
+  if (!isNight) return 1.0;
+
+  // Light level 0-4 based on interior and terrace lighting (§4 line 875)
+  const lightLevel = Math.min(4, Math.floor(interior / 3) + Math.floor(terrace / 2));
+
+  // Lighting factor: 0.8 (dark) to 1.2 (well-lit) (§4 line 876)
+  const lightingFactor = 0.8 + 0.1 * lightLevel;
+
+  // At night, ambience counts double (applies to the ambience multiplier)
+  // A well-lit, decorated warung gets up to +20% at night
+  // A bare, dark warung gets -20% at night
+  return lightingFactor * ambienceMult;
+}
+
+/**
+ * Electricity cost per minute during night phases (§4 line 877).
+ * Base cost × branch multiplier × (1 + lightLevel).
+ */
+export function electricityCost(interior: number, terrace: number, branchMult: number, isNight: boolean): number {
+  if (!isNight) return 0;
+
+  const lightLevel = Math.min(4, Math.floor(interior / 3) + Math.floor(terrace / 2));
+  return ELECTRICITY_BASE * branchMult * (1 + lightLevel);
+}
 
 export function emptyBranch(): BranchState {
   return { lots: 1, facilities: {}, chefs: 0, waiters: 0 };
@@ -181,6 +241,44 @@ export function unlockedDishes(menu: MenuState): DishId[] {
   return DISHES.filter((d) => (menu[d.id] ?? 0) > 0).map((d) => d.id);
 }
 
+/** §8.4 menu tuning. */
+export const MENU = {
+  /** Each empty slot speeds the kitchen up (a focused menu). */
+  emptySlotSpeed: 0.04,
+  /** The daily special's extra choice weight. */
+  specialWeight: 1.2,
+} as const;
+
+/** Menu slots at a branch (§8.4): `3 + floor(kitchenLevel / 2)`, 3–6. */
+export function menuSlots(b: BranchState): number {
+  return Math.min(6, 3 + Math.floor(level(b, "kitchen") / 2));
+}
+
+/**
+ * The dishes a branch serves (§8.4): its own pick (still unlocked, within its slots), or
+ * by default the highest-priced unlocked dishes that fit, in menu order.
+ */
+export function menuOf(b: BranchState, menu: MenuState): DishId[] {
+  const unlocked = unlockedDishes(menu);
+  const slots = menuSlots(b);
+  if (b.menuPick) return b.menuPick.filter((id) => unlocked.includes(id)).slice(0, slots);
+  if (unlocked.length <= slots) return unlocked;
+  const price = (id: DishId): number => dishPrice(DISH_BY_ID[id], menu[id] ?? 0);
+  const best = new Set([...unlocked].sort((x, y) => price(y) - price(x)).slice(0, slots));
+  return unlocked.filter((id) => best.has(id));
+}
+
+/**
+ * Dishes this branch can serve now: on its menu, and in stock for at least one serving
+ * (§9 honest menu: a dish that can't be made shows *Habis* and isn't offered). A branch
+ * that doesn't track stock yet offers its whole menu.
+ */
+export function availableDishes(b: BranchState, menu: MenuState): DishId[] {
+  const stock = b.stock;
+  const onMenu = menuOf(b, menu);
+  return stock ? onMenu.filter((id) => servingsInStock(id, stock) >= 1) : onMenu;
+}
+
 export interface SeatCounts {
   readonly dining: number;
   readonly vip: number;
@@ -224,27 +322,40 @@ export interface BranchParams {
   readonly seats: SeatCounts;
   readonly avgPrice: number;
   readonly avgCookSec: number;
-  /** What the branch's guests will spend per visit (§5.4). */
+  /** The guest mix's average budget per visit (§5.1 × location, §5.4). */
   readonly budget: number;
-  /** Share of guests who still come at today's average bill (1 at or under budget). */
+  /** Share of guests who still come at today's prices, each type against its own budget (§5.4). */
   readonly demandFactor: number;
+  /** How long guests wait, from the interior (§6.1). */
+  readonly patienceMult: number;
+  /** Satisfaction added to every guest, from the restroom (§6.1). */
+  readonly satisfactionBonus: number;
+  /** Variety bonus on arrivals from the number of available dishes (§5.2, T2). */
+  readonly varietyFactor: number;
+  /** Each dish's share of orders (types, specialty, weather, special); the sim and estimates share it. */
+  readonly dishWeights: Readonly<Partial<Record<DishId, number>>>;
+  /** The guest types arriving and their shares (§5.1). */
+  readonly guestMix: Readonly<Partial<Record<GuestTypeId, number>>>;
+  /** Each type's dish weights (§5.3: preference × quality; affordability waits for the retune). */
+  readonly typeWeights: Readonly<Partial<Record<GuestTypeId, Readonly<Partial<Record<DishId, number>>>>>>;
 }
 
 /**
  * `bonus` multiplies every price: the player's reputation bonus (progression.ts).
  * `mods` carries active events; the live sim, background income and the HUD all pass them.
  */
-export function branchParams(b: BranchState, menu: MenuState, branch: BranchId, bonus = 1, mods: EventMods = NO_MODS): BranchParams {
-  const dishes = unlockedDishes(menu).map((id) => DISH_BY_ID[id]);
-  // Guests favour the local specialty and it sells for more, so weight the average the same way the sim does.
-  const weightSum = dishes.reduce((s, d) => s + dishWeight(branch, d.id), 0);
+export function branchParams(b: BranchState, menu: MenuState, branch: BranchId, bonus = 1, mods: EventMods = NO_MODS, isNight = false): BranchParams {
+  const dishes = availableDishes(b, menu).map((id) => DISH_BY_ID[id]);
+  // Guests favour the local specialty (it sells for more) and iced drinks on a hot day; the sim picks by the same weights.
+  const dishWeights: Partial<Record<DishId, number>> = {};
+  for (const d of dishes)
+    dishWeights[d.id] = dishWeight(branch, d.id) * (COLD_DRINKS.includes(d.id) ? (mods.drinks ?? 1) : 1) * (b.special === d.id ? MENU.specialWeight : 1);
+  const w = (id: DishId): number => dishWeights[id] ?? 0;
+  const weightSum = dishes.reduce((s, d) => s + w(d.id), 0);
   const avgPrice =
-    weightSum === 0
-      ? 0
-      : dishes.reduce((s, d) => s + dishPrice(d, menu[d.id] ?? 0) * tierPrice(b, d.id) * localPriceMult(branch, d.id) * dishWeight(branch, d.id), 0) /
-        weightSum;
+    weightSum === 0 ? 0 : dishes.reduce((s, d) => s + dishPrice(d, menu[d.id] ?? 0) * tierPrice(b, d.id) * localPriceMult(branch, d.id) * w(d.id), 0) / weightSum;
   // cook time weighted like dish choice, so the estimate matches the sim's menu mix (A2-008)
-  const avgCookSec = weightSum === 0 ? 0 : dishes.reduce((s, d) => s + d.cookSec * dishWeight(branch, d.id), 0) / weightSum;
+  const avgCookSec = weightSum === 0 ? 0 : dishes.reduce((s, d) => s + d.cookSec * w(d.id), 0) / weightSum;
 
   const has2 = b.lots >= 2;
   const has3 = b.lots >= 3;
@@ -261,23 +372,56 @@ export function branchParams(b: BranchState, menu: MenuState, branch: BranchId, 
   const ratingMult = ratingFactor(rating);
 
   const staffSpeed = has4 ? 1 + 0.35 * Math.log2(level(b, "staffroom") + 1) : 1;
-  const cookSpeed = (1 + 0.4 * Math.log2(level(b, "tools") + 1)) * staffSpeed * mods.cookSpeed;
+  // a focused menu cooks faster: each empty slot +4% (§8.4)
+  const focus = 1 + MENU.emptySlotSpeed * Math.max(0, menuSlots(b) - menuOf(b, menu).length);
+  const cookSpeed = (1 + 0.4 * Math.log2(level(b, "tools") + 1)) * staffSpeed * mods.cookSpeed * focus;
 
-  const interiorPriceMult = 1 + 0.25 * Math.log2(level(b, "interior") + 1);
-  const storageMult = has2 ? 1 + 0.08 * level(b, "storage") : 1; // Keep linear (max 3 levels)
-  const restroomMult = has2 ? 1 + 0.1 * level(b, "restroom") : 1; // Keep linear (max 3 levels)
+  // §6.1: venue upgrades don't raise prices; interior and decor ambience bring guests (§5.2),
+  // interior adds patience, restroom satisfaction, storage slower spoilage (retune 2026-12-08)
+  const priceMult = BRANCH_BY_ID[branch].mult * bonus;
+  const patienceMult = 1 + VENUE.patiencePerInterior * level(b, "interior");
+  const satisfactionBonus = has2 ? VENUE.satisfactionPerRestroom * level(b, "restroom") : 0;
 
-  // decor ambience: diminishing returns, capped at +15% (designCatalog.ts)
-  const venueMult = interiorPriceMult * storageMult * restroomMult * ambienceMult(b.look);
-  const priceMult = venueMult * BRANCH_BY_ID[branch].mult * bonus;
+  // guest types (§5.1–§5.3): the phase sets who comes, each type weighs dishes by its
+  // preference × quality; the sim picks per type, the estimates by the mix. Affordability per
+  // type waits for the retune, which sets type budgets and prices together (player decision
+  // 2026-12-08): until then the branch budget above is the one price check.
+  const mix = mods.phase ? phaseMix(mods.phase, CLOCK.guestMult[mods.phase], mods.guestBoost) : dayMix(mods.guestBoost);
+  const specialty = (id: DishId): boolean => dishWeight(branch, id) > 1;
+  const typeWeights: Partial<Record<GuestTypeId, Partial<Record<DishId, number>>>> = {};
+  const choice: Partial<Record<DishId, number>> = {};
+  const bill = (d: DishDef): number => dishPrice(d, menu[d.id] ?? 0) * tierPrice(b, d.id) * localPriceMult(branch, d.id) * priceMult;
+  let typeDemand = 0;
+  let mixBudget = 0;
+  for (const [t, share] of Object.entries(mix) as [GuestTypeId, number][]) {
+    const tw: Partial<Record<DishId, number>> = {};
+    const typeBudget = GUEST_TYPES[t].budget * BRANCH_BY_ID[branch].mult;
+    const afford = (d: DishDef): number => dishAffordability(typeBudget, bill(d));
+    for (const d of dishes) tw[d.id] = w(d.id) * preferenceFor(t, d.id, specialty(d.id)) * afford(d) * dishQuality(dishStars(menu[d.id] ?? 0));
+    typeWeights[t] = tw;
+    const sum = dishes.reduce((s, d) => s + (tw[d.id] ?? 0), 0);
+    if (sum > 0) for (const d of dishes) choice[d.id] = (choice[d.id] ?? 0) + (share * (tw[d.id] ?? 0)) / sum;
+    // §5.4 per type: past its budget a type stays away, by (budget / its bill)²
+    const typeBill = sum > 0 ? dishes.reduce((s, d) => s + (bill(d) * (tw[d.id] ?? 0)) / sum, 0) : 0;
+    typeDemand += share * (typeBill <= typeBudget || typeBill <= 0 ? 1 : Math.pow(typeBudget / typeBill, GUEST_BUDGET.elasticity));
+    mixBudget += share * typeBudget;
+  }
+  // the estimates follow the types' choice from here (avg bill, cook time, COGS)
+  const chosen = dishes.reduce((s, d) => s + (choice[d.id] ?? 0), 0);
+  const orderShare: Partial<Record<DishId, number>> = chosen > 0 ? choice : dishWeights;
+  const share = (id: DishId): number => orderShare[id] ?? 0;
+  const shareSum = dishes.reduce((s, d) => s + share(d.id), 0);
+  const typedPrice = shareSum === 0 ? avgPrice : dishes.reduce((s, d) => s + dishPrice(d, menu[d.id] ?? 0) * tierPrice(b, d.id) * localPriceMult(branch, d.id) * share(d.id), 0) / shareSum;
+  const typedCookSec = shareSum === 0 ? avgCookSec : dishes.reduce((s, d) => s + d.cookSec * share(d.id), 0) / shareSum;
 
-  // guests past their budget stay away (§5.4): the bill against what this crowd spends
-  const starQuality = weightSum === 0 ? 1 : dishes.reduce((s, d) => s + starMult(menu[d.id] ?? 0) * dishWeight(branch, d.id), 0) / weightSum;
-  // the menu's own base prices (specialty included), so a pricier dish brings a matching budget
-  const menuBase = weightSum === 0 ? 0 : dishes.reduce((s, d) => s + d.basePrice * localPriceMult(branch, d.id) * dishWeight(branch, d.id), 0) / weightSum;
-  const demand = priceDemand(avgPrice * priceMult, menuBase, branch, rating, venueMult, starQuality);
+  // variety raises arrivals instead of averaging bills down (§5.2): 1 + 0.06 × (availableDishes − 1)
+  const varietyFactor = 1 + 0.06 * Math.max(0, dishes.length - 1);
+  // Night phases (Malam, Larut) reward ambience: ambience counts double and lighting factor applies (§4)
+  // Ambience contribution at night: ambienceMult × nightAppealFactor
+  const ambience = ambienceMult(b.look);
+  const nightAppeal = isNight ? nightAppealFactor(level(b, "interior"), level(b, "terrace"), ambience, true) : 1.0;
   const arrivalsPerMin =
-    BASE_ARRIVALS_PER_MIN * parkingMult * billboardMult * interiorArrivalsMult * ratingMult * demand.factor * mods.arrivals;
+    BASE_ARRIVALS_PER_MIN * parkingMult * billboardMult * interiorArrivalsMult * ambience * ratingMult * varietyFactor * typeDemand * mods.arrivals * nightAppeal;
 
   return {
     open: isOpen(b) && dishes.length > 0,
@@ -288,11 +432,30 @@ export function branchParams(b: BranchState, menu: MenuState, branch: BranchId, 
     activeChefs: Math.min(b.chefs, level(b, "kitchen")),
     waiters: b.waiters,
     seats: seatCounts(b),
-    avgPrice,
-    avgCookSec,
-    budget: demand.budget,
-    demandFactor: demand.factor,
+    avgPrice: typedPrice,
+    avgCookSec: typedCookSec,
+    budget: mixBudget,
+    demandFactor: typeDemand,
+    patienceMult,
+    satisfactionBonus,
+    varietyFactor,
+    dishWeights: orderShare,
+    guestMix: mix,
+    typeWeights,
   };
+}
+
+/** The day's guest mix: each open phase's mix weighted by its length and traffic (§4, §5.1). */
+export function dayMix(boost: Readonly<Partial<Record<GuestTypeId, number>>> = {}): Partial<Record<GuestTypeId, number>> {
+  const out: Partial<Record<GuestTypeId, number>> = {};
+  let total = 0;
+  for (const p of PHASES) {
+    const w = (p.end - p.start) * CLOCK.traffic[p.id];
+    total += w;
+    for (const [t, share] of Object.entries(phaseMix(p.id, CLOCK.guestMult[p.id], boost)) as [GuestTypeId, number][]) out[t] = (out[t] ?? 0) + share * w;
+  }
+  for (const t of Object.keys(out) as GuestTypeId[]) out[t] = (out[t] ?? 0) / total;
+  return out;
 }
 
 /** Bill paid by one guest for one dish. */

@@ -4,10 +4,12 @@
  * since 00:00 on day 1; everything else (phase, weekday, date, season) is derived.
  */
 
-import { BRANCH_BY_ID, type BranchId, type RushDef, type RushId } from "./data";
+import { BRANCH_BY_ID, type BranchId, type DishId, type RushDef, type RushId } from "./data";
 
 export type Phase = "pagi" | "siang" | "sore" | "malam" | "larut" | "tutup";
 export type Season = "hujan" | "kemarau";
+/** Guest types for T2 (§5.1). */
+export type GuestType = "office" | "student" | "family" | "ojek";
 
 export const CLOCK = {
   /** A new game starts at 06:00 on day 1 (Senin, 1 Januari, Tahun 1). */
@@ -21,6 +23,17 @@ export const CLOCK = {
   traffic: { pagi: 0.6, siang: 1.5, sore: 0.8, malam: 1.3, larut: 0.4, tutup: 0 } as Readonly<Record<Phase, number>>,
   /** Chance the branch on screen gets a rush in each phase (`CHALLENGE_CHANCE`; Larut 0 until C-LR1). */
   rushChance: { pagi: 0.5, siang: 0.9, sore: 0.6, malam: 0.9, larut: 0, tutup: 0 } as Readonly<Record<Phase, number>>,
+  /** Share of day's demand per phase (§4, T2); sums to 1.0. */
+  shareOfDay: { pagi: 0.15, siang: 0.25, sore: 0.20, malam: 0.30, larut: 0.10, tutup: 0 } as Readonly<Record<Phase, number>>,
+  /** Guest type multipliers per phase (§5.1, T2): how much likelier each type is in this phase. */
+  guestMult: {
+    pagi: { office: 1.0, student: 1.5, family: 1.0, ojek: 1.5 },
+    siang: { office: 2.0, student: 1.0, family: 1.0, ojek: 1.0 },
+    sore: { office: 1.0, student: 1.5, family: 1.5, ojek: 1.0 },
+    malam: { office: 1.0, student: 1.0, family: 2.0, ojek: 1.0 },
+    larut: { office: 1.0, student: 1.0, family: 1.0, ojek: 2.0 },
+    tutup: { office: 0, student: 0, family: 0, ojek: 0 },
+  } as Readonly<Record<Phase, Readonly<Record<GuestType, number>>>>,
 } as const;
 
 const OPEN_MINUTES = 20 * 60;
@@ -59,6 +72,17 @@ export interface GameTime {
 /** Minutes since this day's 06:00 (0 … 1439). */
 function sinceDawn(worldMinutes: number): number {
   return (((worldMinutes - 360) % 1440) + 1440) % 1440;
+}
+
+/** Real seconds until the next 06:00 while closed (Tutup); 0 while open. */
+export function secondsToDawn(worldMinutes: number): number {
+  if (phaseAt(worldMinutes) !== "tutup") return 0;
+  return (1440 - sinceDawn(worldMinutes)) / gameMinutesPerSec(worldMinutes);
+}
+
+/** The season of game day `day` (1-based), as `gameTime` gives it at that day's 06:00. */
+export function seasonOfDay(day: number): Season {
+  return gameTime(360 + (Math.max(1, day) - 1) * 1440).season;
 }
 
 export function phaseAt(worldMinutes: number): Phase {
@@ -211,14 +235,67 @@ export function rushDefById(id: RushId): RushDef | undefined {
 
 // ------------------------------------------------------------ day counters
 
-/** Today's counters for the day summary (§4.6 rule 8); reset at 06:00. */
+/** Today's counters for the day summary (§4.6 rule 8, §4 shift stars); reset at 06:00. */
 export interface DayStats {
   readonly day: number;
   readonly served: number;
   readonly earned: number;
   readonly walkouts: number;
+  /** Sum of all guest satisfaction scores for calculating average (T2). */
+  readonly satisfactionSum: number;
+  /** Sum of all guest wait times in seconds for calculating average (T2). */
+  readonly waitTimeSum: number;
+  /** Dishes that ran out at the branch on screen today (§9: the report says what ran out). */
+  readonly soldOut?: readonly DishId[];
 }
 
 export function emptyDayStats(day: number): DayStats {
-  return { day, served: 0, earned: 0, walkouts: 0 };
+  return { day, served: 0, earned: 0, walkouts: 0, satisfactionSum: 0, waitTimeSum: 0 };
 }
+
+/**
+ * Calculate average guest satisfaction from day stats (0-100).
+ * Returns 0 if no guests were served.
+ */
+export function avgSatisfaction(stats: DayStats): number {
+  return stats.served > 0 ? stats.satisfactionSum / stats.served : 0;
+}
+
+/**
+ * Calculate average wait time in seconds from day stats.
+ * Returns 0 if no guests were served.
+ */
+export function avgWaitTime(stats: DayStats): number {
+  return stats.served > 0 ? stats.waitTimeSum / stats.served : 0;
+}
+
+// ------------------------------------------------------------ T2 phase helpers
+
+/**
+ * Guest type multiplier for the current phase (§5.1, T2). Returns how much likelier a
+ * guest type is during this phase: office workers ×2 at Siang, students ×1.5 at Pagi, etc.
+ * Returns 0 during Tutup (closed).
+ */
+export function guestTypeMultiplier(worldMinutes: number, type: GuestType): number {
+  return CLOCK.guestMult[phaseAt(worldMinutes)][type];
+}
+
+/**
+ * Is it night? (Malam or Larut; §4). Night phases reward atmosphere and quality: ambience
+ * counts double and a lighting factor applies (§4 night formulas).
+ */
+export function isNightPhase(worldMinutes: number): boolean {
+  const phase = phaseAt(worldMinutes);
+  return phase === "malam" || phase === "larut";
+}
+
+/**
+ * Minutes remaining in the current phase (for UI countdown). Returns 0 during Tutup.
+ */
+export function phaseMinutesLeft(worldMinutes: number): number {
+  const phase = phaseAt(worldMinutes);
+  if (phase === "tutup") return 0;
+  const win = phaseWindow(worldMinutes);
+  return Math.max(0, win.end - worldMinutes);
+}
+

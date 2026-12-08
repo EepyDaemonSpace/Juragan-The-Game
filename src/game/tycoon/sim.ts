@@ -18,6 +18,7 @@ import {
   type RushId,
 } from "./data";
 import { EAT_SEC, guestBill, type BranchParams } from "./economy";
+import { GUEST_TYPES, type GuestTypeId } from "./guests";
 import { DINING_DOOR_X } from "./layout";
 import { GUESTS, guestSatisfaction, reviewStars } from "./rating";
 import { rushDefById } from "./calendar";
@@ -61,6 +62,9 @@ export interface Agent {
   /** Seconds seated without food, and how long this guest will wait (rating.ts GUESTS). */
   waited?: number;
   patience?: number;
+  /** The guest's type (§5.1) and how patient it is next to the phase's average guest. */
+  guestType?: GuestTypeId;
+  patienceMult?: number;
   /** Left without being served. */
   walkedOut?: boolean;
   // chef
@@ -77,12 +81,15 @@ export interface Agent {
 
 export type SimEvent =
   /** A guest paid: the one completed-customer event, which drives sales, dish stats and reviews (§0.1 D). */
-  | { readonly type: "paid"; readonly amount: number; readonly x: number; readonly y: number; readonly vip?: boolean; readonly review?: number; readonly dish?: DishId }
+  /** A guest paid. `satisfaction` (0–100) and `waitSec` feed the shift report's averages (§4). */
+  | { readonly type: "paid"; readonly amount: number; readonly x: number; readonly y: number; readonly vip?: boolean; readonly review: number; readonly satisfaction: number; readonly waitSec: number; readonly dish?: DishId }
   /** A seated guest gave up waiting: no payment, a 1★ review (gameplay-loop.md §5.5). */
   | { readonly type: "walkout"; readonly x: number; readonly y: number; readonly vip: boolean }
   /** A guest waiting at the door for a seat gave up: no payment, no review (§5.5 "turned away"). */
   | { readonly type: "turned-away"; readonly x: number; readonly y: number }
   | { readonly type: "ordered"; readonly guestId: number; readonly dish: DishId }
+  /** A seated guest found their dish and every other one sold out and left: no payment, no review (§9 *Habis*). */
+  | { readonly type: "sold-out"; readonly x: number; readonly y: number; readonly dish: DishId }
   | { readonly type: "rush-start"; readonly id: RushId; readonly endsIn: number }
   | { readonly type: "rush-end"; readonly id: RushId };
 
@@ -112,6 +119,11 @@ export interface SimConfig {
   readonly dishPriceMood?: Readonly<Partial<Record<DishId, number>>>;
   /** The game calendar starts rushes (`startRush`); the sim's own 150–240 s timer is off. */
   readonly scheduledRushes?: boolean;
+  /**
+   * Takes one serving of `dish` from the branch's stock when a guest orders (§9, §0.1 D
+   * `orderPlaced`); false when it's sold out. Missing = stock isn't tracked.
+   */
+  readonly takeStock?: (dish: DishId) => boolean;
 }
 
 export interface Order {
@@ -331,8 +343,8 @@ export class RestaurantSim {
     if (!seat || this.cfg.dishes.length === 0) return false;
     const startX = this.streetX(seat.pos.x, fromLeft);
     const path = entryPath(seat, startX);
-    const dish = this.pickDish();
-    if (!dish) return false;
+    const guest = this.pickGuest();
+    if (!guest) return false;
     const id = this.nextId++;
     this.occupied.set(seat.id, id);
     this.agents.set(id, {
@@ -348,7 +360,7 @@ export class RestaurantSim {
       age: 0,
       guestState: "entering",
       seatId: seat.id,
-      dish,
+      ...guest,
     });
     return true;
   }
@@ -361,8 +373,8 @@ export class RestaurantSim {
     let queued = 0;
     for (const a of this.agents.values()) if (a.guestState === "queued") queued++;
     if (queued >= GUESTS.queueMax) return false;
-    const dish = this.pickDish();
-    if (!dish) return false;
+    const guest = this.pickGuest();
+    if (!guest) return false;
     const spot = { x: DINING_DOOR_X + 1.2 + queued * 0.9, y: SIDEWALK_Y };
     const startX = this.streetX(spot.x, fromLeft);
     const id = this.nextId++;
@@ -378,7 +390,7 @@ export class RestaurantSim {
       facing: fromLeft ? 1 : -1,
       age: 0,
       guestState: "queued",
-      dish,
+      ...guest,
       waited: 0,
       patience: GUESTS.doorPatienceSec,
     });
@@ -410,14 +422,51 @@ export class RestaurantSim {
     return free[Math.floor(this.rand() * free.length)];
   }
 
-  /** Weighted dish choice: the local specialty counts double. */
-  private pickDish(): DishId | undefined {
+  /**
+   * A guest of the phase's mix (§5.1) and the dish their type chooses (§5.3); patience
+   * scales with the type's §5.1 seat patience against the mix's average. Without a mix
+   * (an older config) the dish comes from the overall weights.
+   */
+  private pickGuest(): { dish: DishId; guestType?: GuestTypeId; patienceMult?: number } | undefined {
+    const p = this.cfg.params;
+    const mix = Object.entries(p.guestMix) as [GuestTypeId, number][];
+    if (mix.length === 0) {
+      const dish = this.pickDish();
+      return dish ? { dish } : undefined;
+    }
+    let r = this.rand();
+    const type = mix.find(([, share]) => (r -= share) < 0)?.[0] ?? mix[mix.length - 1]?.[0];
+    if (!type) return undefined;
+    const weights = p.typeWeights[type] ?? p.dishWeights;
+    const dish = this.pickFrom(weights);
+    if (!dish) return undefined;
+    const avg = mix.reduce((s, [t, share]) => s + share * GUEST_TYPES[t].seatPatienceSec, 0);
+    return { dish, guestType: type, patienceMult: avg > 0 ? GUEST_TYPES[type].seatPatienceSec / avg : 1 };
+  }
+
+  /** A dish on the menu by the given weights. */
+  private pickFrom(weights: Readonly<Partial<Record<DishId, number>>>): DishId | undefined {
     const dishes = this.cfg.dishes;
     let total = 0;
-    for (const d of dishes) total += dishWeight(this.cfg.branch, d);
+    for (const d of dishes) total += weights[d] ?? 0;
+    if (total <= 0) return this.pickDish();
     let r = this.rand() * total;
     for (const d of dishes) {
-      r -= dishWeight(this.cfg.branch, d);
+      r -= weights[d] ?? 0;
+      if (r < 0) return d;
+    }
+    return dishes[dishes.length - 1];
+  }
+
+  /** Weighted dish choice, by the same weights as the estimates (`BranchParams.dishWeights`). */
+  private pickDish(): DishId | undefined {
+    const dishes = this.cfg.dishes;
+    const weight = (d: DishId): number => this.cfg.params.dishWeights[d] ?? dishWeight(this.cfg.branch, d);
+    let total = 0;
+    for (const d of dishes) total += weight(d);
+    let r = this.rand() * total;
+    for (const d of dishes) {
+      r -= weight(d);
       if (r < 0) return d;
     }
     return dishes[dishes.length - 1];
@@ -620,11 +669,17 @@ export class RestaurantSim {
     switch (a.guestState) {
       case "entering":
         if (a.path.length === 0 && a.dish) {
+          const dish = this.orderable(a.dish);
+          if (!dish) {
+            this.leaveSoldOut(a, a.dish, events);
+            break;
+          }
+          a.dish = dish;
           a.guestState = "waiting";
           a.moving = false;
           a.waited = 0;
           const base = this.seatOf(a)?.vip ? GUESTS.vipPatienceSec : GUESTS.patienceSec;
-          a.patience = base * (1 + GUESTS.patienceSpread * (this.rand() * 2 - 1));
+          a.patience = base * (a.patienceMult ?? 1) * this.cfg.params.patienceMult * (1 + GUESTS.patienceSpread * (this.rand() * 2 - 1));
           this.orders.push({ orderId: this.nextId++, guestId: a.id, dish: a.dish });
           events.push({ type: "ordered", guestId: a.id, dish: a.dish });
         }
@@ -650,9 +705,11 @@ export class RestaurantSim {
           if (price > 0) {
             const amount = guestBill(price, this.cfg.params, seat?.vip ?? false);
             const stars = a.dish ? (this.cfg.dishStars?.[a.dish] ?? 0) : 0;
-            const mood = a.dish ? (this.cfg.dishPriceMood?.[a.dish] ?? 0) : 0;
-            const review = reviewStars(guestSatisfaction(a.waited ?? 0, a.patience ?? GUESTS.patienceSec, stars, mood));
-            events.push({ type: "paid", amount, x: a.x, y: a.y, vip: seat?.vip ?? false, review, ...(a.dish ? { dish: a.dish } : {}) });
+            const mood = (a.dish ? (this.cfg.dishPriceMood?.[a.dish] ?? 0) : 0) + this.cfg.params.satisfactionBonus;
+            const waitSec = a.waited ?? 0;
+            const satisfaction = guestSatisfaction(waitSec, a.patience ?? GUESTS.patienceSec, stars, mood);
+            const review = reviewStars(satisfaction);
+            events.push({ type: "paid", amount, x: a.x, y: a.y, vip: seat?.vip ?? false, review, satisfaction, waitSec, ...(a.dish ? { dish: a.dish } : {}) });
           }
           if (a.seatId) this.occupied.delete(a.seatId);
           a.guestState = "leaving";
@@ -672,6 +729,25 @@ export class RestaurantSim {
    * The guest gives up (§5.5 abandonment cleanup, JUR-018): their queued or ready order is
    * dropped, their seat freed, and they walk out. A dish still on the stove is wasted when done.
    */
+  /** The guest's dish if stock allows, else the most popular other dish still in stock (§9: guests pick another dish or leave). */
+  private orderable(wanted: DishId): DishId | undefined {
+    const take = this.cfg.takeStock;
+    if (!take || take(wanted)) return wanted;
+    const weight = (d: DishId): number => this.cfg.params.dishWeights[d] ?? dishWeight(this.cfg.branch, d);
+    const others = this.cfg.dishes.filter((d) => d !== wanted).sort((x, y) => weight(y) - weight(x));
+    return others.find((d) => take(d));
+  }
+
+  private leaveSoldOut(a: Agent, dish: DishId, events: SimEvent[]): void {
+    const seat = this.seatOf(a);
+    if (a.seatId) this.occupied.delete(a.seatId);
+    a.guestState = "leaving";
+    a.walkedOut = true;
+    const exit = seat ? entryPath(seat, this.streetX(seat.pos.x, this.rand() < 0.5)).reverse() : [];
+    a.path = exit.slice(1);
+    events.push({ type: "sold-out", x: a.x, y: a.y, dish });
+  }
+
   private walkOut(a: Agent, events: SimEvent[]): void {
     this.orders = this.orders.filter((o) => o.guestId !== a.id);
     this.ready = this.ready.filter((o) => o.guestId !== a.id);

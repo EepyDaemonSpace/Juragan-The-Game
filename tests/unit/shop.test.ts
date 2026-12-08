@@ -25,7 +25,9 @@ describe("shop", () => {
     const plain = computeOffline(base, 3_600_000).amount;
     const night = computeOffline(grantItem(base, "night_shift"), 3_600_000).amount;
     expect(plain).toBeGreaterThan(0);
-    expect(night).toBe(Math.floor(plain * 2));
+    // both amounts are floored from the same net, so double can be 1 rupiah over 2 × the floored one
+    expect(night - plain * 2).toBeGreaterThanOrEqual(0);
+    expect(night - plain * 2).toBeLessThanOrEqual(1);
     expect(offlineMult(base)).toBe(1);
     expect(tipMult(grantItem(base, "tip_magnet"))).toBe(2);
   });

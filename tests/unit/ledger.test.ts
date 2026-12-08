@@ -21,7 +21,9 @@ const openSec = (gameMinutes: number): number => gameMinutes / 2;
 describe("selling books ingredients (GDD §7 accounting flow)", () => {
   it("cash keeps gross minus ingredients; lifetime sales and guests count the gross", () => {
     const g = sell(game(), "kemang", 15_000, dishCost("nasi_goreng", 1), 1);
-    expect(dishCost("nasi_goreng", 1)).toBe(Math.round(COSTS.ingredientShare * 15_000));
+    // a recipe dish costs its ingredients (§9); a dish without one keeps the interim share
+    expect(dishCost("nasi_goreng", 1)).toBe(5_400);
+    expect(dishCost("mie_goreng", 1)).toBe(Math.round(COSTS.ingredientShare * 16_000));
     expect(g.money).toBe(100_000 + 15_000 - dishCost("nasi_goreng", 1));
     expect(g.lifetimeEarned).toBe(15_000);
     expect(g.customersServed).toBe(1);

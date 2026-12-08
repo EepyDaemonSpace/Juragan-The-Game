@@ -73,7 +73,8 @@ describe("E-G offline (Appendix B)", () => {
     const atCap = computeOffline(g, 2 * 3_600_000);
     expect(day.amount).toBe(atCap.amount);
     expect(day.amount).toBeGreaterThan(0);
-    const losing = { ...g, branches: { kemang: { ...(g.branches.kemang as BranchState), waiters: 6 } } };
+    // far more staff than it needs: every day loses money
+    const losing = { ...g, branches: { kemang: { ...(g.branches.kemang as BranchState), chefs: 6, waiters: 20 } } };
     const r = computeOffline(losing, 24 * 3_600_000);
     expect(r.amount).toBe(0);
   });
@@ -120,13 +121,15 @@ describe("E-H late-game snowball (Appendix B)", () => {
     expect(r.gross - r.kept).toBeGreaterThan(0.2 * r.gross);
   });
 
-  it("decisions still matter: buying more lowers profit, while pricing moves it by more than a tenth", () => {
+  it("decisions still matter: at the top nothing pays back within a month, while pricing moves profit by more than 5%", () => {
     const g = mature();
     const base = netModel(g).kept;
-    const deltas = candidates(g).map((o) => netModel(o.state).kept - base);
-    expect(deltas.length).toBeGreaterThan(0);
-    expect(Math.max(...deltas)).toBeLessThanOrEqual(0);
-    expect(Math.min(...deltas)).toBeLessThan(0);
-    expect(netModel(tuneTiers(g, netModel)).kept - base).toBeGreaterThan(0.1 * base);
+    const options = candidates(g).map((o) => ({ delta: netModel(o.state).kept - base, cost: g.money - o.state.money }));
+    expect(options.length).toBeGreaterThan(0);
+    // no snowball: a purchase that adds profit takes more than 30 days to repay itself (restated in the retune, §15)
+    for (const o of options) if (o.delta > 0) expect(o.cost / o.delta).toBeGreaterThan(30);
+    expect(Math.min(...options.map((o) => o.delta))).toBeLessThan(0);
+    // per-type budgets already bound a mature menu, so tiers move less than the old 10% (retune, §15)
+    expect(netModel(tuneTiers(g, netModel)).kept - base).toBeGreaterThan(0.05 * base);
   });
 });
