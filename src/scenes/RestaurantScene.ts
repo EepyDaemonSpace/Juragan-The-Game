@@ -29,7 +29,7 @@ import { RestaurantView } from "../render/restaurant";
 import { AmbientLife, type LifeSound } from "./ambient";
 import { TIP_LIFE_SEC, TIP_MULT, dishStars, rollTip, tipRoom } from "@game/tycoon/progression";
 import { branchRating } from "@game/tycoon/rating";
-import { CLOCK, gameTime, phaseAt, planRush, rushDefById, type RushPlan } from "@game/tycoon/calendar";
+import { CLOCK, gameTime, isNightPhase, phaseAt, planRush, rushDefById, type RushPlan } from "@game/tycoon/calendar";
 import {
   challengeResult,
   challengeTraffic,
@@ -237,7 +237,7 @@ export class RestaurantScene extends Phaser.Scene {
     return {
       seats: seatsFor(b),
       stoves: stovesFor(b),
-      params: branchParams(b, g.menu, g.activeBranch, 1, this.liveMods(g)),
+      params: branchParams(b, g.menu, g.activeBranch, 1, this.liveMods(g), isNightPhase(g.worldMinutes)),
       dishes,
       dishPrices,
       dishStars: stars,

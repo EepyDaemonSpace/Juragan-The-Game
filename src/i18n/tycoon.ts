@@ -287,6 +287,7 @@ interface Strings {
     readonly challengeLostCost: string;
     readonly challengeLostReviews: string;
     readonly challengeCleared: string;
+    readonly nightElectricity: string;
   };
   readonly facility: Readonly<Record<FacilityId, { readonly name: string; readonly blurb: string }>>;
   readonly lot: Readonly<Record<LotNumber, string>>;
@@ -690,10 +691,6 @@ interface Strings {
       readonly loanLine: string;
       readonly details: string;
       readonly warnTitle: string;
-      readonly pinjaman?: {
-        readonly title?: string;
-        readonly comingSoon?: string;
-      };
     };
   };
   readonly design: {
@@ -1023,15 +1020,16 @@ const id: Strings = {
     challengeLostCost: "Tantangan gagal: taruhan {stake} hilang, {n} ulasan ★1",
     challengeLostReviews: "Tantangan gagal: {n} ulasan ★1",
     challengeCleared: "Berhasil!",
+    nightElectricity: "Listrik malam",
     ratingAbout: "Rating {r} dari {n} ulasan terakhir. Tamu yang menunggu terlalu lama pergi tanpa bayar dan memberi ★1; rating tinggi mendatangkan lebih banyak tamu.",
   },
   facility: {
     kitchen: { name: "Dapur", blurb: "Tiap level menambah kompor. Satu koki per kompor." },
     dining: { name: "Ruang Makan", blurb: "Tiap level menambah satu meja untuk dua orang." },
     tools: { name: "Peralatan Dapur", blurb: "Wajan, oven, dan kulkas lebih baik. Masak +15% lebih cepat per level." },
-    interior: { name: "Desain Interior", blurb: "Tanaman, lukisan wayang, dan lampu. Harga menu +10% per level." },
-    restroom: { name: "Toilet", blurb: "Tamu lebih nyaman. Tip +10% per level." },
-    storage: { name: "Gudang Pendingin", blurb: "Bahan lebih segar. Harga menu +8% per level." },
+    interior: { name: "Desain Interior", blurb: "Tanaman, lukisan wayang, dan lampu. Tamu lebih banyak, sabar +4%, dan warung lebih terang di malam hari." },
+    restroom: { name: "Toilet", blurb: "Tamu lebih nyaman: kepuasan +2 per level." },
+    storage: { name: "Gudang Pendingin", blurb: "Bahan tahan lebih lama: pembusukan berkurang 20% per level." },
     vip: { name: "Ruang VIP", blurb: "Tiap level menambah meja VIP. Tamu VIP bayar 50% lebih." },
     parking: { name: "Area Parkir", blurb: "Lebih banyak pengendara mampir. Tamu +25% per level." },
     terrace: { name: "Teras Taman", blurb: "Tiap level menambah meja di luar ruangan." },
@@ -1043,6 +1041,11 @@ const id: Strings = {
   staff: {
     chef: { name: "Koki", desc: "Memasak pesanan. Satu koki per kompor." },
     waiter: { name: "Pelayan", desc: "Mengantar makanan dari dapur ke meja." },
+    cleaner: { name: "Pembersih", desc: "Menjaga kebersihan warung dan toilet." },
+    manager: { name: "Manajer", desc: "Mengelola operasional dan staf." },
+    storekeeper: { name: "Gudang", desc: "Mengelola persediaan bahan makanan." },
+    supervisor: { name: "Supervisor", desc: "Memastikan layanan berjalan lancar." },
+    marketing: { name: "Marketing", desc: "Menarik lebih banyak tamu lewat promosi." },
   },
   mission: {
     serve: "Layani {n} tamu",
@@ -1587,10 +1590,6 @@ const id: Strings = {
       loanLine: "Cicilan {money} hari Minggu · sisa utang {left}",
       details: "Rincian",
       warnTitle: "Perlu perhatian",
-      pinjaman: {
-        title: "Pinjaman",
-        comingSoon: "Fitur pinjaman akan tersedia segera.",
-      },
     },
   },
   design: {
@@ -1955,15 +1954,16 @@ const en: Strings = {
     challengeLostCost: "Challenge failed: stake {stake} lost, {n} ★1 reviews",
     challengeLostReviews: "Challenge failed: {n} ★1 reviews",
     challengeCleared: "Cleared!",
+    nightElectricity: "Night electricity",
     ratingAbout: "Rated {r} from the last {n} reviews. Guests who wait too long leave without paying and give ★1; a high rating brings more guests.",
   },
   facility: {
     kitchen: { name: "Kitchen", blurb: "Each level adds a stove. One chef cooks per stove." },
     dining: { name: "Dining Hall", blurb: "Each level adds a table for two." },
     tools: { name: "Kitchen Tools", blurb: "Better woks, ovens and fridges. +15% cooking speed per level." },
-    interior: { name: "Interior Design", blurb: "Plants, wayang art and lighting. +10% menu prices per level." },
-    restroom: { name: "Restrooms", blurb: "Happier guests. +10% tips per level." },
-    storage: { name: "Cold Storage", blurb: "Fresher ingredients. +8% menu prices per level." },
+    interior: { name: "Interior Design", blurb: "Plants, wayang art and lighting. More guests, +4% patience, and brighter night lighting." },
+    restroom: { name: "Restrooms", blurb: "Happier guests: +2 satisfaction per level." },
+    storage: { name: "Cold Storage", blurb: "Ingredients keep longer: −20% spoilage per level." },
     vip: { name: "VIP Hall", blurb: "Each level adds a VIP table. VIP guests pay 50% more." },
     parking: { name: "Parking Lot", blurb: "More drivers stop by. +25% customers per level." },
     terrace: { name: "Garden Terrace", blurb: "Each level adds an outdoor table." },
@@ -1975,6 +1975,11 @@ const en: Strings = {
   staff: {
     chef: { name: "Chef", desc: "Cooks orders. One chef per stove." },
     waiter: { name: "Waiter", desc: "Carries food from the kitchen to tables." },
+    cleaner: { name: "Cleaner", desc: "Keeps the warung and restrooms clean." },
+    manager: { name: "Manager", desc: "Manages operations and staff." },
+    storekeeper: { name: "Storekeeper", desc: "Manages ingredient inventory." },
+    supervisor: { name: "Supervisor", desc: "Ensures smooth service." },
+    marketing: { name: "Marketing", desc: "Attracts more guests through promotions." },
   },
   mission: {
     serve: "Serve {n} guests",
@@ -2519,10 +2524,6 @@ const en: Strings = {
       loanLine: "Installment {money} on Minggu · {left} still owed",
       details: "Details",
       warnTitle: "Needs attention",
-      pinjaman: {
-        title: "Loans",
-        comingSoon: "Loan features coming soon.",
-      },
     },
   },
   design: {

@@ -393,6 +393,19 @@ export function countServingsAvailable(
 export type SafetyLevel = "hemat" | "seimbang" | "aman";
 
 /**
+ * Count batches by storage type (§9 storage capacity check).
+ * Returns the number of batches for each storage type (kering, dingin, beku).
+ */
+export function countBatchesByType(batches: readonly StockBatch[]): Record<StorageType, number> {
+  const counts: Record<StorageType, number> = { kering: 0, dingin: 0, beku: 0 };
+  for (const batch of batches) {
+    const ing = INGREDIENTS[batch.ingredientId];
+    if (ing) counts[ing.storage]++;
+  }
+  return counts;
+}
+
+/**
  * Reorder recommendation (§9 reorder assistant).
  */
 export interface ReorderRecommendation {

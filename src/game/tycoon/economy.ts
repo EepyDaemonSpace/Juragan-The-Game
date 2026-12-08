@@ -225,18 +225,15 @@ export function hireCost(role: StaffRole, currentCount: number, branch: BranchId
 }
 
 /** Storage capacity in batches by type (GDD §9: storage facility → capacity).
- * Base: 6 batches pantry. +40%/level. Fridge at Lv 1, freezer at Lv 2.
+ * Base: 15 batches each type. +40%/level.
+ * Note: All types available from start since starter recipes need eggs (dingin) and ice (beku).
  */
 export function storageCapacity(storageLevel: number): Record<StorageType, number> {
   const mult = 1 + storageLevel * STORAGE.capacityGrowthPerLevel;
   return {
     kering: Math.floor(STORAGE.baseCapacity.kering * mult),
-    dingin: storageLevel >= STORAGE.fridgeUnlockLevel
-      ? Math.floor(STORAGE.baseCapacity.kering * mult)
-      : 0,
-    beku: storageLevel >= STORAGE.freezerUnlockLevel
-      ? Math.floor(STORAGE.baseCapacity.kering * mult)
-      : 0,
+    dingin: Math.floor(STORAGE.baseCapacity.dingin * mult),
+    beku: Math.floor(STORAGE.baseCapacity.beku * mult),
   };
 }
 

@@ -323,6 +323,31 @@ const GLYPHS: Readonly<Record<IconName, Glyph>> = {
     duo: '<circle cx="9" cy="7.5" r="3.4"/><path d="M2.5 21a6.5 6.5 0 0 1 13 0Z"/>',
     line: '<circle cx="9" cy="7.5" r="3.4"/><path d="M2.5 21a6.5 6.5 0 0 1 13 0Z"/><path d="m7.2 16.2 1.8 1 1.8-1v2.2l-1.8-1-1.8 1Z"/><path d="M14.5 15c1.6-.6 2.5-2 2.6-3.6"/><path d="M14.5 11.4h7"/><path d="M15.5 11.4a2.5 2.4 0 0 1 5 0"/>',
   },
+  cleaner: {
+    // broom in a corner
+    duo: '<path d="M16 3v14.5"/><path d="M6.5 17.5a9 4.5 0 0 0 11 0Z"/>',
+    line: '<path d="M16 3v14.5"/><path d="M6.5 17.5a9 4.5 0 0 0 11 0Z"/><path d="M6.5 17.5h11"/><path d="m6.5 20.5 3-3"/><path d="m17.5 20.5-3-3"/>',
+  },
+  manager: {
+    // briefcase with a tie
+    duo: '<rect x="4" y="7" width="16" height="13" rx="2"/><path d="M10 7V4a1.5 1.5 0 0 1 2 0v3"/>',
+    line: '<rect x="4" y="7" width="16" height="13" rx="2"/><path d="M10 7V4a1.5 1.5 0 0 1 2 0v3"/><path d="M8 13h8"/><path d="M6.5 20v1.5"/><path d="M17.5 20v1.5"/>',
+  },
+  storekeeper: {
+    // crate with inventory tag
+    duo: '<path d="M5 6.5h14l-1.5 10a2 2 0 0 1-2 1.5H8.5a2 2 0 0 1-2-1.5Z"/>',
+    line: '<path d="M5 6.5h14l-1.5 10a2 2 0 0 1-2 1.5H8.5a2 2 0 0 1-2-1.5Z"/><path d="M3.5 8.5 12 13l8.5-4.5"/><path d="M5 6.5h14"/><path d="M12 13v8"/>',
+  },
+  supervisor: {
+    // clipboard with a checkmark
+    duo: '<rect x="5" y="5" width="14" height="16" rx="2" transform="rotate(-5 5 5)"/><path d="M8.5 13l2 2 5-5"/>',
+    line: '<rect x="5" y="5" width="14" height="16" rx="2" transform="rotate(-5 5 5)"/><path d="M5 5h14v16H5Z"/><path d="M8.5 13l2 2 5-5"/><path d="M3.5 10h18v4H3.5Z"/>',
+  },
+  marketing: {
+    // megaphone with sound waves
+    duo: '<path d="M9 7a5 5 0 0 1 5 5v5l-2-2H7a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2Z"/><path d="M14 10c1.5-1.5 3.5-1.5 5 0"/><path d="M16 10c1.5-1.5 3.5-1.5 5 0"/>',
+    line: '<path d="M9 7a5 5 0 0 1 5 5v5l-2-2H7a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2Z"/><path d="M14 10c1.5-1.5 3.5-1.5 5 0"/><path d="M16 10c1.5-1.5 3.5-1.5 5 0"/><path d="M7 9v8h4v-2H9a1 1 0 0 0-1 1v2"/>',
+  },
   // --- dishes (Menu panel) ---
   es_teh: {
     // iced tea: tall glass, ice cubes, straw
@@ -559,7 +584,7 @@ function itemHues(): Record<ItemIcon, readonly [string, string]> {
   return {
     kitchen: RED, dining: GOLD, tools: INDIGO, interior: GREEN, restroom: TEAL, storage: BROWN,
     vip: PURPLE, parking: BLUE, terrace: ORANGE, staffroom: PINK, office: BROWN, billboard: RED,
-    chef: TEAL, waiter: BLUE,
+    chef: TEAL, waiter: BLUE, cleaner: GREEN, manager: PURPLE, storekeeper: BROWN, supervisor: INDIGO, marketing: ORANGE,
     es_teh: ORANGE, nasi_goreng: GOLD, kopi_susu: BROWN, mie_goreng: RED, bakso: BLUE,
     gado_gado: GREEN, soto_ayam: TEAL, sate_ayam: ORANGE, martabak: PINK, rendang: RED,
     lot1: GREEN, lot2: TEAL, lot3: GOLD, lot4: BROWN,

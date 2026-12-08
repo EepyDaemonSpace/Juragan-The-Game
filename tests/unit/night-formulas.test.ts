@@ -3,6 +3,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { nightAppealFactor, electricityCost } from "@game/tycoon/economy";
+import { branchDayNet } from "@game/tycoon/estimate";
+import { hire, initialState, tickClock } from "@game/tycoon/state";
 
 describe("nightAppealFactor", () => {
   it("returns 1.0 during day phases", () => {
@@ -162,5 +164,19 @@ describe("Night formulas integration", () => {
 
     expect(bareNightAppeal).toBe(0.8);
     expect((bareDayAppeal - bareNightAppeal) / bareDayAppeal).toBeCloseTo(0.2, 2); // 20% penalty
+  });
+
+  it("charges night electricity when a full day closes at 02:00 and includes it in estimates", () => {
+    const h = hire(initialState(0), "kemang", "waiter");
+    if (!h.ok) throw new Error("hire failed");
+    const closed = tickClock(h.state, 601);
+    const st = closed.lastStatement?.branches.kemang;
+    // 4 real minutes of Malam+Larut at ELECTRICITY_BASE (120) × mult (1) × (1 + lightLevel 0) = 480
+    expect(st?.nightSec).toBeCloseTo(240, 5);
+    expect(st?.electricity).toBe(480);
+
+    const noLights = branchDayNet(h.state, "kemang");
+    const lit = { ...h.state, branches: { kemang: { ...h.state.branches.kemang!, facilities: { kitchen: 1, dining: 2, interior: 3 } } } };
+    expect(branchDayNet(lit, "kemang").gross).toBeGreaterThan(noLights.gross);
   });
 });

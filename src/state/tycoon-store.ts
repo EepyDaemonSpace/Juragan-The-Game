@@ -13,7 +13,7 @@ import { syncLeaderboards } from "@sb/leaderboards";
 import { dishStars, profitPoints } from "@game/tycoon/progression";
 import { applyStart, type StartModeId } from "@game/tycoon/startModes";
 import { applyRecoveryAction, sellFacility, setPaused, type RecoveryAction } from "@game/tycoon/recovery";
-import { gameTime } from "@game/tycoon/calendar";
+import { gameTime, isNightPhase } from "@game/tycoon/calendar";
 import { grantItem, type ShopItemId } from "@game/tycoon/shop";
 import { pushProfile } from "@sb/profile";
 import { emit } from "../ui/bus";
@@ -318,17 +318,19 @@ export const useTycoon = create<StoreShape>((set, get) => {
 
     tickBackground(dtSec) {
       let g = get().game;
+      if (gameTime(g.worldMinutes).phase === "tutup") return;
+      const isNight = isNightPhase(g.worldMinutes);
       const now = Date.now();
       let amount = 0;
       for (const def of BRANCHES) {
         const b = g.branches[def.id];
         if (!b || def.id === g.activeBranch) continue;
         const mods = branchMods(g, def.id, now);
-        const gross = (ratePerMin(b, g.menu, def.id, 1, mods) / 60) * dtSec;
+        const gross = (ratePerMin(b, g.menu, def.id, 1, mods, isNight) / 60) * dtSec;
         if (gross <= 0) continue;
         // cash pays only what doesn't come from stock; stock taken is booked as it goes (§9)
-        const cogs = (cogsPerMin(b, g.menu, def.id, mods, true) / 60) * dtSec;
-        const p = branchParams(b, g.menu, def.id, 1, mods);
+        const cogs = (cogsPerMin(b, g.menu, def.id, mods, true, isNight) / 60) * dtSec;
+        const p = branchParams(b, g.menu, def.id, 1, mods, isNight);
         const guests = (throughput(p).served / 60) * dtSec;
         // background guests aren't counted as served (as before); the ledger keeps them for cleaning
         g = takeStockBackground(recordTake(sell(g, def.id, gross, cogs, 0), def.id, { guests, dishes: dishSplit(b, g.menu, def.id, p, guests, gross) }), def.id, guests, p.dishWeights);

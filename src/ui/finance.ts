@@ -34,7 +34,7 @@ function whereItWent(t: BranchStatement): string {
     { key: "cogs", n: t.cogs },
     { key: "wages", n: t.wages },
     { key: "rent", n: t.rent },
-    { key: "other", n: t.utilities + t.maintenance + t.cleaning + (t.waste ?? 0) + (t.fees ?? 0) + (t.permits ?? 0) + (t.marketing ?? 0) },
+    { key: "other", n: t.utilities + t.maintenance + t.cleaning + (t.electricity ?? 0) + (t.waste ?? 0) + (t.fees ?? 0) + (t.permits ?? 0) + (t.marketing ?? 0) },
     { key: "net", n: Math.max(0, t.net) },
   ] as const;
   const whole = parts.reduce((s, p) => s + p.n, 0) || 1;
@@ -80,17 +80,6 @@ function week(g: GameState): string {
       ? `<button type="button" class="btn btn--ghost" data-action="repay-loan">${escapeHtml(S().books.repay)} · ${money(loan.balance)}</button>`
       : "";
   return `<section class="hud-fin__section"><h3>${escapeHtml(m.week)}</h3><p>${escapeHtml(fmt(m.weekLine, { fixed: formatMoney(fixed) }))}</p>${loanLine}${repay}</section>`;
-}
-
-/** Pinjaman (loans) section: bank, online, and family loan options with eligibility and details (§7.3.1). */
-function loans(): string {
-  const m = S().finance.money;
-  if (!m.pinjaman) return ""; // Skip if translations not ready
-  // For now, return a simple section with loan eligibility info
-  // Full implementation pending UI/UX design
-  return `<section class="hud-fin__section"><h3>${escapeHtml(m.pinjaman.title ?? "Pinjaman")}</h3>
-    <p class="hud-stats__empty">${escapeHtml(m.pinjaman.comingSoon ?? "Coming soon")}</p>
-  </section>`;
 }
 
 /** The button text for a suggested recovery move (§7.2). */
@@ -170,6 +159,7 @@ function statement(g: GameState): string {
     row(b.wages, "wages", true),
     row(b.rent, "rent", true),
     row(b.utilities, "utilities", true),
+    today.electricity > 0 || (last?.electricity ?? 0) > 0 ? row(S().ui.nightElectricity ?? b.utilities, "electricity", true) : "",
     row(b.maintenance, "maintenance", true),
     row(b.cleaning, "cleaning", true),
     today.fees > 0 || (last?.fees ?? 0) > 0 ? row(b.fees, "fees", true) : "",
@@ -241,6 +231,5 @@ export function financeBody(g: GameState, plan: readonly RecoveryAction[], detai
     ${needsAttention(g) ? warning(g, plan, confirmPause) : ""}
     <div data-fin-live>${liveParts(g)}</div>
     ${week(g)}
-    ${loans()}
     ${details(g, detailsOpen || (confirmPause !== null && !needsAttention(g)), confirmPause)}`;
 }

@@ -7,32 +7,32 @@ import { storageCapacity, spoilageRate } from "../../src/game/tycoon/economy";
 import { countBatchesByType, type StockBatch } from "../../src/game/tycoon/ingredients";
 
 describe("Storage capacity (§9)", () => {
-  it("Level 0: 6 batches pantry only", () => {
+  it("Level 0: 15 batches each type", () => {
     const cap = storageCapacity(0);
-    expect(cap.kering).toBe(6);
-    expect(cap.dingin).toBe(0); // no fridge
-    expect(cap.beku).toBe(0);   // no freezer
+    expect(cap.kering).toBe(15);
+    expect(cap.dingin).toBe(15); // available from start (eggs)
+    expect(cap.beku).toBe(15);   // available from start (ice)
   });
 
-  it("Level 1: +40% capacity, fridge unlocked", () => {
+  it("Level 1: +40% capacity all types", () => {
     const cap = storageCapacity(1);
-    expect(cap.kering).toBe(8);  // 6 × 1.4 = 8.4 → 8
-    expect(cap.dingin).toBe(8);  // fridge unlocked at Lv 1
-    expect(cap.beku).toBe(0);    // freezer not yet
+    expect(cap.kering).toBe(21);  // 15 × 1.4 = 21
+    expect(cap.dingin).toBe(21);
+    expect(cap.beku).toBe(21);
   });
 
-  it("Level 2: +80% capacity, freezer unlocked", () => {
+  it("Level 2: +80% capacity all types", () => {
     const cap = storageCapacity(2);
-    expect(cap.kering).toBe(10);  // 6 × 1.8 = 10.8 → 10
-    expect(cap.dingin).toBe(10);
-    expect(cap.beku).toBe(10);    // freezer unlocked at Lv 2
+    expect(cap.kering).toBe(27);  // 15 × 1.8 = 27
+    expect(cap.dingin).toBe(27);
+    expect(cap.beku).toBe(27);
   });
 
   it("Level 3: +120% capacity", () => {
     const cap = storageCapacity(3);
-    expect(cap.kering).toBe(13);  // 6 × 2.2 = 13.2 → 13
-    expect(cap.dingin).toBe(13);
-    expect(cap.beku).toBe(13);
+    expect(cap.kering).toBe(33);  // 15 × 2.2 = 33
+    expect(cap.dingin).toBe(33);
+    expect(cap.beku).toBe(33);
   });
 });
 

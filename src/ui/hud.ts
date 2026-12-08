@@ -307,7 +307,7 @@ function closedResult(g: GameState, day: number, still: boolean): string {
   const out = (label: string, n: number): string => (n > 0 ? line("is-out", label, `−${formatMoney(n)}`) : "");
   return `<ol class="hud-day__flow${still ? " is-still" : ""}">
     ${line("is-in", S().books.gross, `+${formatMoney(t.gross + t.tips)}`)}
-    ${out(parts.cogs, t.cogs)}${out(parts.waste, t.waste)}${out(parts.marketing, t.marketing)}${out(parts.wages, t.wages)}${out(parts.rent, t.rent)}${out(parts.other, t.utilities + t.maintenance + t.cleaning + t.fees + t.permits)}
+    ${out(parts.cogs, t.cogs)}${out(parts.waste, t.waste)}${out(parts.marketing, t.marketing)}${out(parts.wages, t.wages)}${out(parts.rent, t.rent)}${out(parts.other, t.utilities + t.maintenance + t.cleaning + t.electricity + t.fees + t.permits)}
     ${line(`is-net ${st.net < 0 ? "is-loss" : "is-profit"}`, parts.net, formatMoney(st.net))}
   </ol>${t.restock > 0 ? orderRow(g, `−${formatMoney(t.restock)}`) : ""}`;
 }
@@ -374,6 +374,16 @@ function weatherEffect(w: WeatherType): string {
   return parts.length > 0 ? parts.join(", ") : c.effectNone;
 }
 
+function closedStarsHtml(g: GameState, day: number): string {
+  const c = S().calendar;
+  const d = g.dayStats;
+  if (d.day !== day || d.served + d.walkouts <= 0) return "";
+  const r = createShiftReportFromDayStats(d);
+  const why = r.stars === 3 ? c.starsWhy.all : r.walkoutRate > SHIFT_STARS.walkoutThreshold ? c.starsWhy.walkouts : c.starsWhy.satisfaction;
+  return `<p class="hud-day__stars"><span class="hud-day__pips" aria-label="${escapeHtml(`${c.starsLabel}: ${r.stars}/3`)}">${"★".repeat(r.stars)}${"☆".repeat(3 - r.stars)}</span>
+      <small>${escapeHtml(why)}${r.repPoints > 0 ? ` · ${escapeHtml(fmt(c.starsPoints, { points: r.repPoints }))}` : ""}</small></p>`;
+}
+
 /**
  * The closing card's shift (§4, §3.1): the day's stars and why, tomorrow's forecast
  * for this branch, and *Lanjut* / *Istirahat*.
@@ -381,13 +391,7 @@ function weatherEffect(w: WeatherType): string {
 function closedShift(g: GameState, day: number, resting: boolean): string {
   const c = S().calendar;
   const d = g.dayStats;
-  let stars = "";
-  if (d.day === day && d.served + d.walkouts > 0) {
-    const r = createShiftReportFromDayStats(d);
-    const why = r.stars === 3 ? c.starsWhy.all : r.walkoutRate > SHIFT_STARS.walkoutThreshold ? c.starsWhy.walkouts : c.starsWhy.satisfaction;
-    stars = `<p class="hud-day__stars"><span class="hud-day__pips" aria-label="${escapeHtml(`${c.starsLabel}: ${r.stars}/3`)}">${"★".repeat(r.stars)}${"☆".repeat(3 - r.stars)}</span>
-      <small>${escapeHtml(why)}${r.repPoints > 0 ? ` · ${escapeHtml(fmt(c.starsPoints, { points: r.repPoints }))}` : ""}</small></p>`;
-  }
+  const stars = `<div data-day-stars>${closedStarsHtml(g, day)}</div>`;
   const gone = d.day === day ? (d.soldOut ?? []) : [];
   // §8.4: sold out after strong demand (it sold at least its forecast) is good news; short stock isn't
   const sold = g.lastStatement?.day === day ? (g.lastStatement.branches[g.activeBranch]?.dishes ?? {}) : {};
@@ -1871,7 +1875,8 @@ export class Hud {
         marketRow.hidden = !b || phase === "tutup";
         if (!b || marketRow.hidden) return;
         const mk = S().market;
-        const mix = (Object.entries(branchParams(b, g.menu, g.activeBranch, 1, { arrivals: 1, cookSpeed: 1, phase }).guestMix) as [GuestTypeId, number][])
+        const boost = branchMods(g, g.activeBranch, Date.now()).guestBoost ?? {};
+        const mix = (Object.entries(branchParams(b, g.menu, g.activeBranch, 1, { arrivals: 1, cookSpeed: 1, phase, guestBoost: boost }).guestMix) as [GuestTypeId, number][])
           .sort((x, y) => y[1] - x[1])
           .slice(0, 2)
           .map(([t, share]) => `${mk.type[t]} ${Math.round(share * 100)}%`)
@@ -2905,8 +2910,10 @@ export class Hud {
   // ------------------------------------------------------------ clock and calendar
 
   private clockNight: boolean | null = null;
-  /** The closing card as last drawn: redrawing it only on change lets its lines play once (§3.7 U9). */
-  private dayBannerHtml = "";
+  /** Key for the closing card's structural state; updating summary/stars in place avoids dropping button taps on late payouts. */
+  private dayBannerKey = "";
+  private dayBannerSummary = "";
+  private dayBannerStars = "";
   private flowPlayedDay = -1;
 
   /** Clock chip and the closed-for-the-night summary (gameplay-loop.md §4.6); the scene draws the sky. */
@@ -2936,14 +2943,41 @@ export class Hud {
     this.dayBanner.hidden = t.phase !== "tutup";
     if (t.phase === "tutup") {
       const d = g.dayStats;
-      const html = `${badge("moon", "hud-event__icon")}<span class="hud-event__text"><b>${escapeHtml(
-        fmt(c.closedTitle, { weekday: c.weekday[t.weekday] ?? "", n: t.day }),
-      )}</b><small>${escapeHtml(fmt(c.summary, { served: d.served, money: formatMoney(d.earned), walkouts: d.walkouts }))}</small>${closedResult(g, t.day, this.flowPlayedDay === t.day)}${closedShift(g, t.day, useTycoon.getState().nightHold)}<small>${escapeHtml(c.reopen)}</small></span>`;
-      if (html !== this.dayBannerHtml) {
-        this.dayBanner.innerHTML = html;
-        this.dayBannerHtml = html;
+      const b = g.branches[g.activeBranch];
+      const resting = useTycoon.getState().nightHold;
+      const summary = fmt(c.summary, { served: d.served, money: formatMoney(d.earned), walkouts: d.walkouts });
+      const stars = closedStarsHtml(g, t.day);
+      const key = JSON.stringify([
+        t.day,
+        g.activeBranch,
+        g.lastStatement?.day === t.day ? g.lastStatement.net : null,
+        g.lastStatement?.branches[g.activeBranch]?.restock ?? 0,
+        b?.orderPlan,
+        b?.lastCampaign?.endDay === t.day ? b.lastCampaign : null,
+        b?.campaign?.id ?? null,
+        d.day === t.day ? d.soldOut ?? null : null,
+        resting,
+        lang(),
+      ]);
+      if (key !== this.dayBannerKey) {
+        this.dayBanner.innerHTML = `${badge("moon", "hud-event__icon")}<span class="hud-event__text"><b>${escapeHtml(
+          fmt(c.closedTitle, { weekday: c.weekday[t.weekday] ?? "", n: t.day }),
+        )}</b><small data-day-summary>${escapeHtml(summary)}</small>${closedResult(g, t.day, this.flowPlayedDay === t.day)}${closedShift(g, t.day, resting)}<small>${escapeHtml(c.reopen)}</small></span>`;
+        this.dayBannerKey = key;
+        this.dayBannerSummary = summary;
+        this.dayBannerStars = stars;
         // the lines play in once a day; later redraws (late guests paying) show them still
         if (g.lastStatement?.day === t.day) this.flowPlayedDay = t.day;
+      } else {
+        if (summary !== this.dayBannerSummary) {
+          setText(this.dayBanner.querySelector("[data-day-summary]"), summary);
+          this.dayBannerSummary = summary;
+        }
+        if (stars !== this.dayBannerStars) {
+          const box = this.dayBanner.querySelector("[data-day-stars]");
+          if (box) box.innerHTML = stars;
+          this.dayBannerStars = stars;
+        }
       }
     }
   }

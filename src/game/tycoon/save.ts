@@ -364,14 +364,27 @@ function parseDaily(raw: Record<string, unknown>): DailyState {
   return { start: addDays(last, -(day - 1)), last, week, claimed: Array.from({ length: day }, (_, i) => i) };
 }
 
+/** Loan types supported in the current build (§7.3). */
+const LOAN_TYPES: ReadonlySet<string> = new Set(["family", "bank", "online"]);
+
 /** A loan with a positive balance and installment; anything else is no loan. */
 function parseLoan(raw: unknown): Loan | null {
   if (!isRecord(raw)) return null;
-  const { balance, installment, delaysLeft } = raw;
+  const { balance, installment, delaysLeft, type, daysLeft, lateFees } = raw;
   if (typeof balance !== "number" || !Number.isFinite(balance) || balance <= 0) return null;
   if (typeof installment !== "number" || !Number.isFinite(installment) || installment <= 0) return null;
   const delays = typeof delaysLeft === "number" && Number.isInteger(delaysLeft) ? Math.min(FAMILY_LOAN.delaysLeft, Math.max(0, delaysLeft)) : 0;
-  return { balance, installment, delaysLeft: delays };
+  const loanType = typeof type === "string" && LOAN_TYPES.has(type) ? (type as Loan["type"]) : undefined;
+  const days = typeof daysLeft === "number" && Number.isInteger(daysLeft) && daysLeft >= 0 ? daysLeft : undefined;
+  const fees = typeof lateFees === "number" && Number.isFinite(lateFees) && lateFees >= 0 ? lateFees : undefined;
+  return {
+    balance,
+    installment,
+    delaysLeft: delays,
+    ...(loanType ? { type: loanType } : {}),
+    ...(days !== undefined ? { daysLeft: days } : {}),
+    ...(fees !== undefined ? { lateFees: fees } : {}),
+  };
 }
 
 /**
@@ -399,12 +412,15 @@ function parseTake(v: unknown): BranchTake | null {
       if (isRecord(t) && n(t.n) !== null && n(t.gross) !== null) dishes[d.id] = { n: t.n as number, gross: t.gross as number };
     }
   }
+  const openSec = n(v.openSec) ?? 0;
+  const nightSec = n(v.nightSec);
   return {
     gross,
     cogs,
     tips,
     guests,
-    openSec: n(v.openSec) ?? 0,
+    openSec,
+    ...(nightSec ? { nightSec } : {}),
     ...(waste ? { waste } : {}),
     ...(missed ? { missed } : {}),
     ...(marketing ? { marketing } : {}),
@@ -442,7 +458,7 @@ function parseBooks(
       if (!take || !isRecord(v) || !BRANCH_BY_ID[id as BranchId]) continue;
       const cost = (x: unknown): number => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : 0);
       const net = typeof v.net === "number" && Number.isFinite(v.net) ? v.net : 0;
-      const [restock, fees, permits] = [cost(v.restock), cost(v.fees), cost(v.permits)];
+      const [restock, fees, permits, electricity] = [cost(v.restock), cost(v.fees), cost(v.permits), cost(v.electricity)];
       lines[id as BranchId] = {
         ...take,
         wages: cost(v.wages),
@@ -451,6 +467,7 @@ function parseBooks(
         maintenance: cost(v.maintenance),
         cleaning: cost(v.cleaning),
         net,
+        ...(electricity > 0 ? { electricity } : {}),
         ...(restock > 0 ? { restock } : {}),
         ...(fees > 0 ? { fees } : {}),
         ...(permits > 0 ? { permits } : {}),

@@ -17,10 +17,11 @@ export const MAX_SIGNATURES = 20;
 export function encodeShareCode(look: BranchLook): string {
   try {
     const json = JSON.stringify(look);
-    // Browser-safe base64 encoding
-    const base64 = btoa(json);
-    // Make it URL-safe
-    return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const bytes = new TextEncoder().encode(json);
+    let bin = "";
+    for (const b of bytes) bin += String.fromCharCode(b);
+    // Browser-safe UTF-8 → URL-safe base64 encoding
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   } catch (e) {
     console.error("[signature] encode failed:", e);
     return "";
@@ -38,7 +39,9 @@ export function decodeShareCode(code: string): BranchLook | null {
     // Add padding if needed
     while (base64.length % 4) base64 += "=";
 
-    const json = atob(base64);
+    const bin = atob(base64);
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    const json = new TextDecoder().decode(bytes);
     const look = JSON.parse(json) as BranchLook;
 
     // Basic validation: must be an object with expected structure
@@ -57,7 +60,7 @@ export function decodeShareCode(code: string): BranchLook | null {
 export function saveSignature(s: GameState, name: string, look: BranchLook): ActionResult {
   if (name.trim().length === 0) return fail("nameShort");
   if (name.length > 50) return fail("nameLong");
-  if (s.signatures.length >= MAX_SIGNATURES) return fail("styleLocked"); // reuse "styleLocked" for "too many"
+  if (s.signatures.length >= MAX_SIGNATURES) return fail("maxLevel");
 
   const code = encodeShareCode(look);
   if (!code) return fail("noItem"); // encoding failed
