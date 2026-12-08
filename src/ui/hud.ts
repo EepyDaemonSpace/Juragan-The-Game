@@ -93,7 +93,7 @@ import { GUEST_TYPES, type GuestTypeId } from "@game/tycoon/guests";
 import { SHIFT_STARS, createShiftReportFromDayStats } from "@game/tycoon/shiftReport";
 import { persistTycoon, useTycoon, type OfflineReport } from "@state/tycoon-store";
 import { COSTS, statementTotal, type OfflineBranch } from "@game/tycoon/ledger";
-import { cashAlert, isLastOpen, recoveryPlan, sellValue, type RecoveryAction } from "@game/tycoon/recovery";
+import { cashAlert, isLastOpen, recoveryPlan, rescueOffer, sellValue, type RecoveryAction } from "@game/tycoon/recovery";
 import { bestTier, effectOf, limiter, preview, suggestion, tierNets, type Preview, type Purchase } from "@game/tycoon/explain";
 import { DEFAULT_START, START_MODES, startSetup, type StartModeId } from "@game/tycoon/startModes";
 import { emit, on, type UiTab } from "./bus";
@@ -1402,6 +1402,16 @@ export class Hud {
       case "repay-loan":
         if (store.repayLoan()) {
           this.toast(S().books.loanRepaid, "good");
+          this.showFinance();
+        }
+        break;
+      case "apply-loan":
+        this.showLoanApplication();
+        break;
+      case "confirm-loan":
+        if (store.rescueLoan()) {
+          this.toast(S().finance.money.loanReceived ?? "Pinjaman diterima", "good");
+          this.closeDialog();
           this.showFinance();
         }
         break;
@@ -3066,6 +3076,39 @@ export class Hud {
       const weak = campaignStrength(kind, startDay, b.lastCampaign) < 1;
       const blocked = Boolean(b.campaign) || g.money < f.cost;
       return `<div class="hud-campaign__card">
+
+  /**
+   * Pinjaman (loans) application: simple rescue loan terms with confirmation (§7.3).
+   */
+  private showLoanApplication(): void {
+    const m = S().finance.money;
+    const g = get();
+    if (!g || g.loan) return;
+
+    if (!g.recovery || g.recovery.rescueUsed) {
+      this.toast(m.noLoanAvailable ?? "Tidak ada pinjaman tersedia", "warn");
+      return;
+    }
+
+    const offer = rescueOffer(g);
+    this.card({
+      cls: "hud-loan",
+      id: "loan-application",
+      icon: "money",
+      title: m.loanTitle ?? "Pinjaman Darurat",
+      sub: m.loanSub ?? "Pinjaman cepat untuk modal kerja",
+      body: `<div class="hud-loan__offer">
+          <p><b>${formatMoney(offer.amount)}</b> ${escapeHtml(m.loanAmount ?? "diterima sekarang")}</p>
+          <p class="hud-loan__terms">
+            ${escapeHtml(m.loanTerms ?? "Dicicil")} <b>${formatMoney(offer.installment)}</b> ${escapeHtml(m.loanWeekly ?? "per minggu")}<br>
+            ${escapeHtml(m.loanTotal ?? "Total dibayar")} <b>${formatMoney(offer.total)}</b>
+          </p>
+          <p class="hud-dlg__note">${escapeHtml(m.loanNote ?? "Cicilan otomatis tiap Minggu malam. Satu pinjaman darurat per episode.")}</p>
+        </div>`,
+      foot: `<button type="button" class="btn btn--ghost" data-action="close">${escapeHtml(S().ui.cancel)}</button>
+        <button type="button" class="btn btn--primary" data-action="confirm-loan">${escapeHtml(m.loanConfirm ?? "Ambil Pinjaman")}</button>`,
+    });
+  }
         <b>${escapeHtml(c.name[kind])}</b><small>${escapeHtml(c.note[kind])}</small>
         <p class="hud-campaign__forecast">${escapeHtml(fmt(c.forecast, { low: f.low, high: f.high }))}</p>
         ${weak ? `<p class="hud-campaign__weak">${escapeHtml(c.repeat)}</p>` : ""}

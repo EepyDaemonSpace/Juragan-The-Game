@@ -12,7 +12,7 @@ import { pullTycoonCloud, pushTycoonCloud } from "@sb/tycoonCloud";
 import { syncLeaderboards } from "@sb/leaderboards";
 import { dishStars, profitPoints } from "@game/tycoon/progression";
 import { applyStart, type StartModeId } from "@game/tycoon/startModes";
-import { applyRecoveryAction, sellFacility, setPaused, type RecoveryAction } from "@game/tycoon/recovery";
+import { applyRecoveryAction, rescueLoan, sellFacility, setPaused, type RecoveryAction } from "@game/tycoon/recovery";
 import { gameTime, isNightPhase } from "@game/tycoon/calendar";
 import { grantItem, type ShopItemId } from "@game/tycoon/shop";
 import { pushProfile } from "@sb/profile";
@@ -91,6 +91,8 @@ interface StoreShape {
   hire: (role: StaffRole) => boolean;
   /** Repays the family loan in full, if the cash covers it. */
   repayLoan: () => boolean;
+  /** Takes the rescue loan when in recovery mode (§7.3). */
+  rescueLoan: () => boolean;
   /** Sets a dish's price tier at the branch on screen (§5.4). */
   setPriceTier: (dish: DishId, tier: PriceTier) => boolean;
   /** Sells one level of a facility at the branch on screen for half its price (§7.2). */
@@ -223,6 +225,7 @@ export const useTycoon = create<StoreShape>((set, get) => {
     hire: (role) => apply(counted(hire(get().game, get().game.activeBranch, role), { upgrade: 1 })),
     dismiss: (role) => apply(dismiss(get().game, get().game.activeBranch, role)),
     repayLoan: () => apply(repayLoan(get().game)),
+    rescueLoan: () => apply(rescueLoan(get().game)),
     sellFacility: (id) => apply(sellFacility(get().game, get().game.activeBranch, id)),
     setPriceTier: (dish, tier) => apply(setPriceTier(get().game, get().game.activeBranch, dish, tier)),
     setPaused: (branch, paused) => apply(setPaused(get().game, branch, paused)),

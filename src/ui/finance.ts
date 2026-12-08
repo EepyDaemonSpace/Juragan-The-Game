@@ -69,7 +69,7 @@ function chips(g: GameState): string {
     <p class="hud-fin__safe">${escapeHtml(fmt(m.safe, { money: formatMoney(Math.max(0, g.money - reserve)) }))}</p>`;
 }
 
-/** The coming week: fixed costs, and the loan's next installment with the early-repayment button. */
+/** The coming week: fixed costs, and the loan's next installment with the early-repayment button, plus loan application. */
 function week(g: GameState): string {
   const m = S().finance.money;
   const fixed = costForecast(g).reduce((s, d) => s + d.fixed, 0);
@@ -79,7 +79,11 @@ function week(g: GameState): string {
     loan && g.money >= loan.balance
       ? `<button type="button" class="btn btn--ghost" data-action="repay-loan">${escapeHtml(S().books.repay)} · ${money(loan.balance)}</button>`
       : "";
-  return `<section class="hud-fin__section"><h3>${escapeHtml(m.week)}</h3><p>${escapeHtml(fmt(m.weekLine, { fixed: formatMoney(fixed) }))}</p>${loanLine}${repay}</section>`;
+  // Add loan application button when not in recovery and no loan exists
+  const applyLoan = !loan && !g.recovery
+    ? `<button type="button" class="btn btn--ghost" data-action="apply-loan">${escapeHtml(m.applyLoan ?? "Ajukan Pinjaman")}</button>`
+    : "";
+  return `<section class="hud-fin__section"><h3>${escapeHtml(m.week)}</h3><p>${escapeHtml(fmt(m.weekLine, { fixed: formatMoney(fixed) }))}</p>${loanLine}${repay}${applyLoan}</section>`;
 }
 
 /** The button text for a suggested recovery move (§7.2). */
