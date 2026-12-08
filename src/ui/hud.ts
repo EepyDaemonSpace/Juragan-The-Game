@@ -40,6 +40,10 @@ import {
   hireCost,
   level,
   lotCost,
+  isOpen,
+  MENU,
+  menuOf,
+  menuSlots,
   missingToOpen,
   ratePerMin,
   staffCap,
@@ -52,8 +56,8 @@ import {
 import { formatHours, formatMoney } from "@game/tycoon/format";
 import { GOALS, nextGoal, type GoalId } from "@game/tycoon/goals";
 import { MISSION_METRICS, allDoneBonus, missionDone, missionPoints, type Mission, type MissionMetric } from "@game/tycoon/missions";
-import { branchCount, buyFacility, buyNextLot, cityUnlocked, hire, isVisiting, eraOf, upgradeDish, workingReserve, type Failure, type GameState } from "@game/tycoon/state";
-import { DisasterType, FATIGUE, eventMods, isEventActive, treatCost } from "@game/tycoon/disasters";
+import { branchCount, branchMods, buyFacility, buyNextLot, cityUnlocked, campaignForecast, emergencyCost, forecastServings, hire, isVisiting, eraOf, orderCost, orderPlanOf, upgradeDish, weatherOn, workingReserve, type Failure, type GameState } from "@game/tycoon/state";
+import { DisasterType, FATIGUE, isEventActive, treatCost } from "@game/tycoon/disasters";
 import { canRestBreak } from "@game/tycoon/staffCare";
 import { branchRating } from "@game/tycoon/rating";
 import { CLOCK, PHASES, WEEKEND, eligibleRushes, gameTime, phaseAt } from "@game/tycoon/calendar";
@@ -80,6 +84,13 @@ import {
   type LevelPerk,
 } from "@game/tycoon/progression";
 import { S, fmt, lang, onLangChange, setLang } from "@i18n/tycoon";
+import { FORECAST_ACCURACY, WEATHER, type WeatherType } from "@game/tycoon/weather";
+import { servingsInStock } from "@game/tycoon/ingredients";
+import { EMERGENCY_SERVINGS, type OrderPlan } from "@game/tycoon/suppliers";
+import { T2_CAMPAIGNS, campaignBoost, campaignStrength } from "@game/tycoon/campaigns";
+import { dishRole, menuReport } from "@game/tycoon/menuReport";
+import { GUEST_TYPES, type GuestTypeId } from "@game/tycoon/guests";
+import { SHIFT_STARS, createShiftReportFromDayStats } from "@game/tycoon/shiftReport";
 import { persistTycoon, useTycoon, type OfflineReport } from "@state/tycoon-store";
 import { COSTS, statementTotal, type OfflineBranch } from "@game/tycoon/ledger";
 import { cashAlert, isLastOpen, recoveryPlan, sellValue, type RecoveryAction } from "@game/tycoon/recovery";
@@ -296,9 +307,100 @@ function closedResult(g: GameState, day: number, still: boolean): string {
   const out = (label: string, n: number): string => (n > 0 ? line("is-out", label, `−${formatMoney(n)}`) : "");
   return `<ol class="hud-day__flow${still ? " is-still" : ""}">
     ${line("is-in", S().books.gross, `+${formatMoney(t.gross + t.tips)}`)}
-    ${out(parts.cogs, t.cogs)}${out(parts.wages, t.wages)}${out(parts.rent, t.rent)}${out(parts.other, t.utilities + t.maintenance + t.cleaning)}
+    ${out(parts.cogs, t.cogs)}${out(parts.waste, t.waste)}${out(parts.marketing, t.marketing)}${out(parts.wages, t.wages)}${out(parts.rent, t.rent)}${out(parts.other, t.utilities + t.maintenance + t.cleaning + t.fees + t.permits)}
     ${line(`is-net ${st.net < 0 ? "is-loss" : "is-profit"}`, parts.net, formatMoney(st.net))}
-  </ol>`;
+  </ol>${t.restock > 0 ? orderRow(g, `−${formatMoney(t.restock)}`) : ""}`;
+}
+
+/** The closing card's menu report in one line (§8.4): the best group's dishes, and a button to the full report. */
+function menuLine(g: GameState, day: number): string {
+  const b = g.branches[g.activeBranch];
+  const st = g.lastStatement?.day === day ? g.lastStatement.branches[g.activeBranch] : undefined;
+  if (!b || !st?.dishes) return "";
+  const lines = menuReport(st.dishes, menuOf(b, g.menu), g.menu);
+  const m = S().menuBoard;
+  const group = (["star", "workhorse", "puzzle", "dog"] as const).find((k) => lines.some((l) => l.group === k));
+  if (!group) return "";
+  const dishes = lines.filter((l) => l.group === group).map((l) => DISH_BY_ID[l.dish].name).join(", ");
+  return `<p class="hud-order-row"><span>${escapeHtml(fmt(m.line, { group: m.group[group], dishes }))}</span>
+    <button type="button" class="btn hud-order-row__btn" data-action="menu-report">${escapeHtml(m.open)}</button></p>`;
+}
+
+/** The closing card's campaign lines (§7.4): the report of one that ended today, and tomorrow's. */
+function campaignLines(g: GameState, day: number): string {
+  const c = S().campaign;
+  const b = g.branches[g.activeBranch];
+  if (!b) return "";
+  const done = b.lastCampaign?.endDay === day ? b.lastCampaign : undefined;
+  const net = done ? done.contribution - done.cost : 0;
+  const report = done
+    ? `<p class="hud-day__campaign ${net >= 0 ? "is-profit" : "is-loss"}">${escapeHtml(fmt(c.report, { name: c.name[done.id], guests: done.extraGuests, money: formatMoney(net) }))}</p>`
+    : "";
+  const next = b.campaign && campaignBoost(b.campaign, day + 1) > 1 ? `<p class="hud-day__campaign">${escapeHtml(fmt(c.tomorrow, { name: c.name[b.campaign.id] }))}</p>` : "";
+  return report + next;
+}
+
+/** Tonight's stock order in one line with its plan and a button to change it (§9 Persiapan). */
+function orderRow(g: GameState, money: string): string {
+  const o = S().order;
+  const b = g.branches[g.activeBranch];
+  if (!b) return "";
+  const plan = orderPlanOf(b);
+  return `<p class="hud-order-row"><span>${escapeHtml(fmt(o.row, { level: o.level[plan.level].name, supplier: o.supplier[plan.supplier].name, money }))}</span>
+    <button type="button" class="btn hud-order-row__btn" data-action="prep-order">${escapeHtml(o.open)}</button></p>`;
+}
+
+/** A weather's emoji: the name and its effect always go with it in text (§3.7: never colour or icon alone). */
+const WEATHER_EMOJI: Readonly<Record<WeatherType, string>> = {
+  cerah: "☀️",
+  berawan: "☁️",
+  hujan_ringan: "🌦️",
+  hujan_deras: "🌧️",
+  badai: "⛈️",
+  gelombang_panas: "🔥",
+  banjir: "🌊",
+};
+
+/** What a weather does, from its data (§4.8): "tamu −15%", "minuman es ×1,5", or no effect. */
+function weatherEffect(w: WeatherType): string {
+  const c = S().calendar;
+  const d = WEATHER[w];
+  const parts: string[] = [];
+  if (d.arrivalsMult !== 1) {
+    const pct = Math.round((d.arrivalsMult - 1) * 100);
+    parts.push(fmt(c.effectGuests, { pct: `${pct > 0 ? "+" : "−"}${Math.abs(pct)}%` }));
+  }
+  if (d.coldDrinkMult !== 1) parts.push(fmt(c.effectDrinks, { x: d.coldDrinkMult.toLocaleString(lang() === "id" ? "id-ID" : "en-US") }));
+  return parts.length > 0 ? parts.join(", ") : c.effectNone;
+}
+
+/**
+ * The closing card's shift (§4, §3.1): the day's stars and why, tomorrow's forecast
+ * for this branch, and *Lanjut* / *Istirahat*.
+ */
+function closedShift(g: GameState, day: number, resting: boolean): string {
+  const c = S().calendar;
+  const d = g.dayStats;
+  let stars = "";
+  if (d.day === day && d.served + d.walkouts > 0) {
+    const r = createShiftReportFromDayStats(d);
+    const why = r.stars === 3 ? c.starsWhy.all : r.walkoutRate > SHIFT_STARS.walkoutThreshold ? c.starsWhy.walkouts : c.starsWhy.satisfaction;
+    stars = `<p class="hud-day__stars"><span class="hud-day__pips" aria-label="${escapeHtml(`${c.starsLabel}: ${r.stars}/3`)}">${"★".repeat(r.stars)}${"☆".repeat(3 - r.stars)}</span>
+      <small>${escapeHtml(why)}${r.repPoints > 0 ? ` · ${escapeHtml(fmt(c.starsPoints, { points: r.repPoints }))}` : ""}</small></p>`;
+  }
+  const gone = d.day === day ? (d.soldOut ?? []) : [];
+  // §8.4: sold out after strong demand (it sold at least its forecast) is good news; short stock isn't
+  const sold = g.lastStatement?.day === day ? (g.lastStatement.branches[g.activeBranch]?.dishes ?? {}) : {};
+  const want = forecastServings(g, g.activeBranch, day);
+  const why = (id: DishId): string => fmt((sold[id]?.n ?? 0) >= Math.floor(want[id] ?? 0) ? S().menuBoard.soldOutBusy : S().menuBoard.soldOutShort, { dish: DISH_BY_ID[id].name });
+  const soldOut = gone.length > 0 ? `<p class="hud-day__soldout">🚫 ${escapeHtml(gone.map(why).join(" · "))}</p>` : "";
+  const w = weatherOn(g, g.activeBranch, day + 1).forecast;
+  const besok = `<p class="hud-day__besok"><b>${WEATHER_EMOJI[w]} ${escapeHtml(fmt(c.besok, { weather: c.weather[w], effect: weatherEffect(w) }))}</b>
+    <small>${escapeHtml(fmt(c.forecastNote, { pct: Math.round(FORECAST_ACCURACY * 100) }))}</small></p>`;
+  const actions = resting
+    ? `<p class="hud-day__resting">${escapeHtml(c.resting)}</p><div class="hud-day__actions"><button type="button" class="btn btn--gold" data-action="start-day">${escapeHtml(c.startNow)} ▶</button></div>`
+    : `<div class="hud-day__actions"><button type="button" class="btn btn--gold" data-action="start-day">${escapeHtml(c.startNow)} ▶</button><button type="button" class="btn" data-action="rest-night">${escapeHtml(c.rest)}</button></div>`;
+  return stars + soldOut + menuLine(g, day) + campaignLines(g, day) + besok + actions;
 }
 
 /** The price tier switch's faces (§3.7 U4): shape and words, not colour alone. */
@@ -651,6 +753,7 @@ export class Hud {
       <button type="button" class="hud-clock" data-action="calendar">
         <span class="hud-clock__icon" data-clock-icon></span>
         <span class="hud-clock__text"><b data-clock-time></b><small><span data-clock-wd></span><span class="hud-clock__phase" data-clock-phase></span></small></span>
+        <span class="hud-clock__weather" data-clock-weather aria-hidden="true"></span>
       </button>
       <div class="hud-tools">
         <button type="button" class="hud-tool hud-tool--gift" data-action="daily" aria-label="${escapeHtml(s.dailyTitle)}" title="${escapeHtml(s.dailyTitle)}">${icon("gift")}<i class="hud-gift__dot" data-gift-dot></i></button>
@@ -918,7 +1021,7 @@ export class Hud {
     }
     const burnout = e?.type === DisasterType.STAFF_BURNOUT;
     const onBreak = e?.type === DisasterType.STAFF_BREAK;
-    const live = eventMods(g.activeDisasters, g.activeBranch, now);
+    const live = branchMods(g, g.activeBranch, now);
     const t = throughput(branchParams(b, g.menu, g.activeBranch, 1, { ...live, arrivals: live.arrivals * CLOCK.traffic[phaseAt(g.worldMinutes)] }));
     const tight = t.bottleneck === "kitchen";
     const roomForChef = b.chefs < staffCap("chef", b);
@@ -1223,6 +1326,66 @@ export class Hud {
       case "pause-cancel":
         this.pauseConfirm = null;
         this.showFinance();
+        break;
+      case "market":
+        this.showMarket();
+        break;
+      case "menu-report":
+        this.showMenuReport();
+        break;
+      case "menu-pick":
+      case "menu-special": {
+        const dish = target.dataset.id as DishId | undefined;
+        const st = useTycoon.getState();
+        const b = st.game.branches[st.game.activeBranch];
+        if (!dish || !b) break;
+        const ok =
+          target.dataset.action === "menu-pick"
+            ? st.setOnMenu(dish, !menuOf(b, st.game.menu).includes(dish))
+            : st.setSpecial(b.special === dish ? null : dish);
+        if (ok) playSfx("click");
+        this.refresh();
+        break;
+      }
+      case "prep-campaign":
+        this.showCampaigns();
+        break;
+      case "campaign": {
+        const kind = target.dataset.id;
+        if ((kind === "spanduk" || kind === "promo_medsos") && useTycoon.getState().launchCampaign(kind)) playSfx("cashier");
+        this.showCampaigns();
+        this.refresh();
+        break;
+      }
+      case "prep-order":
+        this.showOrderPlan();
+        break;
+      case "order-level":
+      case "order-supplier": {
+        const b = useTycoon.getState().game.branches[useTycoon.getState().game.activeBranch];
+        if (!b) break;
+        const plan = orderPlanOf(b);
+        const id = target.dataset.id ?? "";
+        const next: OrderPlan =
+          target.dataset.action === "order-level"
+            ? { ...plan, level: id === "hemat" || id === "aman" ? id : "seimbang" }
+            : { ...plan, supplier: id === "pasar" ? "pasar" : "agen" };
+        if (useTycoon.getState().setOrderPlan(next)) playSfx("click");
+        this.showOrderPlan();
+        this.refresh();
+        break;
+      }
+      case "emergency": {
+        const dish = target.dataset.id as DishId | undefined;
+        if (dish && useTycoon.getState().emergencyBuy(dish)) playSfx("cashier");
+        this.refresh();
+        break;
+      }
+      case "start-day":
+        useTycoon.getState().startDayNow();
+        break;
+      case "rest-night":
+        useTycoon.getState().restNight();
         break;
       case "sell": {
         const fid = id as FacilityId;
@@ -1567,7 +1730,7 @@ export class Hud {
       node: flow,
       refresh: (g) => {
         const b = branchOf(g);
-        const t = throughput(branchParams(b, g.menu, g.activeBranch, 1, eventMods(g.activeDisasters, g.activeBranch, Date.now())));
+        const t = throughput(branchParams(b, g.menu, g.activeBranch, 1, branchMods(g, g.activeBranch, Date.now())));
         const rows: [IconName, string, number, Exclude<typeof t.bottleneck, "closed">][] = [
           ["arrive", s.ui.flowArrivals, t.arrivals, "arrivals"],
           ["seat", s.ui.flowSeating, t.seating, "seating"],
@@ -1653,6 +1816,90 @@ export class Hud {
         budget.classList.toggle("is-over", p.demandFactor < 1);
       },
     });
+    // the menu board (§8.4): slots used and the special, built once and updated in place
+    const board = el("p", "hud-order-card hud-order-row hud-menu-board");
+    const boardText = el("span", "", "");
+    // yesterday's menu report, any time of day
+    const reportBtn = el("button", "btn hud-order-row__btn", escapeHtml(S().menuBoard.open));
+    reportBtn.dataset.action = "menu-report";
+    board.append(boardText, reportBtn);
+    this.addCard({
+      node: board,
+      refresh: (g) => {
+        const b = g.branches[g.activeBranch];
+        board.hidden = !b;
+        if (!b) return;
+        reportBtn.hidden = !g.lastStatement?.branches[g.activeBranch]?.dishes;
+        const m = S().menuBoard;
+        const n = menuOf(b, g.menu).length;
+        const slots = menuSlots(b);
+        const focus = n < slots ? fmt(m.focus, { pct: Math.round(MENU.emptySlotSpeed * (slots - n) * 100) }) : "";
+        const special = b.special ? fmt(m.special, { dish: DISH_BY_ID[b.special].name }) : m.noSpecial;
+        setText(boardText, `${fmt(m.slots, { n, slots })}${focus}\n${special}`);
+      },
+    });
+    // Persiapan's stock order lives with the menu it feeds (§9)
+    // built once, only its words change: a button rebuilt each refresh would drop taps
+    const orderCard = el("p", "hud-order-card hud-order-row");
+    const orderText = el("span", "", "");
+    const orderBtn = el("button", "btn hud-order-row__btn", escapeHtml(S().order.open));
+    orderBtn.dataset.action = "prep-order";
+    orderCard.append(orderText, orderBtn);
+    this.addCard({
+      node: orderCard,
+      refresh: (g) => {
+        const b = g.branches[g.activeBranch];
+        orderCard.hidden = !b || !isOpen(b);
+        if (!b || orderCard.hidden) return;
+        const o = S().order;
+        const plan = orderPlanOf(b);
+        const money = fmt(o.cost, { money: formatMoney(orderCost(g, g.activeBranch, plan)) });
+        setText(orderText, fmt(o.row, { level: o.level[plan.level].name, supplier: o.supplier[plan.supplier].name, money }));
+      },
+    });
+    // who's coming now (§5.9 basic), with the button to the market panel
+    const marketRow = el("p", "hud-order-card hud-order-row");
+    const marketText = el("span", "", "");
+    const marketBtn = el("button", "btn hud-order-row__btn", escapeHtml(S().market.open));
+    marketBtn.dataset.action = "market";
+    marketRow.append(marketText, marketBtn);
+    this.addCard({
+      node: marketRow,
+      refresh: (g) => {
+        const b = g.branches[g.activeBranch];
+        const phase = phaseAt(g.worldMinutes);
+        marketRow.hidden = !b || phase === "tutup";
+        if (!b || marketRow.hidden) return;
+        const mk = S().market;
+        const mix = (Object.entries(branchParams(b, g.menu, g.activeBranch, 1, { arrivals: 1, cookSpeed: 1, phase }).guestMix) as [GuestTypeId, number][])
+          .sort((x, y) => y[1] - x[1])
+          .slice(0, 2)
+          .map(([t, share]) => `${mk.type[t]} ${Math.round(share * 100)}%`)
+          .join(", ");
+        setText(marketText, fmt(mk.row, { list: mix }));
+      },
+    });
+    // marketing (§7.4): what's running, and the button to the Promosi dialog
+    const campaignCard = el("p", "hud-order-card hud-order-row");
+    const campaignText = el("span", "", "");
+    const campaignBtn = el("button", "btn hud-order-row__btn", escapeHtml(S().campaign.open));
+    campaignBtn.dataset.action = "prep-campaign";
+    campaignCard.append(campaignText, campaignBtn);
+    this.addCard({
+      node: campaignCard,
+      refresh: (g) => {
+        const b = g.branches[g.activeBranch];
+        campaignCard.hidden = !b || !isOpen(b);
+        if (!b || campaignCard.hidden) return;
+        const c = S().campaign;
+        const run = b.campaign;
+        const today = gameTime(g.worldMinutes).day;
+        setText(
+          campaignText,
+          !run ? c.none : run.viralDay === today ? fmt(c.viral, { name: c.name[run.id] }) : fmt(c.running, { name: c.name[run.id], day: run.endDay }),
+        );
+      },
+    });
     const pct = Math.round((SPECIALTY_PRICE_MULT - 1) * 100);
     const localLine = el("p", "hud-local");
     this.addCard({
@@ -1674,7 +1921,25 @@ export class Hud {
       const stars = el("span", "hud-card__stars", "");
       stars.setAttribute("role", "img");
       const price = el("b", "hud-card__price", "");
-      c.pips.after(stars, price);
+      // stock for a recipe dish (§9): servings left, or Habis; nothing for a dish without one
+      const stock = el("span", "hud-card__stock", "");
+      const role = el("span", "hud-card__role", "");
+      c.pips.after(stars, price, stock, role);
+      // on the menu or not, and the special (§8.4): built once, words updated in place
+      const menuBtns = el("div", "hud-card__menu");
+      const pickBtn = el("button", "btn hud-card__pick", "");
+      pickBtn.dataset.action = "menu-pick";
+      pickBtn.dataset.id = d.id;
+      const specialBtn = el("button", "btn hud-card__special", "");
+      specialBtn.dataset.action = "menu-special";
+      specialBtn.dataset.id = d.id;
+      menuBtns.append(pickBtn, specialBtn);
+      c.more.before(menuBtns);
+      // a shortage's answer right where it shows (§9.1 beli darurat)
+      const rescue = el("button", "btn hud-card__rescue", "");
+      rescue.dataset.action = "emergency";
+      rescue.dataset.id = d.id;
+      c.more.before(rescue);
       // the branch's price tier for this dish (§5.4): free to change, any time
       const tiers = el("div", "hud-tiers");
       tiers.setAttribute("role", "group");
@@ -1705,6 +1970,32 @@ export class Hud {
           setText(stars, `${"★".repeat(n)}${"☆".repeat(STAR_LEVELS.length - n)}`);
           stars.setAttribute("aria-label", `${n}/${STAR_LEVELS.length} ★`);
           setText(price, formatMoney((lvl === 0 ? d.basePrice : dishPrice(d, lvl)) * sellMult));
+          const held = branchOf(g).stock;
+          const left = held && lvl > 0 ? servingsInStock(d.id, held) : Infinity;
+          stock.hidden = !Number.isFinite(left);
+          stock.classList.toggle("is-out", left < 1);
+          setText(stock, left < 1 ? s.ui.soldOutBadge : fmt(s.ui.stockLeft, { n: left }));
+          const here = branchOf(g);
+          const onMenu = menuOf(here, g.menu);
+          const isOn = onMenu.includes(d.id);
+          menuBtns.hidden = lvl === 0 || !g.branches[g.activeBranch];
+          setText(pickBtn, isOn ? S().menuBoard.onMenu : onMenu.length >= menuSlots(here) ? S().menuBoard.full : S().menuBoard.addToMenu);
+          pickBtn.classList.toggle("is-on", isOn);
+          pickBtn.disabled = !isOn && onMenu.length >= menuSlots(here);
+          pickBtn.setAttribute("aria-pressed", String(isOn));
+          specialBtn.hidden = !isOn;
+          setText(specialBtn, here.special === d.id ? S().menuBoard.isSpecial : S().menuBoard.makeSpecial);
+          specialBtn.classList.toggle("is-on", here.special === d.id);
+          specialBtn.setAttribute("aria-pressed", String(here.special === d.id));
+          role.hidden = lvl === 0;
+          if (lvl > 0) setText(role, S().menuBoard.role[dishRole(d.id, g.activeBranch, g.menu, onMenu)]);
+          c.node.classList.toggle("is-off-menu", lvl > 0 && !isOn);
+          rescue.hidden = !Number.isFinite(left) || left >= EMERGENCY_SERVINGS;
+          if (!rescue.hidden) {
+            const cost = emergencyCost(d.id);
+            setText(rescue, fmt(S().order.emergency, { money: formatMoney(cost) }));
+            rescue.disabled = g.money < cost;
+          }
           const nextStar = nextStarLevel(lvl);
           const starNote = lvl === 0 ? "" : ` · ${nextStar === null ? s.ui.allStars : fmt(s.ui.nextStar, { n: nextStar })}`;
           setText(
@@ -1716,7 +2007,6 @@ export class Hud {
           if (lvl >= DISH_MAX_LEVEL) priceButton(c.btn, { label: s.ui.mastered, money: g.money, disabled: true });
           else priceButton(c.btn, { label: lvl === 0 ? s.ui.unlock : s.ui.improve, cost: dishUpgradeCost(d, lvl), money: g.money });
           this.showPreview(c.preview, g, "dish", d.id, lvl < DISH_MAX_LEVEL);
-          const here = branchOf(g);
           tiers.hidden = tierProfit.hidden = lvl === 0 || !g.branches[g.activeBranch];
           if (!tiers.hidden) {
             const x = S().explain;
@@ -2628,9 +2918,12 @@ export class Hud {
     setText(this.top.querySelector("[data-clock-time]"), time);
     setText(this.top.querySelector("[data-clock-wd]"), wd);
     setText(this.top.querySelector("[data-clock-phase]"), ` · ${c.phase[t.phase]}`);
+    const weather = weatherOn(g, g.activeBranch).actual;
+    setText(this.top.querySelector("[data-clock-weather]"), t.phase === "tutup" ? "" : WEATHER_EMOJI[weather]);
     const chip = this.top.querySelector<HTMLElement>(".hud-clock");
     if (chip) {
-      chip.setAttribute("aria-label", fmt(c.chipLabel, { wd: c.weekday[t.weekday] ?? "", time, phase: c.phase[t.phase] }));
+      const today = t.phase === "tutup" ? "" : ` · ${fmt(c.weatherToday, { weather: c.weather[weather], effect: weatherEffect(weather) })}`;
+      chip.setAttribute("aria-label", fmt(c.chipLabel, { wd: c.weekday[t.weekday] ?? "", time, phase: c.phase[t.phase] }) + today);
       chip.dataset.phase = t.phase;
     }
     const night = t.phase === "malam" || t.phase === "larut" || t.phase === "tutup";
@@ -2645,7 +2938,7 @@ export class Hud {
       const d = g.dayStats;
       const html = `${badge("moon", "hud-event__icon")}<span class="hud-event__text"><b>${escapeHtml(
         fmt(c.closedTitle, { weekday: c.weekday[t.weekday] ?? "", n: t.day }),
-      )}</b><small>${escapeHtml(fmt(c.summary, { served: d.served, money: formatMoney(d.earned), walkouts: d.walkouts }))}</small>${closedResult(g, t.day, this.flowPlayedDay === t.day)}<small>${escapeHtml(c.reopen)}</small></span>`;
+      )}</b><small>${escapeHtml(fmt(c.summary, { served: d.served, money: formatMoney(d.earned), walkouts: d.walkouts }))}</small>${closedResult(g, t.day, this.flowPlayedDay === t.day)}${closedShift(g, t.day, useTycoon.getState().nightHold)}<small>${escapeHtml(c.reopen)}</small></span>`;
       if (html !== this.dayBannerHtml) {
         this.dayBanner.innerHTML = html;
         this.dayBannerHtml = html;
@@ -2653,6 +2946,138 @@ export class Hud {
         if (g.lastStatement?.day === t.day) this.flowPlayedDay = t.day;
       }
     }
+  }
+
+  /**
+   * The basic market panel (§5.9): each phase's guests at this branch, what each type
+   * likes, and the dish it picks most on today's menu. Rivals come with T4.
+   */
+  private showMarket(): void {
+    const mk = S().market;
+    const g = useTycoon.getState().game;
+    const b = g.branches[g.activeBranch];
+    if (!b) return;
+    const now = phaseAt(g.worldMinutes);
+    const sections = PHASES.map((p) => {
+      const params = branchParams(b, g.menu, g.activeBranch, 1, { arrivals: 1, cookSpeed: 1, phase: p.id, guestBoost: branchMods(g, g.activeBranch, Date.now()).guestBoost ?? {} });
+      const rows = (Object.entries(params.guestMix) as [GuestTypeId, number][])
+        .sort((x, y) => y[1] - x[1])
+        .map(([t, share]) => {
+          const tw = params.typeWeights[t] ?? {};
+          const fav = (Object.entries(tw) as [DishId, number][]).sort((x, y) => y[1] - x[1])[0]?.[0];
+          const likes = GUEST_TYPES[t].prefers.map((c) => mk.likes[c]).join(", ");
+          return `<li><b>${escapeHtml(mk.type[t])}</b><small>${escapeHtml(fmt(mk.line, { pct: Math.round(share * 100), likes, dish: fav ? DISH_BY_ID[fav].name : "—" }))}</small></li>`;
+        })
+        .join("");
+      return `<section class="${p.id === now ? "is-now" : ""}"><h3>${escapeHtml(S().calendar.phase[p.id])}</h3><ul class="hud-market__list">${rows}</ul></section>`;
+    }).join("");
+    this.renderDialog({
+      cls: "hud-market",
+      id: "market-title",
+      icon: "guests",
+      title: escapeHtml(mk.title),
+      sub: escapeHtml(mk.sub),
+      body: `${sections}<p class="hud-dlg__note">${escapeHtml(mk.hint)}</p>`,
+    });
+  }
+
+  /**
+   * The menu report (§8.4): the last closed day's dishes at this branch, each with its
+   * servings, profit, plain group and what to do about it.
+   */
+  private showMenuReport(): void {
+    const m = S().menuBoard;
+    const g = useTycoon.getState().game;
+    const b = g.branches[g.activeBranch];
+    const st = g.lastStatement;
+    const take = st?.branches[g.activeBranch];
+    const lines = b && take?.dishes ? menuReport(take.dishes, menuOf(b, g.menu), g.menu) : [];
+    const rows = lines
+      .map(
+        (l) => `<li class="hud-report__row hud-report__row--${l.group}">
+          <span><b>${escapeHtml(DISH_BY_ID[l.dish].name)}</b><small>${escapeHtml(fmt(m.row, { n: Math.round(l.n), money: formatMoney(l.contribution) }))}</small></span>
+          <span class="hud-report__group"><b>${escapeHtml(m.group[l.group])}</b><small>${escapeHtml(m.tip[l.group])}</small></span></li>`,
+      )
+      .join("");
+    this.renderDialog({
+      cls: "hud-report",
+      id: "report-title",
+      icon: "menu",
+      title: escapeHtml(m.title),
+      sub: escapeHtml(st ? fmt(m.sub, { n: st.day }) : ""),
+      body: rows ? `<ol class="hud-report__list">${rows}</ol>` : `<p class="hud-stats__empty">${escapeHtml(m.empty)}</p>`,
+    });
+  }
+
+  /**
+   * Promosi (§7.4): each campaign with its effect, cost and forecast range, a capacity
+   * warning when the warung can't serve the extra guests, and its launch button.
+   */
+  private showCampaigns(): void {
+    const c = S().campaign;
+    const g = useTycoon.getState().game;
+    const b = g.branches[g.activeBranch];
+    if (!b) return;
+    const t = gameTime(g.worldMinutes);
+    const startDay = t.phase === "tutup" ? t.day + 1 : t.day;
+    const cards = T2_CAMPAIGNS.map((kind) => {
+      const f = campaignForecast(g, g.activeBranch, kind);
+      const weak = campaignStrength(kind, startDay, b.lastCampaign) < 1;
+      const blocked = Boolean(b.campaign) || g.money < f.cost;
+      return `<div class="hud-campaign__card">
+        <b>${escapeHtml(c.name[kind])}</b><small>${escapeHtml(c.note[kind])}</small>
+        <p class="hud-campaign__forecast">${escapeHtml(fmt(c.forecast, { low: f.low, high: f.high }))}</p>
+        ${weak ? `<p class="hud-campaign__weak">${escapeHtml(c.repeat)}</p>` : ""}
+        ${f.capacityWarning ? `<p class="hud-campaign__warn">${escapeHtml(fmt(c.warn, { n: f.lost }))}</p>` : ""}
+        <button type="button" class="btn btn--gold" data-action="campaign" data-id="${kind}"${blocked ? " disabled" : ""}>${escapeHtml(fmt(c.launch, { money: formatMoney(f.cost) }))}</button>
+      </div>`;
+    }).join("");
+    const run = b.campaign;
+    this.renderDialog({
+      cls: "hud-campaign",
+      id: "campaign-title",
+      icon: "guests",
+      title: escapeHtml(c.title),
+      sub: escapeHtml(run ? fmt(c.running, { name: c.name[run.id], day: run.endDay }) : c.sub),
+      body: `<div class="hud-campaign__cards">${cards}</div><p class="hud-dlg__note">${escapeHtml(c.rules)}</p>`,
+    });
+  }
+
+  /**
+   * Persiapan's stock order (§9 reorder assistant, §9.1): how much and from whom, each
+   * with what tonight's order would cost. In the closed window a change replaces tonight's
+   * order at once; by day it is for tonight.
+   */
+  private showOrderPlan(): void {
+    const o = S().order;
+    const g = useTycoon.getState().game;
+    const b = g.branches[g.activeBranch];
+    if (!b) return;
+    const plan = orderPlanOf(b);
+    const option = (action: string, id: string, name: string, note: string, cost: number, on: boolean): string =>
+      `<button type="button" class="hud-order__opt${on ? " is-on" : ""}" data-action="${action}" data-id="${id}" aria-pressed="${on}">
+        <b>${escapeHtml(name)}</b><small>${escapeHtml(note)}</small><span>${escapeHtml(fmt(o.cost, { money: formatMoney(cost) }))}</span></button>`;
+    const levels = (["hemat", "seimbang", "aman"] as const)
+      .map((l) => option("order-level", l, o.level[l].name, o.level[l].note, orderCost(g, g.activeBranch, { ...plan, level: l }), plan.level === l))
+      .join("");
+    const suppliers = (["agen", "pasar"] as const)
+      .map((sp) => option("order-supplier", sp, o.supplier[sp].name, o.supplier[sp].note, orderCost(g, g.activeBranch, { ...plan, supplier: sp }), plan.supplier === sp))
+      .join("");
+    const t = gameTime(g.worldMinutes);
+    const expected = Math.round(Object.values(forecastServings(g, g.activeBranch, t.day + 1)).reduce((sum: number, v) => sum + (v ?? 0), 0));
+    const closed = t.phase === "tutup";
+    const tonight = closed ? (g.lastStatement?.branches[g.activeBranch]?.restock ?? 0) : 0;
+    this.renderDialog({
+      cls: "hud-order",
+      id: "order-title",
+      icon: "menu",
+      title: escapeHtml(o.title),
+      sub: escapeHtml(o.sub),
+      body: `<p class="hud-dlg__note">${escapeHtml(fmt(o.forecast, { n: expected }))}</p>
+        <section><h3>${escapeHtml(o.howMuch)}</h3><div class="hud-order__opts">${levels}</div></section>
+        <section><h3>${escapeHtml(o.fromWho)}</h3><div class="hud-order__opts">${suppliers}</div></section>
+        <p class="hud-dlg__note">${escapeHtml(tonight > 0 ? fmt(o.tonight, { money: formatMoney(tonight) }) : o.note)}</p>`,
+    });
   }
 
   /** The calendar panel: today, the day's phases, this week's rushes here, and the month. */
@@ -2702,6 +3127,9 @@ export class Hud {
       title: escapeHtml(fmt(c.date, { weekday: c.weekday[t.weekday] ?? "", date: t.date, month: c.month[t.month] ?? "", year: t.year })),
       sub: `${escapeHtml(fmt(c.dayN, { n: t.day }))} · ${escapeHtml(c.season[t.season])} · ${escapeHtml(c.phase[t.phase])}`,
       body: `
+        ${owned && t.phase !== "tutup" ? `<p class="hud-cal__weather">${WEATHER_EMOJI[weatherOn(g, g.activeBranch).actual]} ${escapeHtml(
+          fmt(c.weatherToday, { weather: c.weather[weatherOn(g, g.activeBranch).actual], effect: weatherEffect(weatherOn(g, g.activeBranch).actual) }),
+        )}</p>` : ""}
         <section><h3>${escapeHtml(c.timeline)}</h3>
           <div class="hud-cal__line"><ol>${segs}</ol><i class="hud-cal__now" style="left:${nowPct}%" title="${escapeHtml(c.now)}"></i></div></section>
         <section><h3>${escapeHtml(c.thisWeek)}</h3>

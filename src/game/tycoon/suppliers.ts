@@ -4,7 +4,9 @@
  * Era 2+: premium, direct farm, cooperative.
  */
 
-import type { IngredientId } from "./ingredients";
+import type { DishId } from "./data";
+import { RECIPE_INGREDIENTS, type IngredientId, type SafetyLevel } from "./ingredients";
+import { seeded } from "./seeded";
 
 // ------------------------------------------------------------ types
 
@@ -136,9 +138,9 @@ export interface PurchaseOrder {
   /** Expected delivery day. */
   readonly expectedDeliveryDay: number;
   /** Current status. */
-  status: OrderStatus;
+  readonly status: OrderStatus;
   /** Actual delivery day (when delivered). */
-  deliveredDay?: number;
+  readonly deliveredDay?: number;
 }
 
 /**
@@ -184,25 +186,21 @@ export function createPurchaseOrder(
 }
 
 /**
- * Check if an order is ready for delivery (§9.1 reliability).
- * Returns true if delivery should happen, false if late.
+ * Check if an order arrives now (§9.1 reliability). Pure: returns the order with its
+ * new status instead of changing it. An unreliable supplier may be late once; a late
+ * order always arrives at the next check.
  */
-export function shouldDeliver(order: PurchaseOrder, currentDay: number, random: number): boolean {
-  if (order.status !== "pending") return false;
-  if (currentDay < order.expectedDeliveryDay) return false;
+export function shouldDeliver(
+  order: PurchaseOrder,
+  currentDay: number,
+  random: number,
+): { readonly deliver: boolean; readonly order: PurchaseOrder } {
+  if (order.status === "late") return { deliver: true, order };
+  if (order.status !== "pending" || currentDay < order.expectedDeliveryDay) return { deliver: false, order };
 
-  const supplier = SUPPLIERS[order.supplierId];
-
-  // Check reliability: random [0,1) < reliability = on time
-  const onTime = random < supplier.reliability;
-
-  if (!onTime && order.status === "pending") {
-    // Mark as late (will deliver next day)
-    order.status = "late";
-    return false;
-  }
-
-  return true;
+  // random [0,1) < reliability = on time
+  if (random < SUPPLIERS[order.supplierId].reliability) return { deliver: true, order };
+  return { deliver: false, order: { ...order, status: "late" } };
 }
 
 /**
@@ -214,23 +212,21 @@ export function deliverOrder(
   shelfLifeDays: number,
   qualityVariance: number = 0, // -0.05 to +0.05 for pasar
 ): {
-  readonly qty: number;
-  readonly quality: number;
-  readonly unitCost: number;
-  readonly expiresDay: number;
+  readonly order: PurchaseOrder;
+  readonly batch: {
+    readonly qty: number;
+    readonly quality: number;
+    readonly unitCost: number;
+    readonly expiresDay: number;
+  };
 } {
-  order.status = "delivered";
-  order.deliveredDay = currentDay;
-
   const supplier = SUPPLIERS[order.supplierId];
   const quality = Math.max(0, Math.min(1, 1.0 + supplier.qualityAdjust + qualityVariance));
   const expiresDay = currentDay + shelfLifeDays;
 
   return {
-    qty: order.qty,
-    quality,
-    unitCost: order.unitPrice,
-    expiresDay,
+    order: { ...order, status: "delivered", deliveredDay: currentDay },
+    batch: { qty: order.qty, quality, unitCost: order.unitPrice, expiresDay },
   };
 }
 
@@ -249,25 +245,29 @@ export interface ReorderSuggestion {
 
 /**
  * Generate reorder suggestions for a forecast (§9 reorder assistant).
- * T2 MVP: manual suggestions shown in Persiapan.
- * Era 2: auto-order with rules.
+ * Per ingredient: Σ forecastServings(dish) × usagePerServing × safetyFactor − stock.
+ * T2 MVP: manual suggestions shown in Persiapan. Era 2: auto-order with rules.
  */
 export function generateReorderSuggestions(
-  forecastServings: number,
+  forecastServings: Partial<Record<DishId, number>>,
   currentStock: Record<IngredientId, number>,
   ingredientBasePrices: Record<IngredientId, number>,
   preferredSupplier: SupplierId = "agen",
   safetyFactor: number = 1.15, // seimbang
 ): readonly ReorderSuggestion[] {
-  // T2 MVP: simple suggestion per ingredient
-  // Full implementation: per-ingredient suppliers, standing orders, safety stock
+  const usage: Partial<Record<IngredientId, number>> = {};
+  for (const [dishId, servings] of Object.entries(forecastServings) as [DishId, number][]) {
+    for (const { ingredientId, qtyPerServing } of RECIPE_INGREDIENTS[dishId] ?? []) {
+      usage[ingredientId] = (usage[ingredientId] ?? 0) + servings * qtyPerServing;
+    }
+  }
 
   const suggestions: ReorderSuggestion[] = [];
   const supplier = SUPPLIERS[preferredSupplier];
 
   for (const [ingredientId, basePrice] of Object.entries(ingredientBasePrices)) {
     const stock = currentStock[ingredientId as IngredientId] ?? 0;
-    const required = forecastServings * safetyFactor; // simplified
+    const required = (usage[ingredientId as IngredientId] ?? 0) * safetyFactor;
     const qty = Math.max(0, required - stock);
 
     if (qty > 0) {
@@ -284,4 +284,41 @@ export function generateReorderSuggestions(
   }
 
   return suggestions;
+}
+
+// ------------------------------------------------------------ the order plan (T2 phase 3)
+
+/** Who the nightly order goes to in T2 (§9.1: the two start suppliers). */
+export type PlanSupplier = "agen" | "pasar";
+
+/** A branch's standing order choice, set in Persiapan; skipped nights keep the last one (§4). */
+export interface OrderPlan {
+  readonly level: SafetyLevel;
+  readonly supplier: PlanSupplier;
+}
+
+export const DEFAULT_ORDER_PLAN: OrderPlan = { level: "seimbang", supplier: "agen" };
+
+/** §9 safety factors: hemat / seimbang / aman. */
+export const SAFETY_FACTORS: Readonly<Record<SafetyLevel, number>> = { hemat: 1.0, seimbang: 1.15, aman: 1.35 };
+
+/** §9: `safetyFactor × (1 + 0.1 × (1 − supplierReliability))`: an unreliable supplier asks for a little more. */
+export function planSafety(plan: OrderPlan): number {
+  return SAFETY_FACTORS[plan.level] * (1 + 0.1 * (1 - SUPPLIERS[plan.supplier].reliability));
+}
+
+/** A pasar order that comes late arrives this many minutes after 06:00: half of Pagi (§9.1 "late by half a phase"). */
+export const LATE_MINUTES = 120;
+
+/** Servings an emergency buy brings (§9.1 darurat: "small quantities"). */
+export const EMERGENCY_SERVINGS = 10;
+
+/** Today's price swing for an ingredient, −1…1 of the supplier's volatility; the same on every load. */
+export function dailySwing(seedKey: string, day: number, ingredientId: IngredientId): number {
+  return seeded(`${seedKey}|price|${day}|${ingredientId}`)() * 2 - 1;
+}
+
+/** Pasar quality varies ±0.05 per delivery (§9.1); other suppliers 0. */
+export function qualityVariance(seedKey: string, order: PurchaseOrder): number {
+  return order.supplierId === "pasar" ? (seeded(`${seedKey}|quality|${order.orderId}`)() * 2 - 1) * 0.05 : 0;
 }

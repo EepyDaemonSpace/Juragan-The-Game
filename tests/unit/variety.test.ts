@@ -44,35 +44,33 @@ describe("varietyFactor (§5.2 T2)", () => {
     expect(p.varietyFactor).toBeCloseTo(1.06, 10); // 1 + 0.06 × (2-1) = 1.06
   });
 
-  it("matches GDD §5.2 example: 10 dishes → 1.54", () => {
-    const b = openBranch();
-    const m = menuWithDishes(10);
-    const p = branchParams(b, m, "kemang");
-    expect(p.varietyFactor).toBeCloseTo(1.54, 2); // 1 + 0.06 × (10-1) = 1.54
+  it("counts the dishes served, up to the menu slots (§8.4): a kitchen-6 branch with 10 unlocked → 6 → 1.30", () => {
+    const b = { ...openBranch(), facilities: { ...openBranch().facilities, kitchen: 6 } };
+    const p = branchParams(b, menuWithDishes(10), "kemang");
+    expect(p.varietyFactor).toBeCloseTo(1.3, 10); // 1 + 0.06 × (6 − 1)
   });
 
-  it("increases arrivals linearly with more dishes", () => {
-    const b = openBranch();
+  it("grows with each dish until the slots are full", () => {
+    const b = openBranch(); // kitchen 1: 3 slots
     const p1 = branchParams(b, menuWithDishes(1), "kemang");
-    const p5 = branchParams(b, menuWithDishes(5), "kemang");
+    const p3 = branchParams(b, menuWithDishes(3), "kemang");
     const p10 = branchParams(b, menuWithDishes(10), "kemang");
-
-    // Each additional dish adds 6% to variety factor
-    expect(p5.varietyFactor).toBeGreaterThan(p1.varietyFactor);
-    expect(p10.varietyFactor).toBeGreaterThan(p5.varietyFactor);
+    expect(p3.varietyFactor).toBeGreaterThan(p1.varietyFactor);
+    expect(p10.varietyFactor).toBe(p3.varietyFactor);
   });
 
   it("is included in arrivals calculation", () => {
     const b = openBranch();
     const pSmall = branchParams(b, menuWithDishes(1), "kemang");
-    const pLarge = branchParams(b, menuWithDishes(10), "kemang");
+    // three cheap dishes fill a kitchen-1 menu (3 slots); ten unlocked would auto-pick the priciest
+    const pLarge = branchParams(b, menuWithDishes(3), "kemang");
 
     // More dishes → more arrivals (all else equal)
     expect(pLarge.arrivalsPerMin).toBeGreaterThan(pSmall.arrivalsPerMin);
 
-    // Ratio should match variety factor ratio
+    // the ratio is the variety ratio, after each menu's price fit for the guests (§5.4)
     const ratio = pLarge.arrivalsPerMin / pSmall.arrivalsPerMin;
-    const expectedRatio = pLarge.varietyFactor / pSmall.varietyFactor;
+    const expectedRatio = (pLarge.varietyFactor * pLarge.demandFactor) / (pSmall.varietyFactor * pSmall.demandFactor);
     expect(ratio).toBeCloseTo(expectedRatio, 5);
   });
 

@@ -33,7 +33,10 @@ import { DisasterType, type DisasterEvent } from "./disasters";
 import { parseMissionDay } from "./missions";
 import { RATING } from "./rating";
 import { CLOCK, gameTime } from "./calendar";
-import { emptyLedger, type BranchStatement, type BranchTake, type DayStatement, type Ledger } from "./ledger";
+import { emptyLedger, type BranchStatement, type BranchTake, type DayStatement, type DishTake, type Ledger } from "./ledger";
+import { INGREDIENTS, type IngredientId, type StockBatch, type StockOutPolicy } from "./ingredients";
+import { SUPPLIERS, type PurchaseOrder, type SupplierId } from "./suppliers";
+import type { CampaignReport, RunningCampaign, T2Campaign } from "./campaigns";
 
 const SAVE_KEY = "warung-mimpi:tycoon:v1";
 /**
@@ -47,6 +50,12 @@ const SAVE_KEY = "warung-mimpi:tycoon:v1";
  * v7: added `level10PlaySec`, the speed board's play-time clock (JUR-022).
  * v8: added the day's `ledger` (takings per branch) and the `lastStatement` (ledger.ts, §7).
  * v9: added `juraganPoints` (§8.2); an older save converts lifetime earnings at 1 point per Rp1,000, once.
+ * v14: branches may carry ingredient `stock`, `incoming` orders and a `stockOutPolicy` (§9);
+ *     takings may carry `waste`, a statement line `restock`, today's counters `soldOut`.
+ *     A branch without `stock` isn't tracked yet and starts at its next close: no grant needed.
+ *     Branches may carry an `orderPlan` (level and supplier, §9 Persiapan); missing = the default.
+ *     Branches may carry a running `campaign` and the `lastCampaign` report (§7.4); takings `marketing`.
+ *     Branches may carry a `menuPick` and a `special` (§8.4); takings per-dish `dishes`.
  * v13: branches may carry `priceTiers` per dish (§5.4); missing means Normal.
  * v12: added `recovery` (Mode Pemulihan, §7.2) and branches closed for now (`paused`).
  * v11: added the family `loan` (§7.3); an older save has none (it didn't start with one).
@@ -54,7 +63,7 @@ const SAVE_KEY = "warung-mimpi:tycoon:v1";
  *     an older claim count (`day`) becomes a calendar week.
  * Older saves parse through the same validators: missing fields take their defaults.
  */
-export const TYCOON_SAVE_VERSION = 13;
+export const TYCOON_SAVE_VERSION = 14;
 
 interface SaveFile {
   readonly version: number;
@@ -86,12 +95,96 @@ function parseBranch(raw: unknown): BranchState | undefined {
     ...(raw.homeKitchen === true ? { homeKitchen: true } : {}),
     ...(raw.paused === true ? { paused: true } : {}),
     ...parseTiers(raw.priceTiers),
+    ...parseStock(raw.stock, raw.incoming, raw.stockOutPolicy),
+    ...parseOrderPlan(raw.orderPlan),
+    ...parseCampaigns(raw.campaign, raw.lastCampaign),
+    ...parseMenuPick(raw.menuPick, raw.special),
+    ...(typeof raw.demand === "number" && Number.isFinite(raw.demand) && raw.demand >= 0 ? { demand: raw.demand } : {}),
   };
   const look = parseLook(raw.look);
   if (!look) return base;
   // positions are re-checked against the layout rules; anything that no longer fits is dropped
   const withLook: BranchState = { ...base, look };
   return { ...withLook, look: { ...look, decor: validDecor(withLook) ?? [] } };
+}
+
+const STORAGE: ReadonlySet<string> = new Set(["kering", "dingin", "beku"]);
+const POLICIES: ReadonlySet<string> = new Set(["stop_selling", "substitute", "limit", "emergency_buy"]);
+const ORDER_STATUS: ReadonlySet<string> = new Set(["pending", "late"]);
+
+/**
+ * A branch's stock (§9): each batch and order is checked alone and an invalid one is
+ * dropped by itself (§0.1 E). `stock` is kept even when empty: an empty shelf is tracked.
+ */
+function parseStock(rawStock: unknown, rawIncoming: unknown, rawPolicy: unknown): Pick<BranchState, "stock" | "incoming" | "stockOutPolicy"> {
+  const fin = (v: unknown, min = 0): v is number => typeof v === "number" && Number.isFinite(v) && v >= min;
+  const ing = (v: unknown): v is IngredientId => typeof v === "string" && v in INGREDIENTS;
+  const out: { stock?: StockBatch[]; incoming?: PurchaseOrder[]; stockOutPolicy?: Partial<Record<DishId, StockOutPolicy>> } = {};
+  if (Array.isArray(rawStock)) {
+    out.stock = rawStock.filter(isRecord).flatMap((b): StockBatch[] =>
+      ing(b.ingredientId) && fin(b.quantity) && b.quantity > 0 && fin(b.quality) && fin(b.receivedDay) && fin(b.expiresDay) && fin(b.unitCost) && typeof b.storageType === "string" && STORAGE.has(b.storageType)
+        ? [{ ingredientId: b.ingredientId, quantity: b.quantity, quality: Math.min(1, b.quality), receivedDay: b.receivedDay, expiresDay: b.expiresDay, storageType: b.storageType as StockBatch["storageType"], unitCost: b.unitCost }]
+        : [],
+    );
+  }
+  if (Array.isArray(rawIncoming)) {
+    const orders = rawIncoming.filter(isRecord).flatMap((o): PurchaseOrder[] =>
+      typeof o.orderId === "string" && typeof o.supplierId === "string" && o.supplierId in SUPPLIERS && ing(o.ingredientId) && fin(o.qty) && fin(o.unitPrice) && fin(o.totalCost) && fin(o.orderedDay) && fin(o.expectedDeliveryDay) && typeof o.status === "string" && ORDER_STATUS.has(o.status)
+        ? [{ orderId: o.orderId, supplierId: o.supplierId as SupplierId, ingredientId: o.ingredientId, qty: o.qty, unitPrice: o.unitPrice, totalCost: o.totalCost, orderedDay: o.orderedDay, expectedDeliveryDay: o.expectedDeliveryDay, status: o.status as PurchaseOrder["status"] }]
+        : [],
+    );
+    if (orders.length > 0) out.incoming = orders;
+  }
+  if (isRecord(rawPolicy)) {
+    const p: Partial<Record<DishId, StockOutPolicy>> = {};
+    for (const d of DISHES) {
+      const v = rawPolicy[d.id];
+      if (typeof v === "string" && POLICIES.has(v)) p[d.id] = v as StockOutPolicy;
+    }
+    if (Object.keys(p).length > 0) out.stockOutPolicy = p;
+  }
+  return out;
+}
+
+/** A branch's chosen menu and special (§8.4): known dishes only; the special must be on the menu when there's a pick. */
+function parseMenuPick(rawPick: unknown, rawSpecial: unknown): Pick<BranchState, "menuPick" | "special"> {
+  const known = (v: unknown): v is DishId => typeof v === "string" && DISHES.some((d) => d.id === v);
+  const pick = Array.isArray(rawPick) ? [...new Set(rawPick.filter(known))] : null;
+  const out: { menuPick?: DishId[]; special?: DishId } = {};
+  if (pick && pick.length > 0) out.menuPick = pick;
+  if (known(rawSpecial) && (!out.menuPick || out.menuPick.includes(rawSpecial))) out.special = rawSpecial;
+  return out;
+}
+
+/** A branch's running campaign and last report (§7.4), each dropped alone when invalid. */
+function parseCampaigns(rawRun: unknown, rawLast: unknown): Pick<BranchState, "campaign" | "lastCampaign"> {
+  const fin = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+  const kind = (v: unknown): v is T2Campaign => v === "spanduk" || v === "promo_medsos";
+  const out: { campaign?: RunningCampaign; lastCampaign?: CampaignReport } = {};
+  if (isRecord(rawRun) && kind(rawRun.id) && fin(rawRun.startDay) && fin(rawRun.endDay) && fin(rawRun.strength) && fin(rawRun.cost) && fin(rawRun.extraGuests) && fin(rawRun.contribution)) {
+    out.campaign = {
+      id: rawRun.id,
+      startDay: rawRun.startDay,
+      endDay: rawRun.endDay,
+      strength: Math.min(1, Math.max(0, rawRun.strength)),
+      ...(fin(rawRun.viralDay) ? { viralDay: rawRun.viralDay } : {}),
+      cost: rawRun.cost,
+      extraGuests: rawRun.extraGuests,
+      contribution: rawRun.contribution,
+    };
+  }
+  if (isRecord(rawLast) && kind(rawLast.id) && fin(rawLast.endDay) && fin(rawLast.cost) && fin(rawLast.extraGuests) && fin(rawLast.contribution)) {
+    out.lastCampaign = { id: rawLast.id, endDay: rawLast.endDay, cost: rawLast.cost, extraGuests: rawLast.extraGuests, contribution: rawLast.contribution };
+  }
+  return out;
+}
+
+/** The branch's Persiapan order plan (§9); anything unknown keeps the default. */
+function parseOrderPlan(raw: unknown): Pick<BranchState, "orderPlan"> {
+  if (!isRecord(raw)) return {};
+  const level = raw.level === "hemat" || raw.level === "seimbang" || raw.level === "aman" ? raw.level : null;
+  const supplier = raw.supplier === "agen" || raw.supplier === "pasar" ? raw.supplier : null;
+  return level && supplier ? { orderPlan: { level, supplier } } : {};
 }
 
 const TIERS: ReadonlySet<string> = new Set(["murah", "mahal"]);
@@ -296,7 +389,27 @@ function parseTake(v: unknown): BranchTake | null {
   const n = (x: unknown): number | null => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : null);
   const [gross, cogs, tips, guests] = [n(v.gross), n(v.cogs), n(v.tips), n(v.guests)];
   if (gross === null || cogs === null || tips === null || guests === null) return null;
-  return { gross, cogs, tips, guests, openSec: n(v.openSec) ?? 0 };
+  const waste = n(v.waste);
+  const missed = n(v.missed);
+  const marketing = n(v.marketing);
+  const dishes: Partial<Record<DishId, DishTake>> = {};
+  if (isRecord(v.dishes)) {
+    for (const d of DISHES) {
+      const t = v.dishes[d.id];
+      if (isRecord(t) && n(t.n) !== null && n(t.gross) !== null) dishes[d.id] = { n: t.n as number, gross: t.gross as number };
+    }
+  }
+  return {
+    gross,
+    cogs,
+    tips,
+    guests,
+    openSec: n(v.openSec) ?? 0,
+    ...(waste ? { waste } : {}),
+    ...(missed ? { missed } : {}),
+    ...(marketing ? { marketing } : {}),
+    ...(Object.keys(dishes).length > 0 ? { dishes } : {}),
+  };
 }
 
 /**
@@ -329,7 +442,19 @@ function parseBooks(
       if (!take || !isRecord(v) || !BRANCH_BY_ID[id as BranchId]) continue;
       const cost = (x: unknown): number => (typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : 0);
       const net = typeof v.net === "number" && Number.isFinite(v.net) ? v.net : 0;
-      lines[id as BranchId] = { ...take, wages: cost(v.wages), rent: cost(v.rent), utilities: cost(v.utilities), maintenance: cost(v.maintenance), cleaning: cost(v.cleaning), net };
+      const [restock, fees, permits] = [cost(v.restock), cost(v.fees), cost(v.permits)];
+      lines[id as BranchId] = {
+        ...take,
+        wages: cost(v.wages),
+        rent: cost(v.rent),
+        utilities: cost(v.utilities),
+        maintenance: cost(v.maintenance),
+        cleaning: cost(v.cleaning),
+        net,
+        ...(restock > 0 ? { restock } : {}),
+        ...(fees > 0 ? { fees } : {}),
+        ...(permits > 0 ? { permits } : {}),
+      };
     }
     const estimate = typeof rawStatement.estimate === "number" && Number.isFinite(rawStatement.estimate) ? rawStatement.estimate : undefined;
     lastStatement = { day: rawStatement.day, branches: lines, net: rawStatement.net, ...(estimate === undefined ? {} : { estimate }) };
@@ -352,6 +477,7 @@ function parseClock(rawMinutes: unknown, rawStats: unknown): Pick<GameState, "wo
       walkouts: sameDay ? Math.floor(num(st.walkouts, 0)) : 0,
       satisfactionSum: sameDay ? num(st.satisfactionSum, 0) : 0,
       waitTimeSum: sameDay ? num(st.waitTimeSum, 0) : 0,
+      ...(sameDay && Array.isArray(st.soldOut) ? { soldOut: DISHES.map((d) => d.id).filter((id) => (st.soldOut as unknown[]).includes(id)) } : {}),
     },
   };
 }

@@ -7,6 +7,8 @@
  */
 
 /** The guest types that can arrive (§5.1 table). */
+import type { DishId } from "./data";
+
 export type GuestTypeId =
   | "ojek"
   | "office"
@@ -259,4 +261,52 @@ export function dishWeight(preference: number, budget: number, dishPrice: number
  */
 export function tooPriceyToOrder(weights: readonly number[]): boolean {
   return weights.every((w) => w < MIN_DISH_WEIGHT);
+}
+
+// ---------------------------------------------------------------- guests in the sim (T2 phase 7)
+
+/** Each dish's category for the types' preferences (§5.1 "Prefers"). */
+export const DISH_CATEGORY: Readonly<Record<DishId, DishCategory>> = {
+  es_teh: "drinks",
+  kopi_susu: "drinks",
+  nasi_goreng: "rice",
+  mie_goreng: "noodles",
+  bakso: "soups",
+  gado_gado: "snacks",
+  soto_ayam: "soups",
+  sate_ayam: "snacks",
+  martabak: "snacks",
+  rendang: "premium",
+};
+
+/** A preferred dish counts this many times in a type's choice (§5.1: types shift probabilities). */
+export const PREFERENCE_BONUS = 2;
+
+/** How much a type likes a dish (§5.3 `preference`): its categories, and the local specialty for those who seek it. */
+export function preferenceFor(type: GuestTypeId, dish: DishId, isSpecialty: boolean): number {
+  const prefers = GUEST_TYPES[type].prefers;
+  return prefers.includes(DISH_CATEGORY[dish]) || (isSpecialty && prefers.includes("specialty")) ? PREFERENCE_BONUS : 1;
+}
+
+/** The guest types that come in T2: the core four, and *begadang* who replace them in Larut (§5.1). */
+export type Phaseish = "pagi" | "siang" | "sore" | "malam" | "larut" | "tutup";
+
+/**
+ * The mix of types for a phase, with a campaign's share multipliers (§7.4: spanduk
+ * students and ojek ×1.3); shares sum to 1. Tourists, VIPs and food enthusiasts wait for
+ * their systems (VIP seats, rating gates, §5.1).
+ */
+export function phaseMix(
+  phase: Phaseish,
+  guestMult: Readonly<Partial<Record<GuestTypeId, number>>>,
+  boost: Readonly<Partial<Record<GuestTypeId, number>>> = {},
+): Partial<Record<GuestTypeId, number>> {
+  if (phase === "tutup") return {};
+  if (phase === "larut") return { begadang: 1 };
+  const entries = CORE_GUEST_TYPES.map((id) => [id, GUEST_TYPES[id].baseShare * (guestMult[id] ?? 1) * (boost[id] ?? 1)] as const);
+  const total = entries.reduce((s, [, w]) => s + w, 0);
+  const out: Partial<Record<GuestTypeId, number>> = {};
+  if (total <= 0) return out;
+  for (const [id, w] of entries) if (w > 0) out[id] = w / total;
+  return out;
 }

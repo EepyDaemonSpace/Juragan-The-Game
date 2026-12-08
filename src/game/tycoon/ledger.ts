@@ -8,8 +8,10 @@
  * at today's prices. Prices, facilities and rewards are retuned only after these costs
  * are measured (§7.1), with the economy harness (harness.ts).
  */
-import { CLOCK, gameTime } from "./calendar";
+import { CLOCK, gameTime, isNightPhase } from "./calendar";
 import { BRANCHES, BRANCH_BY_ID, DISH_BY_ID, LOTS, dishWeight, type BranchId, type DishId, type FacilityId, type LotNumber, type StaffRole } from "./data";
+import { hasRecipe, recipeCost } from "./ingredients";
+import { merchantTier, paymentFees, permitsPerDay, type MerchantTier } from "./costs";
 import {
   branchParams,
   dishPrice,
@@ -18,11 +20,11 @@ import {
   level,
   lotCost,
   seatCounts,
+  electricityCost,
   offlineCapHours,
   offlineRateFactor,
   ratePerMin,
   throughput,
-  unlockedDishes,
   type BranchState,
   type EventMods,
   type MenuState,
@@ -67,6 +69,20 @@ export interface BranchTake {
   readonly guests: number;
   /** Real seconds of open hours the branch was open and played today: running costs follow it. */
   readonly openSec: number;
+  /** Stock thrown out at the close because it spoiled (§9 freshness), at its cost. */
+  readonly waste?: number;
+  /** Guests lost because what they wanted was sold out (§9): demand the stock didn't meet. */
+  readonly missed?: number;
+  /** Campaigns launched for this day, paid in cash at launch (§7.4). */
+  readonly marketing?: number;
+  /** Each dish's servings sold and sales, for the menu report (§8.4). */
+  readonly dishes?: Readonly<Partial<Record<DishId, DishTake>>>;
+}
+
+/** One dish's day at a branch. */
+export interface DishTake {
+  readonly n: number;
+  readonly gross: number;
 }
 
 /** The open day's books: takings per branch, settled when the warung closes. */
@@ -82,8 +98,16 @@ export interface BranchStatement extends BranchTake {
   readonly utilities: number;
   readonly maintenance: number;
   readonly cleaning: number;
-  /** Laba bersih operasional: gross − COGS + tips − running costs. */
+  /** Electricity for night phases (§4). */
+  readonly electricity?: number;
+  /** QRIS payment fees (§7; nothing for a micro merchant). */
+  readonly fees?: number;
+  /** Permits and simplified tax, the day's share (§7 game estimate). */
+  readonly permits?: number;
+  /** Laba bersih operasional: gross − COGS − waste + tips − running costs. */
   readonly net: number;
+  /** Cash paid that night for tomorrow's stock (§9): not a cost of this day, so not in `net`. */
+  readonly restock?: number;
 }
 
 export interface DayStatement {
@@ -110,8 +134,24 @@ export function emptyLedger(day: number): Ledger {
 }
 
 /** Ingredient cost of one serving of a dish at its recipe level. */
+/**
+ * One serving's ingredient cost. A recipe dish costs its ingredients at base prices (§9),
+ * raised with its level like its price, since upgraded recipes use better ingredients
+ * (§15, T1b); any other dish keeps the interim `ingredientShare` of its price at its level.
+ */
 export function dishCost(id: DishId, lvl: number): number {
-  return Math.round(COSTS.ingredientShare * dishPrice(DISH_BY_ID[id], lvl));
+  if (!hasRecipe(id)) return Math.round(COSTS.ingredientShare * dishPrice(DISH_BY_ID[id], lvl));
+  const base = dishPrice(DISH_BY_ID[id], 1);
+  return Math.round(recipeCost(id) * (base > 0 ? dishPrice(DISH_BY_ID[id], Math.max(1, lvl)) / base : 1));
+}
+
+/**
+ * The part of a serving's cost paid in cash when it sells: all of it for a dish without
+ * tracked stock; for a recipe dish drawn from stock, only what its level adds above the
+ * tracked basics (the basics were paid when the stock was bought).
+ */
+export function cashCost(id: DishId, lvl: number, fromStock: boolean): number {
+  return fromStock && hasRecipe(id) ? Math.max(0, dishCost(id, lvl) - Math.round(recipeCost(id))) : dishCost(id, lvl);
 }
 
 /** What the branch's equipment and lots cost to buy, at today's prices (the Aset ledger, §7.1). */
@@ -130,7 +170,7 @@ function facilityLevels(b: BranchState): number {
 }
 
 /** A branch's fixed running costs for one full game day (guest-driven costs are `guestCosts`). */
-export function dailyCosts(b: BranchState, branch: BranchId): { wages: number; rent: number; utilities: number; maintenance: number } {
+export function dailyCosts(b: BranchState, branch: BranchId, isNight = false): { wages: number; rent: number; utilities: number; maintenance: number; electricity?: number } {
   const mult = BRANCH_BY_ID[branch].mult;
   const seats = seatCounts(b).total;
   const wages = (b.chefs * COSTS.wagePerDay.chef + b.waiters * COSTS.wagePerDay.waiter) * mult;
@@ -138,11 +178,13 @@ export function dailyCosts(b: BranchState, branch: BranchId): { wages: number; r
   const lots = COSTS.rentPerLot.slice(b.homeKitchen ? 1 : 0, Math.min(b.lots, LOTS.length)).reduce((s, r) => s + r, 0);
   const rent = (lots + seats * COSTS.rentPerSeat) * mult;
   const utilities = (level(b, "kitchen") * COSTS.utilitiesPerStove + seats * COSTS.utilitiesPerSeat) * mult;
+  const electricity = isNight ? electricityCost(level(b, "interior"), level(b, "terrace"), mult, true) : 0;
   return {
     wages: Math.round(wages),
     rent: Math.round(rent),
     utilities: Math.round(utilities),
     maintenance: Math.round(facilityLevels(b) * COSTS.maintenancePerLevel * mult),
+    electricity,
   };
 }
 
@@ -161,13 +203,20 @@ export function guestCosts(b: BranchState, branch: BranchId, guests: number, sha
   };
 }
 
-/** Ingredient cost per minute of a branch earning in the background, mirroring `ratePerMin`. */
-export function cogsPerMin(b: BranchState, menu: MenuState, branch: BranchId, mods?: EventMods): number {
-  const served = throughput(branchParams(b, menu, branch, 1, mods)).served;
-  const dishes = unlockedDishes(menu);
-  const weights = dishes.reduce((s, d) => s + dishWeight(branch, d), 0);
+/**
+ * Ingredient cost per minute of a branch earning in the background, mirroring `ratePerMin`.
+ * `cashOnly` leaves out dishes drawn from tracked stock, whose cost was paid when the
+ * stock was bought (§9); estimates count every dish.
+ */
+export function cogsPerMin(b: BranchState, menu: MenuState, branch: BranchId, mods?: EventMods, cashOnly = false): number {
+  const p = branchParams(b, menu, branch, 1, mods);
+  const served = throughput(p).served;
+  const dishes = Object.keys(p.dishWeights) as DishId[];
+  const w = (d: DishId): number => p.dishWeights[d] ?? dishWeight(branch, d);
+  const weights = dishes.reduce((s, d) => s + w(d), 0);
   if (served <= 0 || weights === 0) return 0;
-  const avgCost = dishes.reduce((s, d) => s + dishCost(d, menu[d] ?? 0) * dishWeight(branch, d), 0) / weights;
+  const cost = (d: DishId): number => (cashOnly ? cashCost(d, menu[d] ?? 0, b.stock !== undefined) : dishCost(d, menu[d] ?? 0));
+  const avgCost = dishes.reduce((s, d) => s + cost(d) * w(d), 0) / weights;
   return served * avgCost;
 }
 
@@ -195,8 +244,21 @@ export function recordTake<S extends Books>(s: S, branch: BranchId, add: Partial
     tips: was.tips + (add.tips ?? 0),
     guests: was.guests + (add.guests ?? 0),
     openSec: was.openSec + (add.openSec ?? 0),
+    ...(was.waste || add.waste ? { waste: (was.waste ?? 0) + (add.waste ?? 0) } : {}),
+    ...(was.missed || add.missed ? { missed: (was.missed ?? 0) + (add.missed ?? 0) } : {}),
+    ...(was.marketing || add.marketing ? { marketing: (was.marketing ?? 0) + (add.marketing ?? 0) } : {}),
+    ...(was.dishes || add.dishes ? { dishes: addDishes(was.dishes, add.dishes) } : {}),
   };
   return { ...s, ledger: { ...s.ledger, branches: { ...s.ledger.branches, [branch]: take } } };
+}
+
+function addDishes(a: BranchTake["dishes"], b: BranchTake["dishes"]): Partial<Record<DishId, DishTake>> {
+  const out: Partial<Record<DishId, DishTake>> = { ...a };
+  for (const [id, t] of Object.entries(b ?? {}) as [DishId, DishTake][]) {
+    const was = out[id];
+    out[id] = { n: (was?.n ?? 0) + t.n, gross: (was?.gross ?? 0) + t.gross };
+  }
+  return out;
 }
 
 /** True once the ledger's day has closed (02:00) or passed. */
@@ -210,19 +272,25 @@ export function dayClosed(s: Books): boolean {
  * the share of the open day the branch was open and played, so a warung still being set
  * up, or a save loaded mid-day, pays only for the hours it ran.
  */
-export function branchStatement(b: BranchState, branch: BranchId, take: BranchTake): BranchStatement {
+export function branchStatement(s: Books, b: BranchState, branch: BranchId, take: BranchTake, tier: MerchantTier = "mikro"): BranchStatement {
   const share = Math.min(1, take.openSec / CLOCK.dayLengthSec);
   // a branch closed for now still pays the whole day's rent and upkeep (§7.2); its wages stop
   const held = b.paused ? 1 : share;
-  const c = dailyCosts(b, branch);
+  // Electricity cost for night phases (§4): check if the statement is being calculated during a night phase
+  const isNight = isNightPhase(s.worldMinutes);
+  const c = dailyCosts(b, branch, isNight);
   const g = guestCosts(b, branch, take.guests, share);
   const wages = Math.round(c.wages * share) + g.overtime;
   const rent = Math.round(c.rent * held);
   const utilities = Math.round(c.utilities * share) + g.utilities;
   const maintenance = Math.round(c.maintenance * held);
+  const electricity = Math.round((c.electricity ?? 0) * share);
   const cleaning = g.cleaning;
-  const net = take.gross - take.cogs + take.tips - wages - rent - utilities - maintenance - cleaning;
-  return { ...take, wages, rent, utilities, maintenance, cleaning, net };
+  const fees = paymentFees(take.gross, tier);
+  // a monthly cost like rent: the full day while the branch is closed for now
+  const permits = Math.round(permitsPerDay(tier) * held);
+  const net = take.gross - take.cogs - (take.waste ?? 0) - (take.marketing ?? 0) + take.tips - wages - rent - utilities - maintenance - cleaning - electricity - fees - permits;
+  return { ...take, wages, rent, utilities, maintenance, cleaning, ...(electricity > 0 ? { electricity } : {}), ...(fees > 0 ? { fees } : {}), ...(permits > 0 ? { permits } : {}), net };
 }
 
 /**
@@ -233,7 +301,7 @@ export function branchStatement(b: BranchState, branch: BranchId, take: BranchTa
 export function closeDay<S extends Books>(s: S): { state: S; statement: DayStatement } {
   const statement = openStatement(s);
   let costs = 0;
-  for (const st of Object.values(statement.branches)) costs += st.wages + st.rent + st.utilities + st.maintenance + st.cleaning;
+  for (const st of Object.values(statement.branches)) costs += st.wages + st.rent + st.utilities + st.maintenance + (st.electricity ?? 0) + st.cleaning + (st.fees ?? 0) + (st.permits ?? 0);
   const state = { ...s, money: s.money - costs, ledger: emptyLedger(s.ledger.day + 1), lastStatement: statement };
   return { state, statement };
 }
@@ -242,10 +310,12 @@ export function closeDay<S extends Books>(s: S): { state: S; statement: DayState
 export function openStatement(s: Books): DayStatement {
   const branches: Partial<Record<BranchId, BranchStatement>> = {};
   let net = 0;
+  // fees and permits follow the whole business's size (§7)
+  const tier = merchantTier(Object.values(s.ledger.branches).reduce((sum, t) => sum + (t?.gross ?? 0), 0));
   for (const def of BRANCHES) {
     const b = s.branches[def.id];
     if (!b) continue;
-    const st = branchStatement(b, def.id, s.ledger.branches[def.id] ?? NO_TAKE);
+    const st = branchStatement(s, b, def.id, s.ledger.branches[def.id] ?? NO_TAKE, tier);
     branches[def.id] = st;
     net += st.net;
   }
@@ -253,18 +323,21 @@ export function openStatement(s: Books): DayStatement {
 }
 
 /** Sum of every branch's lines. */
-export function statementTotal(st: DayStatement): BranchStatement {
-  const sum = { gross: 0, cogs: 0, tips: 0, guests: 0, openSec: 0, wages: 0, rent: 0, utilities: 0, maintenance: 0, cleaning: 0, net: 0 };
-  for (const b of Object.values(st.branches)) for (const k of Object.keys(sum) as (keyof typeof sum)[]) sum[k] += b[k];
+/** Every money line of a statement, summed over branches (per-dish takings are left out). */
+export type StatementTotal = Required<Omit<BranchStatement, "dishes">>;
+
+export function statementTotal(st: DayStatement): StatementTotal {
+  const sum = { gross: 0, cogs: 0, tips: 0, guests: 0, openSec: 0, wages: 0, rent: 0, utilities: 0, maintenance: 0, cleaning: 0, net: 0, waste: 0, restock: 0, missed: 0, fees: 0, permits: 0, marketing: 0, electricity: 0 };
+  for (const b of Object.values(st.branches)) for (const k of Object.keys(sum) as (keyof typeof sum)[]) sum[k] += b[k] ?? 0;
   return sum;
 }
 
 /** One branch's running costs per real minute of open play, at `guestsPerMin` guests. */
-export function branchCostsPerMin(b: BranchState, branch: BranchId, guestsPerMin: number): number {
+export function branchCostsPerMin(b: BranchState, branch: BranchId, guestsPerMin: number, isNight = false): number {
   const dayMinutes = CLOCK.dayLengthSec / 60;
-  const c = dailyCosts(b, branch);
+  const c = dailyCosts(b, branch, isNight);
   const g = guestCosts(b, branch, guestsPerMin * dayMinutes, 1);
-  return (c.wages + c.rent + c.utilities + c.maintenance + g.overtime + g.utilities + g.cleaning) / dayMinutes;
+  return (c.wages + c.rent + c.utilities + c.maintenance + (c.electricity ?? 0) + g.overtime + g.utilities + g.cleaning) / dayMinutes;
 }
 
 /** One branch's result while the player was away (§7.6), after the offline efficiency. */
@@ -286,14 +359,14 @@ export interface OfflineBranch {
  * normal traffic and no events (none run offline), × the offline efficiency, over the
  * time away up to its cap, clamped at zero. The efficiency scales the net, never gross alone.
  */
-export function offlineBranch(b: BranchState, menu: MenuState, branch: BranchId, bonus: number, hoursAway: number): OfflineBranch {
+export function offlineBranch(b: BranchState, menu: MenuState, branch: BranchId, bonus: number, hoursAway: number, mods?: EventMods): OfflineBranch {
   const hours = Math.min(Math.max(0, hoursAway), offlineCapHours(b));
   const efficiency = offlineRateFactor(b);
   const minutes = hours * 60 * efficiency;
-  const served = throughput(branchParams(b, menu, branch, 1)).served;
+  const served = throughput(branchParams(b, menu, branch, 1, mods)).served;
   const costsPerMinute = branchCostsPerMin(b, branch, served);
-  const gross = ratePerMin(b, menu, branch, bonus) * minutes;
-  const cogs = cogsPerMin(b, menu, branch) * minutes;
+  const gross = ratePerMin(b, menu, branch, bonus, mods) * minutes;
+  const cogs = cogsPerMin(b, menu, branch, mods) * minutes;
   const costs = costsPerMinute * minutes;
   return { hours, efficiency, gross, cogs, costs, net: Math.max(0, gross - cogs - costs) };
 }

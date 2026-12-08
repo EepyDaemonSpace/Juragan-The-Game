@@ -53,7 +53,7 @@ export const CAMPAIGNS: Readonly<Record<CampaignType, CampaignDef>> = {
   spanduk: {
     id: "spanduk",
     name: "Spanduk & Brosur",
-    cost: 150_000,
+    cost: 150_000, // a day, while paid
     duration: 1,
     effect: {
       traffic: 1.15,
@@ -153,147 +153,59 @@ export const CAMPAIGNS: Readonly<Record<CampaignType, CampaignDef>> = {
   },
 };
 
-// ------------------------------------------------------------ campaign state
+// ------------------------------------------------------------ running a campaign (T2 phase 5)
 
-/** Active campaign instance (running or scheduled). */
-export interface ActiveCampaign {
-  readonly campaignId: CampaignType;
-  readonly branchId: string;
-  /** Day started. */
+/** The Era 1 campaigns T2 offers (§13 T2: spanduk and promo medsos). */
+export const T2_CAMPAIGNS = ["spanduk", "promo_medsos"] as const;
+export type T2Campaign = (typeof T2_CAMPAIGNS)[number];
+
+/** §7.4 rules. */
+export const CAMPAIGN_RULES = {
+  /** A campaign repeated within this many days of the last one ending works at `repeatStrength`. */
+  repeatWindowDays: 3,
+  repeatStrength: 0.5,
+  /** Promo medsos: chance its first day goes viral, and how much the boost grows that day. */
+  viralChance: 0.05,
+  viralMult: 2,
+} as const;
+
+/** A campaign running at a branch. Days are game days, `endDay` included. */
+export interface RunningCampaign {
+  readonly id: T2Campaign;
   readonly startDay: number;
-  /** Days remaining. */
-  readonly remainingDays: number;
-  /** Total cost incurred so far. */
-  readonly totalCost: number;
-  /** Is campaign viral (promo medsos special effect)? */
-  readonly viral?: boolean;
-}
-
-/**
- * Calculate expected guests for a campaign (§3.6 capacity warning).
- *
- * expectedExtraGuests = baseArrivals × duration × (effectTraffic - 1)
- *
- * Returns forecast range with capacity warning if exceeds serving capacity.
- */
-export function calculateCampaignForecast(
-  baseArrivalsPerMin: number,
-  campaign: CampaignDef,
-  maxServingRate: number, // guests per minute
-): {
-  readonly minGuests: number;
-  readonly maxGuests: number;
-  readonly extraGuests: number;
-  readonly capacityWarning: boolean;
+  readonly endDay: number;
+  /** 1, or `repeatStrength` when it repeats too soon. */
+  readonly strength: number;
+  /** The day it went viral (promo medsos), if it did. */
+  readonly viralDay?: number;
   readonly cost: number;
-} {
-  // Daily operating minutes (20 hours open)
-  const dailyMinutes = 20 * 60;
-
-  // Traffic multiplier minus 1 (net extra)
-  const extraTraffic = campaign.effect.traffic - 1;
-  if (extraTraffic <= 0) {
-    return { minGuests: 0, maxGuests: 0, extraGuests: 0, capacityWarning: false, cost: campaign.cost };
-  }
-
-  // Expected guests over campaign duration
-  const expectedPerDay = baseArrivalsPerMin * dailyMinutes * extraTraffic;
-  const expectedTotal = expectedPerDay * campaign.duration;
-
-  // Capacity warning if forecast exceeds what can be served
-  const dailyCapacity = maxServingRate * dailyMinutes;
-  const capacityWarning = expectedPerDay > dailyCapacity;
-
-  return {
-    minGuests: Math.round(expectedTotal * 0.8), // 80% of expected
-    maxGuests: Math.round(expectedTotal * 1.2), // 120% of expected (viral potential)
-    extraGuests: Math.round(expectedTotal), // Expected guests for display
-    capacityWarning,
-    cost: campaign.cost,
-  };
-}
-
-/**
- * Check if a campaign can be applied (has remaining days and hasn't ended).
- */
-export function isActive(campaign: ActiveCampaign, currentDay: number): boolean {
-  return campaign.startDay + campaign.remainingDays > currentDay;
-}
-
-/**
- * Apply campaign effects to modifiers.
- */
-export function applyCampaignEffects(
-  baseModifiers: Record<string, number>,
-  campaign: ActiveCampaign,
-  currentDay: number,
-): Record<string, number> {
-  if (!isActive(campaign, currentDay)) return baseModifiers;
-
-  const def = CAMPAIGNS[campaign.campaignId];
-  const modifiers = { ...baseModifiers };
-
-  // Apply traffic multiplier
-  if (def.effect.traffic !== 1) {
-    modifiers.arrivals = (modifiers.arrivals || 1) * def.effect.traffic;
-  }
-
-  // Apply visibility boost
-  if (def.effect.visibility) {
-    modifiers.visibility = (modifiers.visibility || 0) + def.effect.visibility;
-  }
-
-  // Apply guest share multipliers
-  if (def.effect.guestShare) {
-    for (const [type, mult] of Object.entries(def.effect.guestShare)) {
-      modifiers[`guestShare_${type}`] = (modifiers[`guestShare_${type}`] || 1) * mult;
-    }
-  }
-
-  // Apply viral boost for promo medsos
-  if (campaign.campaignId === "promo_medsos" && campaign.viral) {
-    modifiers.arrivals = (modifiers.arrivals || 1) * 2;
-  }
-
-  // Apply price multiplier
-  if (def.effect.priceMult) {
-    modifiers.priceMult = (modifiers.priceMult || 1) * def.effect.priceMult;
-  }
-
-  return modifiers;
-}
-
-// ------------------------------------------------------------ forecast and warning
-
-/**
- * Forecast a campaign's results (§7.4).
- */
-export interface CampaignForecast {
-  readonly campaignId: CampaignType;
+  /** Guests attributed to it so far, and what they contributed (sales − ingredients). */
   readonly extraGuests: number;
-  readonly cost: number;
-  readonly capacityWarning: boolean;
+  readonly contribution: number;
 }
 
-/**
- * Generate campaign forecast (shown before launch, §7.4).
- */
-export function forecastCampaign(
-  campaignId: CampaignType,
-  baseArrivalsPerMin: number,
-  maxServingRate: number,
-): CampaignForecast {
-  const campaign = CAMPAIGNS[campaignId];
-  const forecast = calculateCampaignForecast(
-    baseArrivalsPerMin,
-    campaign,
-    maxServingRate,
-  );
+/** A finished campaign's result (§7.4 report: its return includes its cost). */
+export interface CampaignReport {
+  readonly id: T2Campaign;
+  readonly endDay: number;
+  readonly cost: number;
+  readonly extraGuests: number;
+  readonly contribution: number;
+}
 
-  return {
-    campaignId,
-    extraGuests: forecast.maxGuests, // Use max for display (includes viral potential)
-    cost: forecast.cost,
-    capacityWarning: forecast.capacityWarning,
-  };
+/** What a campaign costs at a location: costs scale with its rent band (§7.4, §7.5). */
+export function campaignCost(id: T2Campaign, locationMult: number): number {
+  return Math.round(CAMPAIGNS[id].cost * locationMult);
+}
+
+/** The arrivals multiplier a campaign gives on `day`: 1 outside its days. */
+export function campaignBoost(c: RunningCampaign | undefined, day: number): number {
+  if (!c || day < c.startDay || day > c.endDay) return 1;
+  const extra = ((CAMPAIGNS[c.id].effect.traffic ?? 1) - 1) * c.strength;
+  return 1 + extra * (day === c.viralDay ? CAMPAIGN_RULES.viralMult : 1);
+}
+
+/** 0.5 if the same campaign ended within the repeat window before `startDay`, else 1 (§7.4). */
+export function campaignStrength(id: T2Campaign, startDay: number, last: CampaignReport | undefined): number {
+  return id === "promo_medsos" && last?.id === id && startDay - last.endDay <= CAMPAIGN_RULES.repeatWindowDays ? CAMPAIGN_RULES.repeatStrength : 1;
 }

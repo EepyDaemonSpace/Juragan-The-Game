@@ -40,6 +40,17 @@ import {
   recordReviews,
   tickClock,
   addDayStats,
+  branchMods,
+  startDayNow,
+  takeStock,
+  takeStockBackground,
+  setOrderPlan,
+  emergencyBuy,
+  recordMissed,
+  launchCampaign,
+  setOnMenu,
+  setSpecial,
+  dishSplit,
   switchBranch,
   upgradeDish,
   type ActionResult,
@@ -50,7 +61,9 @@ import {
 import { updatePlayTime } from "@game/tycoon/statistics";
 import { applySignature, applyStyle, buyStyle, deleteSignature, moveDecor, moveStove, moveTable, placeDecor, removeDecor, resetLayout, saveSignature } from "@game/tycoon/design";
 import type { DecorId, DesignRoom, GridPt, StyleKind, TableRoom } from "@game/tycoon/designCatalog";
-import { eventMods, type DisasterEvent } from "@game/tycoon/disasters";
+import { type DisasterEvent } from "@game/tycoon/disasters";
+import type { OrderPlan } from "@game/tycoon/suppliers";
+import type { T2Campaign } from "@game/tycoon/campaigns";
 import { advanceSystems, type FatigueWarning, type LiveLoad } from "@game/tycoon/systems";
 import { restBreak, treatTeam } from "@game/tycoon/staffCare";
 import { readResume, writeResume } from "./resume";
@@ -103,7 +116,8 @@ interface StoreShape {
   rerollMission: (metric: MissionMetric) => boolean;
   /** Sales from the scene: counts toward daily missions (`extra`: VIP and rush guests). */
   /** Guests at the branch on screen paid `amount` for food whose ingredients cost `cogs`. */
-  earn: (amount: number, guests: number, extra?: PlayProgress, cogs?: number) => void;
+  /** `service` sums each paying guest's satisfaction and wait, for the shift report (§4). */
+  earn: (amount: number, guests: number, extra?: PlayProgress, cogs?: number, service?: { satisfactionSum: number; waitTimeSum: number }) => void;
   /** Play progress that isn't money: dishes sold. */
   recordPlay: (p: PlayProgress) => void;
   /** Pay a rush challenge's stake on accepting it; false when the player can't cover it. */
@@ -112,8 +126,27 @@ interface StoreShape {
   settleChallenge: (branch: BranchId, result: ChallengeResult) => void;
   /** Advance the game clock by real seconds of play (calendar.ts). */
   tickClock: (realSec: number) => void;
+  /** *Istirahat* in the closing card (§3.1): the clock holds in the closed window until *Lanjut*. Not saved. */
+  nightHold: boolean;
+  restNight: () => void;
+  /** *Lanjut* in the closing card (§3.1): open at 06:00 now. */
+  startDayNow: () => void;
   /** Walk-outs in the branch on screen, for today's counters. */
   recordWalkouts: (n: number) => void;
+  /** Persiapan (§9): how much the branch on screen orders each night and from whom; tonight's order is redone in the closed window. */
+  setOrderPlan: (plan: OrderPlan) => boolean;
+  /** Puts a dish on or off the menu of the branch on screen (§8.4). */
+  setOnMenu: (dish: DishId, on: boolean) => boolean;
+  /** Sets the special of the branch on screen, or none (§8.4). */
+  setSpecial: (dish: DishId | null) => boolean;
+  /** Launches a marketing campaign at the branch on screen (§7.4). */
+  launchCampaign: (kind: T2Campaign) => boolean;
+  /** *Beli darurat* (§9.1): ingredients for a few servings of a dish at once, at ×1.6. */
+  emergencyBuy: (dish: DishId) => boolean;
+  /** A guest at the branch on screen left because everything was sold out: counted as missed demand (§9). */
+  recordMissed: () => void;
+  /** A guest at the branch on screen orders `dish`: one serving leaves stock; false when sold out (§9). */
+  takeStock: (dish: DishId) => boolean;
   /** Guest reviews from the branch on screen (1★ for each walk-out). */
   recordReviews: (stars: readonly number[]) => void;
   earnTip: (amount: number) => void;
@@ -213,14 +246,21 @@ export const useTycoon = create<StoreShape>((set, get) => {
     claimMission: (metric) => apply(claimMission(get().game, metric)),
     rerollMission: (metric) => apply(rerollMission(get().game, metric)),
 
-    earn(amount, guests, extra = {}, cogs = 0) {
+    earn(amount, guests, extra = {}, cogs = 0, service) {
       const g = get().game;
       const sold = sell(g, g.activeBranch, amount, cogs, guests);
-      set({ game: settle(addDayStats(recordPlay(sold, { ...extra, serve: guests, earn: amount, branch: g.activeBranch }), { served: guests, earned: amount })) });
+      set({ game: settle(addDayStats(recordPlay(sold, { ...extra, serve: guests, earn: amount, branch: g.activeBranch }), { served: guests, earned: amount, ...service })) });
     },
 
     payStake: (amount) => apply(payStake(get().game, amount)),
+    nightHold: false,
+    restNight: () => set({ nightHold: true }),
+    startDayNow() {
+      set({ nightHold: false, game: settle(startDayNow(get().game)) });
+    },
     tickClock(realSec) {
+      // resting holds the clock only while closed; a day never stops mid-service
+      if (get().nightHold && gameTime(get().game.worldMinutes).phase === "tutup") return;
       const before = get().game.lastStatement;
       const loanBefore = get().game.loan;
       const recoveryBefore = get().game.recovery;
@@ -239,6 +279,18 @@ export const useTycoon = create<StoreShape>((set, get) => {
         emit("day-closed", { statement: g.lastStatement });
         void persistTycoon();
       }
+    },
+    setOrderPlan: (plan) => apply(setOrderPlan(get().game, get().game.activeBranch, plan)),
+    emergencyBuy: (dish) => apply(emergencyBuy(get().game, get().game.activeBranch, dish)),
+    launchCampaign: (kind) => apply(launchCampaign(get().game, get().game.activeBranch, kind)),
+    setOnMenu: (dish, on) => apply(setOnMenu(get().game, get().game.activeBranch, dish, on)),
+    setSpecial: (dish) => apply(setSpecial(get().game, get().game.activeBranch, dish)),
+    recordMissed: () => set({ game: recordMissed(get().game, get().game.activeBranch) }),
+    takeStock(dish) {
+      const g = get().game;
+      const r = takeStock(g, g.activeBranch, dish);
+      if (r.state !== g) set({ game: r.state });
+      return r.ok;
     },
     recordWalkouts(n) {
       if (n > 0) set({ game: addDayStats(get().game, { walkouts: n }) });
@@ -271,13 +323,15 @@ export const useTycoon = create<StoreShape>((set, get) => {
       for (const def of BRANCHES) {
         const b = g.branches[def.id];
         if (!b || def.id === g.activeBranch) continue;
-        const mods = eventMods(g.activeDisasters, def.id, now);
+        const mods = branchMods(g, def.id, now);
         const gross = (ratePerMin(b, g.menu, def.id, 1, mods) / 60) * dtSec;
         if (gross <= 0) continue;
-        const cogs = (cogsPerMin(b, g.menu, def.id, mods) / 60) * dtSec;
-        const guests = (throughput(branchParams(b, g.menu, def.id, 1, mods)).served / 60) * dtSec;
+        // cash pays only what doesn't come from stock; stock taken is booked as it goes (§9)
+        const cogs = (cogsPerMin(b, g.menu, def.id, mods, true) / 60) * dtSec;
+        const p = branchParams(b, g.menu, def.id, 1, mods);
+        const guests = (throughput(p).served / 60) * dtSec;
         // background guests aren't counted as served (as before); the ledger keeps them for cleaning
-        g = recordTake(sell(g, def.id, gross, cogs, 0), def.id, { guests });
+        g = takeStockBackground(recordTake(sell(g, def.id, gross, cogs, 0), def.id, { guests, dishes: dishSplit(b, g.menu, def.id, p, guests, gross) }), def.id, guests, p.dishWeights);
         amount += gross;
       }
       if (amount > 0) set({ game: settle(addDayStats(recordPlay(g, { earn: amount }), { earned: amount })) });

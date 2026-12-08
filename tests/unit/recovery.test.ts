@@ -35,6 +35,10 @@ function game(over: Partial<GameState> = {}): GameState {
   return { ...initialState(0), menu: { es_teh: 5, nasi_goreng: 5 }, branches: { kemang: stall }, ...over };
 }
 
+function booksWithBranch(b: BranchState): GameState {
+  return { ...game({ branches: { kemang: b } }), ledger: { day: 1, branches: { kemang: { gross: 0, cogs: 0, tips: 0, guests: 0, openSec: 0 } } } };
+}
+
 const inRecovery = (over: Partial<GameState> = {}): GameState => game({ money: -300_000, recovery: { since: 1, rescueUsed: false }, ...over });
 
 describe("entering and leaving Mode Pemulihan (GDD §7.2)", () => {
@@ -90,7 +94,8 @@ describe("recovery moves", () => {
     if (!r.ok) return;
     const b = r.state.branches.kemang as BranchState;
     expect(netModel(r.state).gross).toBe(0);
-    const st = branchStatement(b, "kemang", { gross: 0, cogs: 0, tips: 0, guests: 0, openSec: 0 });
+    const bk = booksWithBranch(b);
+    const st = branchStatement(bk, b, "kemang", { gross: 0, cogs: 0, tips: 0, guests: 0, openSec: 0 });
     expect(st.wages).toBe(0);
     expect(st.rent).toBe(dailyCosts(b, "kemang").rent);
     expect(st.maintenance).toBe(dailyCosts(b, "kemang").maintenance);

@@ -6,15 +6,14 @@
 
 import Phaser from "phaser";
 import { BRANCHES, DISH_BY_ID, FACILITY_BY_ID, LOTS, RUSH_TIMING, type DishId, type FacilityId } from "@game/tycoon/data";
-import { branchParams, dishPrice, emptyBranch, tierPrice, tierSatisfaction, unlockedDishes, type BranchState } from "@game/tycoon/economy";
+import { availableDishes, branchParams, dishPrice, emptyBranch, tierPrice, tierSatisfaction, type BranchState, type EventMods } from "@game/tycoon/economy";
 import { formatMoney } from "@game/tycoon/format";
 import { LOT_RECTS, ROOMS, fullTables, pointInRect, seatsFor, stovesFor, type Rect } from "@game/tycoon/layout";
 import { limiter, type Limiter } from "@game/tycoon/explain";
 import { RestaurantSim, type Agent, type SimConfig, type SimEvent } from "@game/tycoon/sim";
 import { setResumeSimSource, takeResumeSim } from "@state/resume";
-import { dishCost } from "@game/tycoon/ledger";
-import { branchNetPerMin, type GameState } from "@game/tycoon/state";
-import { eventMods } from "@game/tycoon/disasters";
+import { cashCost, recordTake } from "@game/tycoon/ledger";
+import { branchMods, branchNetPerMin, type GameState } from "@game/tycoon/state";
 import { SYSTEM_TICK_SEC } from "@game/tycoon/systems";
 import { useTycoon } from "@state/tycoon-store";
 import { emit, on, type PopSpot } from "../ui/bus";
@@ -23,7 +22,7 @@ import { personFrame, personKey, walkFrame, type PersonFrame } from "../render/p
 import { preloadCharacterSheets, sliceCharacterSheets } from "../render/peopleSheets";
 import { bakeAssets, placeAsset, pruneTextures, resOf } from "../render/registry";
 import { sizeOf } from "../render/scale";
-import { S, onLangChange } from "@i18n/tycoon";
+import { S, fmt, onLangChange } from "@i18n/tycoon";
 import { WORLD_M as WORLD, carKey, drawCity, type Lane } from "../render/city";
 import { depthAt, fromScreen, toScreen } from "../render/iso";
 import { RestaurantView } from "../render/restaurant";
@@ -224,7 +223,8 @@ export class RestaurantScene extends Phaser.Scene {
 
   private simConfig(g: GameState): SimConfig {
     const b = this.activeBranch(g);
-    const dishes = unlockedDishes(g.menu);
+    // only dishes in stock are offered (§9 honest menu); a sold-out one returns when stock arrives
+    const dishes = availableDishes(b, g.menu);
     const dishPrices: Partial<Record<DishId, number>> = {};
     const stars: Partial<Record<DishId, number>> = {};
     const mood: Partial<Record<DishId, number>> = {};
@@ -244,13 +244,15 @@ export class RestaurantScene extends Phaser.Scene {
       dishPriceMood: mood,
       branch: g.activeBranch,
       scheduledRushes: true,
+      takeStock: (dish) => useTycoon.getState().takeStock(dish),
     };
   }
 
   /** Events and the time of day: the live sim's arrivals follow the phase (§4.6); analytic rates don't. */
-  private liveMods(g: GameState): ReturnType<typeof eventMods> {
-    const ev = eventMods(g.activeDisasters, g.activeBranch, Date.now());
-    return { ...ev, arrivals: ev.arrivals * CLOCK.traffic[phaseAt(g.worldMinutes)] };
+  private liveMods(g: GameState): EventMods {
+    const ev = branchMods(g, g.activeBranch, Date.now());
+    const phase = phaseAt(g.worldMinutes);
+    return { ...ev, arrivals: ev.arrivals * CLOCK.traffic[phase], phase };
   }
 
   private syncWithStore(g: GameState, force: boolean): void {
@@ -259,7 +261,7 @@ export class RestaurantScene extends Phaser.Scene {
     const events = g.activeDisasters.filter((e) => e.branchId === branchKey).map((e) => `${e.type}@${e.endsAt}`);
     // the rating changes arrivals, so the sim takes new params when it moves by a tenth of a star
     const rating = Math.round(branchRating(b.reviews) * 10);
-    const layoutKey = JSON.stringify([b.lots, b.facilities, b.chefs, b.waiters, b.priceTiers, b.paused, g.menu, g.profile?.name, events, rating, phaseAt(g.worldMinutes)]);
+    const layoutKey = JSON.stringify([b.lots, b.facilities, b.chefs, b.waiters, b.priceTiers, b.paused, g.menu, g.profile?.name, events, rating, phaseAt(g.worldMinutes), availableDishes(b, g.menu)]);
     if (!force && branchKey === this.branchKey && layoutKey === this.layoutKey) return;
 
     const branchChanged = force || branchKey !== this.branchKey;
@@ -591,7 +593,7 @@ export class RestaurantScene extends Phaser.Scene {
         state: b,
         menu: g.menu,
         bonus: 1,
-        mods: eventMods(g.activeDisasters, g.activeBranch, Date.now()),
+        mods: branchMods(g, g.activeBranch, Date.now()),
         rushMult: rush.arrivalMult,
         rushSec: rush.endsIn,
         // the branch's own net contribution, never chain gross (§7.7)
@@ -652,13 +654,17 @@ export class RestaurantScene extends Phaser.Scene {
     let cogs = 0;
     let guests = 0;
     let vipGuests = 0;
+    let satisfactionSum = 0;
+    let waitTimeSum = 0;
     const reviews: number[] = [];
     for (const e of events) {
       if (e.type === "paid") {
         paid += e.amount;
         guests += 1;
+        satisfactionSum += e.satisfaction;
+        waitTimeSum += e.waitSec;
         if (e.vip) vipGuests += 1;
-        if (e.review) reviews.push(e.review);
+        reviews.push(e.review);
         if (this.challenge) this.setChallenge(countChallenge(this.challenge, 1, 0));
         this.coinPop(e.x, e.y, e.amount);
         playSfx(e.vip ? "cashier" : "coin", this.sfxAt(e.x, e.y));
@@ -666,8 +672,10 @@ export class RestaurantScene extends Phaser.Scene {
         // a sale counts when the guest pays, never at the order (JUR-019): walk-outs aren't sales
         if (e.dish) {
           const state = useTycoon.getState().game;
-          cogs += dishCost(e.dish, state.menu[e.dish] ?? 0);
-          useTycoon.setState({ game: recordOrderByHour(recordDishSale(state, e.dish), gameTime(state.worldMinutes).hour) });
+          // a dish from stock was costed when it was ordered; only its level's extra is paid now (§9)
+          cogs += cashCost(e.dish, state.menu[e.dish] ?? 0, Boolean(state.branches[state.activeBranch]?.stock));
+          const sold = recordTake(recordDishSale(state, e.dish), state.activeBranch, { dishes: { [e.dish]: { n: 1, gross: e.amount } } });
+          useTycoon.setState({ game: recordOrderByHour(sold, gameTime(state.worldMinutes).hour) });
           useTycoon.getState().recordPlay({ sell: 1, dish: e.dish });
         }
       } else if (e.type === "ordered") {
@@ -681,6 +689,10 @@ export class RestaurantScene extends Phaser.Scene {
         playSfx("deny", this.sfxAt(e.x, e.y));
       } else if (e.type === "turned-away") {
         this.walkoutPop(e.x, e.y, S().ui.turnedAwayPop);
+      } else if (e.type === "sold-out") {
+        useTycoon.getState().recordMissed();
+        this.walkoutPop(e.x, e.y, fmt(S().ui.soldOutPop, { dish: DISH_BY_ID[e.dish].name }));
+        playSfx("deny", this.sfxAt(e.x, e.y));
       } else if (e.type === "rush-start") {
         playSfx("rush");
         setRushMode(true);
@@ -697,7 +709,7 @@ export class RestaurantScene extends Phaser.Scene {
     }
     if (reviews.length > 0) useTycoon.getState().recordReviews(reviews);
     if (paid > 0 || guests > 0) {
-      useTycoon.getState().earn(paid, guests, { vip: vipGuests, rush: this.rushOn ? guests : 0 }, cogs);
+      useTycoon.getState().earn(paid, guests, { vip: vipGuests, rush: this.rushOn ? guests : 0 }, cogs, { satisfactionSum, waitTimeSum });
       emit("earned", { amount: paid });
     }
   }

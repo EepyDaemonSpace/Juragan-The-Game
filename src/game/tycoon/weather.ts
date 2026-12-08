@@ -4,6 +4,9 @@
  * Full version: 7 weather types with location-aware effects.
  */
 
+import type { DishId } from "./data";
+import { seeded } from "./seeded";
+
 // ------------------------------------------------------------ types
 
 /** Weather types (§4.8 table). */
@@ -72,7 +75,7 @@ export const WEATHER: Readonly<Record<WeatherType, WeatherDef>> = {
     id: "hujan_ringan",
     name: "Hujan Ringan",
     arrivalsMult: 0.85, // -15% walk-ins
-    coldDrinkMult: 0.8, // less cold drinks
+    coldDrinkMult: 1.0, // §4.8 names no drink change for light rain
     takeawayMult: 1.2, // +20% takeaway
     deliverySlipChance: 0,
     spoilageMult: 1.0,
@@ -150,14 +153,17 @@ export interface WeatherForecast {
 
 /**
  * Generate weather forecast (§4.8).
- * Returns forecast with FORECAST_ACCURACY chance of being correct.
+ * Correct with FORECAST_ACCURACY. Two independent rolls in [0, 1): one decides
+ * accuracy, the other picks a wrong forecast from the other weathers by frequency.
  */
 export function generateForecast(
   actualWeather: WeatherType,
-  random: number,
+  accuracyRoll: number,
+  weatherRoll: number,
+  weights: WeatherWeights = FREQUENCIES,
 ): WeatherForecast {
-  const accurate = random < FORECAST_ACCURACY;
-  const predicted = accurate ? actualWeather : rollWeather(random);
+  const accurate = accuracyRoll < FORECAST_ACCURACY;
+  const predicted = accurate ? actualWeather : pickWeather(weights, weatherRoll, actualWeather);
 
   return {
     predicted,
@@ -168,25 +174,61 @@ export function generateForecast(
 
 /**
  * Roll random weather for a day (§4.8).
- * Uses frequency weights from WEATHER definitions.
+ * Uses frequency weights from WEATHER definitions; `exclude` leaves one weather out.
  */
-export function rollWeather(random: number): WeatherType {
-  // Weighted random selection based on frequency
-  const weights = Object.entries(WEATHER).map(([id, def]) => ({
-    id: id as WeatherType,
-    freq: def.frequency,
-  }));
+export function rollWeather(random: number, exclude?: WeatherType): WeatherType {
+  return pickWeather(FREQUENCIES, random, exclude);
+}
 
-  const totalWeight = weights.reduce((sum, w) => sum + w.freq, 0);
+/** Relative weights of the weathers that can be picked. */
+export type WeatherWeights = Readonly<Partial<Record<WeatherType, number>>>;
+
+const FREQUENCIES: WeatherWeights = Object.fromEntries(Object.values(WEATHER).map((d) => [d.id, d.frequency]));
+
+/** Weighted pick from `weights` for a roll in [0, 1); `exclude` leaves one weather out. */
+function pickWeather(weights: WeatherWeights, random: number, exclude?: WeatherType): WeatherType {
+  const pool = (Object.entries(weights) as [WeatherType, number][]).filter(([id, w]) => id !== exclude && w > 0);
+  const total = pool.reduce((sum, [, w]) => sum + w, 0);
+  const target = random * total;
   let cumulative = 0;
-  const target = random * totalWeight;
-
-  for (const { id, freq } of weights) {
-    cumulative += freq;
+  for (const [id, w] of pool) {
+    cumulative += w;
     if (target < cumulative) return id;
   }
+  return pool[pool.length - 1]?.[0] ?? "berawan"; // random >= 1
+}
 
-  return "berawan"; // fallback
+// ------------------------------------------------------------ daily weather (T2)
+
+/**
+ * What a T2 day can roll, by season (§4.6 seasons, §4.8 "rolled from the season"):
+ * heat, a neutral cloudy day, or light rain. Severe weather waits until its counters
+ * (awning, indoor seats, backup power) exist, since §4.8 asks for two viable responses.
+ */
+export const SEASON_WEATHER: Readonly<Record<"hujan" | "kemarau", WeatherWeights>> = {
+  hujan: { cerah: 0.3, berawan: 0.3, hujan_ringan: 0.4 },
+  kemarau: { cerah: 0.55, berawan: 0.3, hujan_ringan: 0.15 },
+};
+
+/** Dishes served iced, so a hot day's cold-drink demand applies to them (§4.8). */
+export const COLD_DRINKS: readonly DishId[] = ["es_teh", "kopi_susu"];
+
+/** A branch's weather on one day, and the forecast shown for it the night before. */
+export interface DayWeather {
+  readonly actual: WeatherType;
+  readonly forecast: WeatherType;
+}
+
+/**
+ * A branch's weather on `day` (§4.8). Rolled from the save's seed, the branch, the day
+ * and the season, so it is the same after a reload and needs no save field; the
+ * forecast is right with FORECAST_ACCURACY.
+ */
+export function dayWeather(seedKey: string, branch: string, day: number, season: "hujan" | "kemarau"): DayWeather {
+  const rand = seeded(`${seedKey}|weather|${branch}|${day}`);
+  const weights = SEASON_WEATHER[season];
+  const actual = pickWeather(weights, rand());
+  return { actual, forecast: generateForecast(actual, rand(), rand(), weights).predicted };
 }
 
 // ------------------------------------------------------------ modifiers
