@@ -15,6 +15,7 @@ import {
   DISH_BY_ID,
   FACILITY_BY_ID,
   LOTS,
+  STORAGE,
   dishWeight,
   localPriceMult,
   STAFF,
@@ -24,8 +25,9 @@ import {
   type FacilityId,
   type LotNumber,
   type StaffRole,
+  type StaffMember,
 } from "./data";
-import { servingsInStock, type StockBatch, type StockOutPolicy } from "./ingredients";
+import { servingsInStock, type StockBatch, type StockOutPolicy, type StorageType } from "./ingredients";
 import type { OrderPlan, PurchaseOrder } from "./suppliers";
 import type { CampaignReport, RunningCampaign } from "./campaigns";
 import { COLD_DRINKS } from "./weather";
@@ -39,6 +41,10 @@ export interface BranchState {
   readonly facilities: Readonly<Partial<Record<FacilityId, number>>>;
   readonly chefs: number;
   readonly waiters: number;
+  /** Staff members (§6.2): individuals with stats, traits, stamina, XP. */
+  readonly staff?: readonly StaffMember[];
+  /** Stamina recovery: each staff member's last stamina check game time (tracks per-30s drain). */
+  readonly staminaLastTick?: number;
   /** The player's own look and layout for this branch (designCatalog.ts). */
   readonly look?: BranchLook;
   /** Newest guest reviews, 1–5★ (rating.ts); the branch rating and its pull on arrivals come from these. */
@@ -195,7 +201,7 @@ export function electricityCost(interior: number, terrace: number, branchMult: n
 }
 
 export function emptyBranch(): BranchState {
-  return { lots: 1, facilities: {}, chefs: 0, waiters: 0 };
+  return { lots: 1, facilities: {}, chefs: 0, waiters: 0, staff: [], staminaLastTick: 0 };
 }
 
 export function level(b: BranchState, id: FacilityId): number {
@@ -218,10 +224,32 @@ export function hireCost(role: StaffRole, currentCount: number, branch: BranchId
   return Math.round(def.baseCost * Math.pow(def.growth, currentCount) * BRANCH_BY_ID[branch].mult);
 }
 
+/** Storage capacity in batches by type (GDD §9: storage facility → capacity).
+ * Base: 6 batches pantry. +40%/level. Fridge at Lv 1, freezer at Lv 2.
+ */
+export function storageCapacity(storageLevel: number): Record<StorageType, number> {
+  const mult = 1 + storageLevel * STORAGE.capacityGrowthPerLevel;
+  return {
+    kering: Math.floor(STORAGE.baseCapacity.kering * mult),
+    dingin: storageLevel >= STORAGE.fridgeUnlockLevel
+      ? Math.floor(STORAGE.baseCapacity.kering * mult)
+      : 0,
+    beku: storageLevel >= STORAGE.freezerUnlockLevel
+      ? Math.floor(STORAGE.baseCapacity.kering * mult)
+      : 0,
+  };
+}
+
+/** Spoilage rate multiplier based on storage level (GDD §9: -20%/level). */
+export function spoilageRate(storageLevel: number): number {
+  return Math.max(0.2, 1 - storageLevel * STORAGE.spoilageReductionPerLevel);
+}
+
 /** Max staff of a role the branch can employ right now. */
 export function staffCap(role: StaffRole, b: BranchState): number {
   if (role === "chef") return Math.min(STAFF.chef.max, level(b, "kitchen"));
-  return STAFF.waiter.max;
+  if (role === "waiter") return STAFF.waiter.max;
+  return STAFF[role].max;
 }
 
 export function dishPrice(dish: DishDef, lvl: number): number {
@@ -497,14 +525,22 @@ export function throughput(p: BranchParams): Throughput {
   return { ...stages, served, bottleneck };
 }
 
-/** Estimated rupiah per minute for a branch. */
-export function ratePerMin(b: BranchState, menu: MenuState, branch: BranchId, bonus = 1, mods: EventMods = NO_MODS): number {
-  const p = branchParams(b, menu, branch, bonus, mods);
+/** Estimated rupiah per minute for a branch (includes tips by guest type). */
+export function ratePerMin(b: BranchState, menu: MenuState, branch: BranchId, bonus = 1, mods: EventMods = NO_MODS, isNight = false): number {
+  const p = branchParams(b, menu, branch, bonus, mods, isNight);
   const t = throughput(p);
   if (t.served <= 0) return 0;
   const vipShare = p.seats.total > 0 ? p.seats.vip / p.seats.total : 0;
   const avgBill = p.avgPrice * p.priceMult * (1 + vipShare * (VIP_PRICE_MULT - 1));
-  return t.served * avgBill;
+
+  // Tips by guest type (§5.1): weighted average tip chance × average bill
+  const avgTipChance = Object.entries(p.guestMix).reduce((sum, [typeId, share]) => {
+    const type = GUEST_TYPES[typeId as GuestTypeId];
+    return sum + (type?.tipChance ?? 0) * share;
+  }, 0);
+  const avgTip = avgBill * avgTipChance;
+
+  return t.served * (avgBill + avgTip);
 }
 
 export function offlineCapHours(b: BranchState): number {

@@ -16,8 +16,6 @@ import {
   LOTS,
   STARTING_MONEY,
   localPriceMult,
-  BANK,
-  ONLINE,
   type BranchId,
   type CityId,
   type DishId,
@@ -37,9 +35,10 @@ import {
   branchParams,
   throughput,
   staffCap,
+  storageCapacity,
+  spoilageRate,
   menuOf,
   menuSlots,
-  VENUE,
   dishPrice,
   tierPrice,
   type MenuState,
@@ -52,7 +51,7 @@ import { chainDayNet, chainTier, overDay } from "./estimate";
 import { permitsPerDay } from "./costs";
 import type { GuestTypeId } from "./guests";
 import { CAMPAIGNS, CAMPAIGN_RULES, campaignBoost, campaignCost, campaignStrength, type CampaignReport, type RunningCampaign, type T2Campaign } from "./campaigns";
-import { INGREDIENTS, RECIPE_INGREDIENTS, hasRecipe, receiveBatch, servingsInStock, spoilBatches, stockQty, takeServings, type StockBatch } from "./ingredients";
+import { INGREDIENTS, RECIPE_INGREDIENTS, countBatchesByType, hasRecipe, receiveBatch, servingsInStock, spoilBatches, stockQty, takeServings, type StockBatch } from "./ingredients";
 import {
   DEFAULT_ORDER_PLAN,
   EMERGENCY_SERVINGS,
@@ -230,81 +229,6 @@ export function repayLoan(s: GameState): ActionResult {
   return { ok: true, state: { ...s, money: s.money - s.loan.balance, loan: null } };
 }
 
-/** Check eligibility for a bank loan and calculate terms (§7.3.1). */
-export function bankLoanEligibility(s: GameState): { eligible: boolean; reason?: string; principal?: number; rate?: number; installment?: number; tenor?: number } {
-  // Must have no active loan
-  if (s.loan) return { eligible: false, reason: "hasLoan" };
-  // Must be open at least 14 days
-  if (s.ledger.day < BANK.minDaysOpen) return { eligible: false, reason: "tooEarlyBank" };
-  // Must have positive average net profit over last 7 days
-  const recentDays = Math.min(7, s.ledger.day);
-  const recentNet = Object.values(s.lastStatement?.branches ?? {}).reduce((sum, b) => sum + (b?.net ?? 0), 0) * recentDays;
-  const avgDaily = recentNet / recentDays;
-  if (avgDaily <= 0) return { eligible: false, reason: "negativeAvgNet" };
-  // Calculate max principal: 10 days of avg net profit
-  const maxPrincipal = Math.floor(avgDaily * BANK.maxTenorDays);
-  // Count earlier bank loans for penalty
-  const tenorWeeks = 4; // MVP: fixed 4-week tenor
-  const earlyLoanCount = 0; // TODO: track bank loan history
-  const rate = BANK.rate4w + earlyLoanCount * BANK.penaltyPerEarlierLoan;
-  const interest = maxPrincipal * rate;
-  const totalOwed = maxPrincipal + interest;
-  const installment = Math.round(totalOwed / tenorWeeks);
-  return { eligible: true, principal: maxPrincipal, rate, installment, tenor: tenorWeeks };
-}
-
-/** Check eligibility for an online loan and calculate terms (§7.3.1). */
-export function onlineLoanEligibility(s: GameState): { eligible: boolean; reason?: string; principal?: number; tenor?: number; daily?: number; fee?: number } {
-  // Can't have multiple online loans
-  if (s.loan?.type === "online") return { eligible: false, reason: "hasOnlineLoan" };
-  // Calculate max principal: 10 days of avg net profit (last 7 days or fewer if new)
-  const recentDays = Math.min(7, Math.max(1, s.ledger.day - 1));
-  const recentNet = Object.values(s.lastStatement?.branches ?? {}).reduce((sum, b) => sum + (b?.net ?? 0), 0);
-  const avgDaily = recentNet / Math.max(1, recentDays);
-  const maxPrincipal = Math.floor(Math.max(100_000, avgDaily * ONLINE.maxTenorDays)); // MVP: min 100k
-  // Online loans are instant, calculate daily payment and tenor
-  const tenor = 7; // MVP: fixed 7-day tenor
-  const dailyRate = ONLINE.ratePerDay;
-  const totalInterest = maxPrincipal * dailyRate * tenor;
-  const upfrontFee = Math.round(maxPrincipal * ONLINE.feeUpfront);
-  const totalOwed = maxPrincipal + totalInterest;
-  const dailyPayment = Math.round(totalOwed / tenor);
-  return { eligible: true, principal: maxPrincipal, tenor, daily: dailyPayment, fee: upfrontFee };
-}
-
-/** Take a bank loan (4 weeks, weekly payment, requires eligibility check). */
-export function takeBankLoan(s: GameState, principal: number): ActionResult {
-  const eligibility = bankLoanEligibility(s);
-  if (!eligibility.eligible) return fail("bankLoanIneligible");
-  if (!eligibility.principal || eligibility.principal < principal) return fail("loanTooLarge");
-  const loan: Loan = {
-    balance: principal + Math.round(principal * (eligibility.rate ?? 0)),
-    installment: eligibility.installment ?? 0,
-    delaysLeft: 0,
-    type: "bank",
-  };
-  return { ok: true, state: { ...s, money: s.money + principal, loan } };
-}
-
-/** Take an online loan (instant, daily payment, up to 7 days). */
-export function takeOnlineLoan(s: GameState, principal: number): ActionResult {
-  const eligibility = onlineLoanEligibility(s);
-  if (!eligibility.eligible) return fail("onlineLoanIneligible");
-  if (!eligibility.principal || eligibility.principal < principal) return fail("loanTooLarge");
-  const upfrontFee = Math.round(principal * ONLINE.feeUpfront);
-  const totalOwed = principal + Math.round(principal * ONLINE.ratePerDay * (eligibility.tenor ?? 7));
-  const dailyPayment = eligibility.daily ?? 0;
-  const loan: Loan = {
-    balance: totalOwed,
-    installment: dailyPayment,
-    delaysLeft: 0,
-    type: "online",
-    daysLeft: eligibility.tenor ?? 7,
-    lateFees: 0,
-  };
-  return { ok: true, state: { ...s, money: s.money + (principal - upfrontFee), loan } };
-}
-
 /**
  * Cash to keep for running the warung (§7.1 working capital): two days of every branch's
  * fixed costs plus the next loan installment. Spending below it is allowed, with a warning.
@@ -334,13 +258,6 @@ export type ReasonCode =
   | "noGender"
   | "repLow"
   | "styleLocked"
-  | "bankLoanIneligible"
-  | "onlineLoanIneligible"
-  | "loanTooLarge"
-  | "hasLoan"
-  | "tooEarlyBank"
-  | "negativeAvgNet"
-  | "hasOnlineLoan"
   | "badSpot"
   | "noItem"
   | "rerollUsed"
@@ -711,8 +628,8 @@ function spoilStock(s: GameState, day: number): GameState {
   for (const def of BRANCHES) {
     const b = g.branches[def.id];
     if (!b?.stock) continue;
-    // a better storeroom slows spoilage (§6.1: −20% a level)
-    const rate = Math.max(VENUE.spoilageFloor, 1 - VENUE.spoilagePerStorage * (b.lots >= 2 ? level(b, "storage") : 0));
+    // storage slows spoilage (§6.1, §9: −20% per level, floor 0.2)
+    const rate = spoilageRate(b.lots >= 2 ? level(b, "storage") : 0);
     const { kept, waste } = spoilBatches(b.stock, day + 1, rate);
     if (waste <= 0) continue;
     g = recordTake({ ...g, branches: { ...g.branches, [def.id]: { ...b, stock: kept } } }, def.id, { waste });
@@ -904,6 +821,12 @@ export function planOrder(s: GameState, id: BranchId, day: number, plan: OrderPl
   if (!b) return [];
   const stock = b.stock ?? [];
   const coming = (b.incoming ?? []).filter((o) => !(skipTonight && o.orderedDay === day && o.status === "pending"));
+
+  // Calculate current storage capacity (§9: storage facility → capacity)
+  const storageLevel = level(b, "storage");
+  const capacity = storageCapacity(storageLevel);
+  const currentBatches = countBatchesByType(stock);
+
   const held: Record<string, number> = {};
   const prices: Record<string, number> = {};
   for (const ing of Object.values(INGREDIENTS)) {
@@ -913,13 +836,36 @@ export function planOrder(s: GameState, id: BranchId, day: number, plan: OrderPl
     prices[ing.id] = ing.basePrice * (1 + dailySwing(`${s.sessionStartedAt}`, day + 1, ing.id) * SUPPLIERS[plan.supplier].volatility);
   }
   const lines = generateReorderSuggestions(forecastServings(s, id, day + 1), held, prices, plan.supplier, planSafety(plan));
-  const total = lines.reduce((sum, l) => sum + l.totalCost, 0);
+
+  // Trim orders to fit capacity (§9: orders refused/trimmed when storage full)
+  type ReorderLine = typeof lines[number];
+  const trimmed: ReorderLine[] = [];
+  const spaceLeft = {
+    kering: capacity.kering - currentBatches.kering,
+    dingin: capacity.dingin - currentBatches.dingin,
+    beku: capacity.beku - currentBatches.beku,
+  };
+  for (const line of lines) {
+    const ing = INGREDIENTS[line.ingredientId];
+    if (!ing) continue;
+    const storageType = ing.storage;
+    if (spaceLeft[storageType] > 0) {
+      // One batch per ingredient order
+      trimmed.push(line);
+      spaceLeft[storageType]--;
+    }
+    // else: order skipped, storage full
+  }
+
+  // Check minimum order after trimming
+  const total = trimmed.reduce((sum, l) => sum + l.totalCost, 0);
   const min = SUPPLIERS[plan.supplier].minOrder;
   const scale = total > 0 && total < min ? min / total : 1;
+
   // counted goods (eggs) come whole; weighed ones to the hundredth
-  const qty = (l: (typeof lines)[number]): number =>
+  const qty = (l: ReorderLine): number =>
     INGREDIENTS[l.ingredientId].unit === "butir" ? Math.ceil(l.recommendedQty * scale - 1e-9) : Math.ceil(l.recommendedQty * scale * 100 - 1e-9) / 100;
-  return lines.map((l) => createPurchaseOrder(`${id}-${day}-${plan.supplier}-${l.ingredientId}`, plan.supplier, l.ingredientId, qty(l), l.unitPrice, day));
+  return trimmed.map((l) => createPurchaseOrder(`${id}-${day}-${plan.supplier}-${l.ingredientId}`, plan.supplier, l.ingredientId, qty(l), l.unitPrice, day));
 }
 
 /** Places a branch's order for after the close of `day`: paid now, and shown on the closing card. */
@@ -1027,7 +973,8 @@ function deliverStock(s: GameState): GameState {
         continue;
       }
       const ing = INGREDIENTS[order.ingredientId];
-      const { batch } = deliverOrder(check.order, t.day, ing.shelfLifeDays, qualityVariance(`${s.sessionStartedAt}`, order));
+      const stockLimitRng = seeded(`${s.sessionStartedAt}|stockLimit|${order.orderId}`)();
+      const { batch } = deliverOrder(check.order, t.day, ing.shelfLifeDays, qualityVariance(`${s.sessionStartedAt}`, order), stockLimitRng);
       const received: StockBatch = { ingredientId: order.ingredientId, quantity: batch.qty, quality: batch.quality, receivedDay: t.day, expiresDay: batch.expiresDay, storageType: ing.storage, unitCost: batch.unitCost };
       stock = receiveBatch(stock, received);
     }
@@ -1083,17 +1030,6 @@ function campaignGuests(s: GameState, id: BranchId): Partial<Record<GuestTypeId,
 export function weatherMods(s: GameState, id: BranchId): EventMods {
   const w = WEATHER[weatherOn(s, id).actual];
   return { arrivals: w.arrivalsMult, cookSpeed: 1, drinks: w.coldDrinkMult };
-}
-
-/** Night appeal factor for a branch's ambience-based arrivals (§4). */
-function nightAppealForBranch(b: BranchState): number {
-  const interior = b.facilities["interior"] ?? 0;
-  const terrace = b.facilities["terrace"] ?? 0;
-  // For simplicity, assume average ambience; the actual value depends on the branch's look
-  const avgAmbience = 1.0;
-  const lightLevel = Math.min(4, Math.floor(interior / 3) + Math.floor(terrace / 2));
-  const lightingFactor = 0.8 + 0.1 * lightLevel;
-  return lightingFactor * avgAmbience;
 }
 
 /** Adds to today's counters (served and earned from play, walk-outs). */
@@ -1206,10 +1142,9 @@ export function branchNetPerMin(s: GameState, id: BranchId, now: number): number
   const b = s.branches[id];
   if (!b || !isOpen(b)) return 0;
   const mods = branchMods(s, id, now);
-  // Night phases (Malam, Larut) apply ambience bonus to arrivals (§4)
+  // Night phases (Malam, Larut) apply ambience/lighting appeal and electricity cost (§4)
   const isNight = isNightPhase(s.worldMinutes);
-  const nightMod: EventMods = isNight ? { ...mods, arrivals: mods.arrivals * nightAppealForBranch(b) } : mods;
-  const gross = ratePerMin(b, s.menu, id, 1, nightMod) - cogsPerMin(b, s.menu, id, mods);
+  const gross = ratePerMin(b, s.menu, id, 1, mods, isNight) - cogsPerMin(b, s.menu, id, mods, false, isNight);
   return gross - branchCostsPerMin(b, id, throughput(branchParams(b, s.menu, id, 1, mods, isNight)).served, isNight);
 }
 
