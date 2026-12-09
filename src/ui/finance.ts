@@ -79,8 +79,8 @@ function week(g: GameState): string {
     loan && g.money >= loan.balance
       ? `<button type="button" class="btn btn--ghost" data-action="repay-loan">${escapeHtml(S().books.repay)} · ${money(loan.balance)}</button>`
       : "";
-  // Add loan application button when not in recovery and no loan exists
-  const applyLoan = !loan && !g.recovery
+  // Offer emergency rescue loan shortcut only when currently in recovery and eligible (§7.2)
+  const applyLoan = g.recovery && !g.recovery.rescueUsed
     ? `<button type="button" class="btn btn--ghost" data-action="apply-loan">${escapeHtml(m.applyLoan ?? "Ajukan Pinjaman")}</button>`
     : "";
   return `<section class="hud-fin__section"><h3>${escapeHtml(m.week)}</h3><p>${escapeHtml(fmt(m.weekLine, { fixed: formatMoney(fixed) }))}</p>${loanLine}${repay}${applyLoan}</section>`;

@@ -312,6 +312,26 @@ const GLYPHS: Readonly<Record<IconName, Glyph>> = {
     duo: '<rect x="3" y="4" width="18" height="10" rx="1.5"/>',
     line: '<rect x="3" y="4" width="18" height="10" rx="1.5"/><path d="M7 14v7"/><path d="M17 14v7"/><path d="M6.5 7.5h6"/><path d="M6.5 10.5h4"/><circle cx="16.5" cy="9" r="1.8"/>',
   },
+  awning: {
+    // sloped canopy awning shading the terrace
+    duo: '<path d="M3 10 5 5h14l2 5Z"/>',
+    line: '<path d="M3 10 5 5h14l2 5"/><path d="M3 10a2.25 2.25 0 0 0 4.5 0 2.25 2.25 0 0 0 4.5 0 2.25 2.25 0 0 0 4.5 0 2.25 2.25 0 0 0 4.5 0"/><path d="M5.5 12v8"/><path d="M18.5 12v8"/>',
+  },
+  drainage: {
+    // storm drain grate with rainwater channels
+    duo: '<rect x="3.5" y="13" width="17" height="6" rx="1.5"/>',
+    line: '<rect x="3.5" y="13" width="17" height="6" rx="1.5"/><path d="M7.5 13v6"/><path d="M12 13v6"/><path d="M16.5 13v6"/><path d="M7.5 4.5 6 9"/><path d="M12 4.5 10.5 9"/><path d="M16.5 4.5 15 9"/>',
+  },
+  backup_power: {
+    // standby generator with lightning bolt
+    duo: '<rect x="4" y="7" width="16" height="12" rx="2"/>',
+    line: '<rect x="4" y="7" width="16" height="12" rx="2"/><path d="M8 7V4.5h8V7"/><path d="M13 10 10.5 13.5h3L11 17"/>',
+  },
+  cold_storage: {
+    // insulated chiller box with snowflake
+    duo: '<rect x="4" y="4" width="16" height="16" rx="2"/>',
+    line: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 7v10"/><path d="M7 12h10"/><path d="m8.8 8.8 6.4 6.4"/><path d="m15.2 8.8-6.4 6.4"/>',
+  },
   // --- staff ---
   chef: {
     // a cook in a toque
@@ -584,6 +604,7 @@ function itemHues(): Record<ItemIcon, readonly [string, string]> {
   return {
     kitchen: RED, dining: GOLD, tools: INDIGO, interior: GREEN, restroom: TEAL, storage: BROWN,
     vip: PURPLE, parking: BLUE, terrace: ORANGE, staffroom: PINK, office: BROWN, billboard: RED,
+    awning: ORANGE, drainage: BLUE, backup_power: GOLD, cold_storage: TEAL,
     chef: TEAL, waiter: BLUE, cleaner: GREEN, manager: PURPLE, storekeeper: BROWN, supervisor: INDIGO, marketing: ORANGE,
     es_teh: ORANGE, nasi_goreng: GOLD, kopi_susu: BROWN, mie_goreng: RED, bakso: BLUE,
     gado_gado: GREEN, soto_ayam: TEAL, sate_ayam: ORANGE, martabak: PINK, rendang: RED,

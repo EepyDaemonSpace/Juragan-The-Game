@@ -92,7 +92,7 @@ export interface BranchState {
   /** Stock-out policy per dish (§9); default "stop_selling". */
   readonly stockOutPolicy?: Readonly<Partial<Record<DishId, StockOutPolicy>>>;
   /** Weather counters (§4.8): awning, drainage, backup power, cold storage, indoor seating. */
-  readonly weatherCounters?: Readonly<Partial<Record<keyof import("./weather").WeatherCounters, boolean>>>;
+  readonly weatherCounters?: Readonly<Partial<Record<keyof WeatherCounters, boolean>>>;
 }
 
 /** A dish's price tier (gameplay-loop.md §5.4), chosen per branch. */
@@ -139,6 +139,8 @@ export interface EventMods {
   readonly phase?: Phase;
   /** Guest-type share multipliers from a campaign (§7.4); missing = none. */
   readonly guestBoost?: Readonly<Partial<Record<GuestTypeId, number>>>;
+  /** Whether outdoor terrace seating is usable under current weather & counters (§4.8); default true. */
+  readonly terraceUsable?: boolean;
 }
 
 export const NO_MODS: EventMods = { arrivals: 1, cookSpeed: 1 };
@@ -325,10 +327,10 @@ export interface SeatCounts {
   readonly total: number;
 }
 
-export function seatCounts(b: BranchState): SeatCounts {
+export function seatCounts(b: BranchState, terraceUsable = true): SeatCounts {
   const dining = level(b, "dining") * 2;
   const vip = b.lots >= 2 ? level(b, "vip") * 2 : 0;
-  const terrace = b.lots >= 3 ? level(b, "terrace") * 2 : 0;
+  const terrace = terraceUsable && b.lots >= 3 ? level(b, "terrace") * 2 : 0;
   return { dining, vip, terrace, total: dining + vip + terrace };
 }
 
@@ -470,7 +472,7 @@ export function branchParams(b: BranchState, menu: MenuState, branch: BranchId, 
     priceMult,
     activeChefs: Math.min(b.chefs, level(b, "kitchen")),
     waiters: b.waiters,
-    seats: seatCounts(b),
+    seats: seatCounts(b, mods.terraceUsable !== false),
     avgPrice: typedPrice,
     avgCookSec: typedCookSec,
     budget: mixBudget,

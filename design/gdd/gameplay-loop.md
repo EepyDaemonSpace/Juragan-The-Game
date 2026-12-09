@@ -4603,21 +4603,21 @@ done, so they are `[~]` below with "logic only". The review fixed the bugs liste
     less the cost, green or red. The Menu row shows what's running or 🔥 viral today.
   - Still owed: guest-type targeting (students, ojek ×1.3; phase 7), promo pembukaan,
     the *pause marketing* recovery move. Evidence `production/qa/evidence/t2-p5-*`
-- [x] Two weather states (rain, heat) with a forecast and counters (§4.8) — **Done** `8dd14c1`
-  (2026-12-08): each branch's day rolls cerah / berawan / hujan ringan by season from the
-  save's seed (`dayWeather`, `weatherOn`; no save field), and `branchMods` in `state.ts`
-  applies it with active events everywhere `eventMods` was used (sim, background, offline,
-  estimates, HUD): light rain guests −15%, a hot day iced drinks (es teh, kopi susu) ×1.5
-  through `BranchParams.dishWeights`. Shown in the clock chip, the calendar panel and *Besok*.
-  Weather counters implemented as purchasable facilities (awning, drainage, backup_power,
-  cold_storage, indoorSeating) with effects wired through `calculateWeatherModifiers()`.
-  - [x] Weather types: cerah (heat), hujan_ringan (light rain), plus 5 more
-  - [x] Weather modifiers for arrivals, drinks, takeaway, spoilage, terrace
+- [~] Two weather states (rain, heat) with a forecast and counters (§4.8) — **Partial**:
+  each branch's day rolls cerah / berawan / hujan ringan by season from the
+  save's seed (`dayWeather`, `weatherOn`; no save field), and `weatherMods` in `state.ts`
+  applies `calculateWeatherModifiers(weather, getWeatherCounters(b))` across sim,
+  estimates, background, offline, and `spoilStock` (`terraceUsable` disables unawninged
+  terrace seats in `seatCounts` and `seatsFor`). Shown in the clock chip, the calendar panel
+  and *Besok*. Counter facilities (`awning`, `drainage`, `backup_power`, `cold_storage`) have
+  icons, hues, and i18n, and indoor seating/awning act in T2; severe weather rolls & delivery
+  slip stay pending until full weather integration.
+  - [x] Weather types: cerah (heat), hujan_ringan (light rain), plus 5 more definitions
+  - [x] Weather modifiers & counters wired into `weatherMods`, `seatCounts`, `seatsFor`, and `spoilStock`
   - [x] Forecast system (85% accurate); review 2026-12-08: separate accuracy and weather rolls,
     and a wrong forecast never names the actual weather
-  - [x] Counter facilities (awning, drainage, backup_power, cold_storage)
-  - [x] Counter suggestions (awning, indoor seating, backup power, cold storage)
-  - [ ] Full integration into branchParams/forecast (counters reduce impact)
+  - [x] Counter facilities (`awning`, `drainage`, `backup_power`, `cold_storage`) with icons/hues
+  - [ ] Full severe-weather rolls, delivery slip (`deliverySlipChance`), and power-outage triggers (§4.8)
 - [x] No dead upgrades (§6.1) — **Done**. All 12 facilities have per-level effects (e.g., kitchen +1 stove/level, dining +2 seats/level, tools cook speed + quality). Revisions kept current log curves where noted; all facilities move stats in the flow chart or shift report.
 - [~] Packaging, payment fees, waste and permits as cost lines (§7 running-cost table), so well-run margins reach the 8–18% band — **lines live since phase 4**
   (2026-12-08), **band not reached**. QRIS fees (40% of guests pay by QRIS; Bank Indonesia
@@ -4643,12 +4643,11 @@ done, so they are `[~]` below with "logic only". The review fixed the bugs liste
   §5.2 value fit and rivals (§11.1) and moves to T4
 - [x] Recovery sheet: warn before closing the only open branch (§16 Q22) — **Done** on `feat/t1u-card-diet` (§14 T1-8)
 - [~] *Pinjaman* menu: bank and online loans with options (§7.3.1), build plan L1 loans list →
-  L2 online → L3 bank → L4 recovery → L5 harness — **UI done** `c1c12ae` (2026-12-09). Rescue
-  loan dialog implemented showing loan amount, weekly installment, total repayment and
-  confirmation. Wired to finance panel "Ajukan Pinjaman" button (shown when no active loan,
-  not in recovery). `rescueLoan()` action added to store. Full i18n (ID/EN). Loan only
-  available in recovery per existing rules; full loan selection UI with amount/term options
-  deferred. Originally proposed and designed 2026-12-07, pulled forward from T5 (player request).
+  L2 online → L3 bank → L4 recovery → L5 harness — **Rescue dialog fixed**: rescue
+  loan confirmation dialog (`showLoanApplication` in `hud.ts`) wired cleanly in recovery
+  mode (`g.recovery && !g.recovery.rescueUsed`); full §7.3.1 loans list + bank/online loan
+  application pending (L1–L5). Originally proposed and designed 2026-12-07, pulled forward
+  from T5 (player request).
 - [ ] Lessons for each new system (§3.3 later lessons) — **Partial** `8dd14c1`: coach tips for
   weather counters and campaigns added (ID/EN). Weather coach shows when severe forecast in
   build tab. Campaign coach shows when opening campaigns dialog. Full tutorial system pending.
@@ -4954,6 +4953,7 @@ fix it; *Tier* = when (§13). An issue is closed only when its fix is verified (
 | 2026-12-08 | Tests restated in the retune: E-H "buying more lowers profit" → "nothing pays back within 30 days at the top" (opening a branch adds a little at a years-long payback); E-H tier tuning > 10% → > 5%; §5.4 "a price increase doesn't always raise profit" is shown on a dish past every type's budget (families keep paying a rise below Rp70k); fixtures for the limiter, offline loss and variety moved to menus guests can afford | Same intent, under fixed budgets; documented so they aren't read as loosened |
 | 2026-12-08 | Known after the retune: existing late-game saves earn far less (mature Rp38.7m → 16.7m a day); a lone warung stops growing early | Accepted with the decision; branch valuation in the harness (§14 T1-6) and T4's market systems are the follow-ups |
 | 2026-12-09 | Code review fixes: `tickBackground` skips `tutup`; night `electricity` tracks `nightSec` so it settles at 02:00 and `nightAppealFactor` applies across sim, estimates, and background; facility blurbs in `tycoon.ts` match the retune; closing card updates summary/stars in place; save parser preserves `nightSec`, `electricity`, and `Loan` fields; half-built loan stubs and superseded unused files (`prep-window.ts`, `shift-report.ts`, `marketPanel.ts`, legacy JSON i18n) removed | Review caught background earnings during *Istirahat*, lost night electricity at 02:00 settlement, false facility blurbs after the retune, dropped closing-card taps on late payouts, and unexercised save fields |
+| 2026-12-09 | Fix T0–T2 baseline before continuing T2: wire `getWeatherCounters` + `calculateWeatherModifiers` into `weatherMods`, `seatCounts`, `seatsFor`, and `spoilStock`; add missing counter icons/hues; fix `hud.ts` / `tycoon.ts` / `finance.ts` compile/logic bugs in coach targets, i18n parts, and rescue-loan modal | Typecheck, 3 unit tests, weather-counter wiring, and recovery loan modal trigger were broken on HEAD + working tree |
 
 **Section approvals:** none recorded (§4–§12 are draft). T0, T1 and U1 were built from
 these drafts on the player's requests (see the entries above), without a section-by-section

@@ -676,11 +676,12 @@ interface Strings {
       /** After today's running profit on the cash chip (§3.7 U2). */
       readonly chipToday: string;
       readonly today: string;
+      readonly profit: string;
       readonly yesterday: string;
       readonly firstDay: string;
       readonly where: string;
       readonly noSales: string;
-      readonly parts: Readonly<Record<"cogs" | "waste" | "marketing" | "wages" | "rent" | "other" | "net", string>>;
+      readonly parts: Readonly<Record<"cogs" | "waste" | "marketing" | "wages" | "rent" | "other" | "profit" | "net", string>>;
       readonly assets: string;
       readonly cash: string;
       readonly debt: string;
@@ -689,6 +690,17 @@ interface Strings {
       readonly week: string;
       readonly weekLine: string;
       readonly loanLine: string;
+      readonly applyLoan: string;
+      readonly loanTitle: string;
+      readonly loanSub: string;
+      readonly loanAmount: string;
+      readonly loanTerms: string;
+      readonly loanWeekly: string;
+      readonly loanTotal: string;
+      readonly loanNote: string;
+      readonly loanConfirm: string;
+      readonly loanReceived: string;
+      readonly noLoanAvailable: string;
       readonly details: string;
       readonly warnTitle: string;
     };
@@ -1036,6 +1048,10 @@ const id: Strings = {
     staffroom: { name: "Ruang Staf", blurb: "Staf istirahat cukup, kerja lebih cepat. Kecepatan +15% per level." },
     office: { name: "Kantor Manajer", blurb: "Batas pendapatan offline +3 jam dan +15% per level." },
     billboard: { name: "Papan Reklame", blurb: "Iklan sekota. Tamu +20% per level." },
+    awning: { name: "Kanopi", blurb: "Melindungi teras dari hujan ringan." },
+    drainage: { name: "Drainase", blurb: "Mencegah genangan saat hujan lebat." },
+    backup_power: { name: "Genset Cadangan", blurb: "Warung tetap buka saat pemadaman." },
+    cold_storage: { name: "Gudang Pendingin Tambahan", blurb: "Bahan tidak cepat basi saat panas." },
   },
   lot: { 1: "Lahan Awal", 2: "Lahan Timur", 3: "Halaman Depan", 4: "Lahan Samping" },
   staff: {
@@ -1578,11 +1594,17 @@ const id: Strings = {
       chipToday: "hari ini",
       today: "Laba hari ini",
       profit: "Laba",
+      yesterday: "Kemarin",
+      firstDay: "Hari pertama",
+      where: "Ke mana uang penjualan hari ini",
       parts: {
         cogs: "Bahan",
+        waste: "Bahan basi",
+        marketing: "Promosi",
         wages: "Gaji",
         rent: "Sewa",
         other: "Lainnya",
+        profit: "Laba",
         net: "Laba",
       },
       noSales: "Belum ada penjualan hari ini",
@@ -1605,19 +1627,6 @@ const id: Strings = {
       loanConfirm: "Ambil Pinjaman",
       loanReceived: "Pinjaman diterima",
       noLoanAvailable: "Tidak ada pinjaman tersedia saat ini",
-      yesterday: "Kemarin",
-      firstDay: "Hari pertama",
-      where: "Ke mana uang penjualan hari ini",
-      noSales: "Belum ada penjualan hari ini.",
-      parts: { cogs: "Bahan", waste: "Bahan basi", marketing: "Promosi", wages: "Gaji", rent: "Sewa", other: "Lainnya", net: "Laba" },
-      assets: "Aset",
-      cash: "Kas",
-      debt: "Utang",
-      noDebt: "Lunas",
-      safe: "Aman dibelanjakan: {money}",
-      week: "Minggu ini",
-      weekLine: "Biaya tetap {fixed} untuk 7 hari",
-      loanLine: "Cicilan {money} hari Minggu · sisa utang {left}",
       details: "Rincian",
       warnTitle: "Perlu perhatian",
     },
@@ -2000,6 +2009,10 @@ const en: Strings = {
     staffroom: { name: "Staff Room", blurb: "Rested staff work faster. +15% staff speed per level." },
     office: { name: "Manager Office", blurb: "+3h offline earnings cap and +15% offline rate per level." },
     billboard: { name: "Billboard", blurb: "City-wide advertising. +20% customers per level." },
+    awning: { name: "Awning", blurb: "Shelters the terrace from light rain." },
+    drainage: { name: "Drainage", blurb: "Prevents flooding during heavy rain." },
+    backup_power: { name: "Generator", blurb: "Keeps the warung open during power outages." },
+    cold_storage: { name: "Extra Cold Storage", blurb: "Ingredients don't spoil quickly in hot weather." },
   },
   lot: { 1: "Starter Plot", 2: "East Lot", 3: "Front Yard", 4: "Annex Lot" },
   staff: {
@@ -2481,8 +2494,6 @@ const en: Strings = {
     replay: "Show the tips again",
     replayDone: "The tips will appear again in each panel",
   },
-    replayDone: "Tips will show again in each panel",
-  },
   explain: {
     limitPrice: "Prices are above the guests' budget ({bill} vs {budget}): {pct}% of guests stay away. Suggestion: raise the rating or ambience, or hold off on recipe upgrades.",
     limitArrivals: "Arrivals are the limit: {n} guests/min. Suggestion: raise the rating, interior, parking or billboard.",
@@ -2543,11 +2554,12 @@ const en: Strings = {
       open: "Open money",
       chipToday: "today",
       today: "Today's profit",
+      profit: "Profit",
       yesterday: "Yesterday",
       firstDay: "First day",
       where: "Where today's sales went",
       noSales: "No sales yet today.",
-      parts: { cogs: "Ingredients", waste: "Spoiled stock", marketing: "Marketing", wages: "Wages", rent: "Rent", other: "Other", net: "Profit" },
+      parts: { cogs: "Ingredients", waste: "Spoiled stock", marketing: "Marketing", wages: "Wages", rent: "Rent", other: "Other", profit: "Profit", net: "Profit" },
       assets: "Assets",
       cash: "Cash",
       debt: "Debt",

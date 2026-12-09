@@ -234,10 +234,11 @@ export class RestaurantScene extends Phaser.Scene {
       stars[id] = dishStars(g.menu[id] ?? 0);
       mood[id] = tierSatisfaction(b, id, stars[id] ?? 0);
     }
+    const mods = this.liveMods(g);
     return {
-      seats: seatsFor(b),
+      seats: seatsFor(b, mods.terraceUsable !== false),
       stoves: stovesFor(b),
-      params: branchParams(b, g.menu, g.activeBranch, 1, this.liveMods(g), isNightPhase(g.worldMinutes)),
+      params: branchParams(b, g.menu, g.activeBranch, 1, mods, isNightPhase(g.worldMinutes)),
       dishes,
       dishPrices,
       dishStars: stars,

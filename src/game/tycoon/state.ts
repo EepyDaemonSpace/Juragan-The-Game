@@ -27,6 +27,7 @@ import {
   dishUpgradeCost,
   emptyBranch,
   facilityCost,
+  getWeatherCounters,
   hireCost,
   level,
   lotCost,
@@ -73,7 +74,7 @@ import { recordTip } from "./statistics";
 import { eventMods, type DisasterEvent } from "./disasters";
 import { addReviews } from "./rating";
 import { CLOCK, advanceClock, emptyDayStats, gameTime, seasonOfDay, secondsToDawn, isNightPhase, type DayStats } from "./calendar";
-import { WEATHER, dayWeather, type DayWeather } from "./weather";
+import { calculateWeatherModifiers, dayWeather, type DayWeather } from "./weather";
 import { calculateShiftStars, shiftStarsRepPoints } from "./shiftReport";
 import { branchCostsPerMin, closeDay, cogsPerMin, dailyCosts, dayClosed, emptyLedger, offlineBranch, recordOpenTime, recordTake, type DayStatement, type DishTake, type Ledger, type OfflineBranch } from "./ledger";
 import type { SpotIssue } from "./layout";
@@ -628,8 +629,9 @@ function spoilStock(s: GameState, day: number): GameState {
   for (const def of BRANCHES) {
     const b = g.branches[def.id];
     if (!b?.stock) continue;
-    // storage slows spoilage (§6.1, §9: −20% per level, floor 0.2)
-    const rate = spoilageRate(b.lots >= 2 ? level(b, "storage") : 0);
+    // storage slows spoilage (§6.1, §9: −20% per level, floor 0.2), modified by weather & cold storage (§4.8)
+    const wm = calculateWeatherModifiers(weatherOn(g, def.id, day).actual, getWeatherCounters(b));
+    const rate = spoilageRate(b.lots >= 2 ? level(b, "storage") : 0) * wm.spoilage;
     const { kept, waste } = spoilBatches(b.stock, day + 1, rate);
     if (waste <= 0) continue;
     g = recordTake({ ...g, branches: { ...g.branches, [def.id]: { ...b, stock: kept } } }, def.id, { waste });
@@ -645,10 +647,10 @@ export function forecastServings(s: GameState, id: BranchId, day: number): Parti
   const b = s.branches[id];
   if (!b) return {};
   const { stock: _held, ...all } = b; // forecast as if every unlocked dish were in stock
-  const w = WEATHER[weatherOn(s, id, day).actual];
-  const tomorrow = (m: EventMods): EventMods => ({ ...m, arrivals: m.arrivals * w.arrivalsMult, drinks: w.coldDrinkMult });
+  const wm = calculateWeatherModifiers(weatherOn(s, id, day).actual, getWeatherCounters(b));
+  const tomorrow = (m: EventMods): EventMods => ({ ...m, arrivals: m.arrivals * wm.arrivals, drinks: wm.coldDrinks, terraceUsable: wm.terraceUsable });
   // the analytic day errs low on purpose (§0.1 F); what the branch really sold is the floor
-  const guests = Math.max(overDay((m) => throughput(branchParams(all, s.menu, id, 1, tomorrow(m))).served), (b.demand ?? 0) * w.arrivalsMult);
+  const guests = Math.max(overDay((m) => throughput(branchParams(all, s.menu, id, 1, tomorrow(m))).served), (b.demand ?? 0) * wm.arrivals);
   const weights = branchParams(all, s.menu, id, 1, tomorrow(NO_EVENT_MODS)).dishWeights;
   const total = Object.values(weights).reduce((sum: number, v) => sum + (v ?? 0), 0);
   const out: Partial<Record<DishId, number>> = {};
@@ -675,7 +677,8 @@ function restockAll(s: GameState, day: number): GameState {
     if (!b || !isOpen(b)) continue;
     const line = g.lastStatement?.day === day ? g.lastStatement.branches[def.id] : undefined;
     if (line && line.openSec >= CLOCK.dayLengthSec / 2 && line.guests + (line.missed ?? 0) > 0) {
-      const seen = (line.guests + (line.missed ?? 0)) / WEATHER[weatherOn(g, def.id, day).actual].arrivalsMult;
+      const wm = calculateWeatherModifiers(weatherOn(g, def.id, day).actual, getWeatherCounters(b));
+      const seen = (line.guests + (line.missed ?? 0)) / Math.max(0.1, wm.arrivals);
       b = { ...b, demand: b.demand === undefined ? seen : b.demand * (1 - DEMAND_MEMORY) + seen * DEMAND_MEMORY };
       g = { ...g, branches: { ...g.branches, [def.id]: b } };
     }
@@ -734,10 +737,10 @@ export function campaignForecast(s: GameState, id: BranchId, kind: T2Campaign): 
   if (!b) return { cost, low: 0, high: 0, lost: 0, capacityWarning: false };
   const t = gameTime(s.worldMinutes);
   const day = t.phase === "tutup" ? t.day + 1 : t.day;
-  const w = WEATHER[weatherOn(s, id, day).actual];
+  const wm = calculateWeatherModifiers(weatherOn(s, id, day).actual, getWeatherCounters(b));
   const strength = campaignStrength(kind, day, b.lastCampaign);
   const boost = 1 + ((CAMPAIGNS[kind].effect.traffic ?? 1) - 1) * strength;
-  const at = (m: EventMods, mult: number): EventMods => ({ ...m, arrivals: m.arrivals * w.arrivalsMult * mult, drinks: w.coldDrinkMult });
+  const at = (m: EventMods, mult: number): EventMods => ({ ...m, arrivals: m.arrivals * wm.arrivals * mult, drinks: wm.coldDrinks, terraceUsable: wm.terraceUsable });
   const served = (mult: number): number => overDay((m) => throughput(branchParams(b, s.menu, id, 1, at(m, mult))).served);
   const demand = (mult: number): number => overDay((m) => branchParams(b, s.menu, id, 1, at(m, mult)).arrivalsPerMin);
   const perDay = served(boost) - served(1);
@@ -770,9 +773,9 @@ function creditCampaigns(s: GameState, day: number): GameState {
     const boost = campaignBoost(c, day);
     let credited = c;
     if (line && line.guests > 0 && boost > 1) {
-      const w = WEATHER[weatherOn(g, def.id, day).actual];
+      const wm = calculateWeatherModifiers(weatherOn(g, def.id, day).actual, getWeatherCounters(b));
       const served = (mult: number): number =>
-        overDay((m) => throughput(branchParams(b, g.menu, def.id, 1, { ...m, arrivals: m.arrivals * w.arrivalsMult * mult, drinks: w.coldDrinkMult })).served);
+        overDay((m) => throughput(branchParams(b, g.menu, def.id, 1, { ...m, arrivals: m.arrivals * wm.arrivals * mult, drinks: wm.coldDrinks, terraceUsable: wm.terraceUsable })).served);
       const withBoost = served(boost);
       const extra = withBoost > 0 ? line.guests * (1 - served(1) / withBoost) : 0;
       credited = { ...c, extraGuests: c.extraGuests + extra, contribution: c.contribution + (extra * (line.gross - line.cogs)) / line.guests };
@@ -1009,7 +1012,7 @@ export function weatherOn(s: GameState, id: BranchId, day = gameTime(s.worldMinu
 export function branchMods(s: GameState, id: BranchId, now: number): EventMods {
   const ev = eventMods(s.activeDisasters, id, now);
   const w = weatherMods(s, id);
-  return { ...ev, arrivals: ev.arrivals * w.arrivals * campaignMods(s, id), drinks: (ev.drinks ?? 1) * (w.drinks ?? 1), guestBoost: campaignGuests(s, id) };
+  return { ...ev, arrivals: ev.arrivals * w.arrivals * campaignMods(s, id), drinks: (ev.drinks ?? 1) * (w.drinks ?? 1), guestBoost: campaignGuests(s, id), terraceUsable: w.terraceUsable ?? true };
 }
 
 /** A running campaign's boost on the branch's arrivals today (§7.4), as a named modifier. */
@@ -1026,10 +1029,11 @@ function campaignGuests(s: GameState, id: BranchId): Partial<Record<GuestTypeId,
   return out;
 }
 
-/** Today's weather alone as modifiers. Offline uses it too: the clock stands still while away, so so does the weather (§0.1 F). */
+/** Today's weather alone as modifiers, mitigated by owned counters (§4.8). */
 export function weatherMods(s: GameState, id: BranchId): EventMods {
-  const w = WEATHER[weatherOn(s, id).actual];
-  return { arrivals: w.arrivalsMult, cookSpeed: 1, drinks: w.coldDrinkMult };
+  const b = s.branches[id];
+  const wm = calculateWeatherModifiers(weatherOn(s, id).actual, b ? getWeatherCounters(b) : {});
+  return { arrivals: wm.arrivals, cookSpeed: 1, drinks: wm.coldDrinks, terraceUsable: wm.terraceUsable };
 }
 
 /** Adds to today's counters (served and earned from play, walk-outs). */

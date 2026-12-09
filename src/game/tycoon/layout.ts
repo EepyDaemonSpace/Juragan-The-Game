@@ -170,9 +170,10 @@ export function tablesFor(b: BranchState, room: SeatRoom): Pt[] {
   return resolveTables(room, n, b.look?.tables?.[room]);
 }
 
-export function seatsFor(b: BranchState): Seat[] {
+export function seatsFor(b: BranchState, terraceUsable = true): Seat[] {
   const seats: Seat[] = [];
-  for (const room of ["dining", "vip", "terrace"] as const) {
+  const rooms: readonly SeatRoom[] = terraceUsable ? ["dining", "vip", "terrace"] : ["dining", "vip"];
+  for (const room of rooms) {
     tablesFor(b, room).forEach((t, i) => {
       for (const side of [-1, 1] as const) {
         seats.push({

@@ -115,7 +115,8 @@ describe("purchases", () => {
 
   it("costs grow with level", () => {
     for (const f of FACILITIES) {
-      expect(facilityCost(f.id, 1, "kemang")).toBeGreaterThan(facilityCost(f.id, 0, "kemang"));
+      if (f.maxLevel > 1) expect(facilityCost(f.id, 1, "kemang")).toBeGreaterThan(facilityCost(f.id, 0, "kemang"));
+      else expect(facilityCost(f.id, 1, "kemang")).toBe(facilityCost(f.id, 0, "kemang"));
     }
   });
 

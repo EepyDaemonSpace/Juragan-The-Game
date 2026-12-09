@@ -282,8 +282,8 @@ export function calculateWeatherModifiers(
     arrivals = Math.min(arrivals + 0.2, 1.0); // drainage helps flood accessibility
   }
 
-  if (counters.backupPower && powerCutRisk > 0) {
-    powerCutRisk = 0; // backup power prevents outages
+  if (counters.backupPower && powerCutRisk) {
+    powerCutRisk = false; // backup power prevents outages
   }
 
   if (counters.coldStorage && weather === "gelombang_panas") {

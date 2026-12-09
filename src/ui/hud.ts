@@ -56,7 +56,7 @@ import {
 import { formatHours, formatMoney } from "@game/tycoon/format";
 import { GOALS, nextGoal, type GoalId } from "@game/tycoon/goals";
 import { MISSION_METRICS, allDoneBonus, missionDone, missionPoints, type Mission, type MissionMetric } from "@game/tycoon/missions";
-import { branchCount, branchMods, buyFacility, buyNextLot, cityUnlocked, campaignForecast, emergencyCost, forecastServings, gameTime, hire, isVisiting, eraOf, orderCost, orderPlanOf, upgradeDish, weatherOn, workingReserve, type Failure, type GameState } from "@game/tycoon/state";
+import { branchCount, branchMods, buyFacility, buyNextLot, cityUnlocked, campaignForecast, emergencyCost, forecastServings, hire, isVisiting, eraOf, orderCost, orderPlanOf, upgradeDish, weatherOn, workingReserve, type Failure, type GameState } from "@game/tycoon/state";
 import { DisasterType, FATIGUE, isEventActive, treatCost } from "@game/tycoon/disasters";
 import { canRestBreak } from "@game/tycoon/staffCare";
 import { branchRating } from "@game/tycoon/rating";
@@ -1411,7 +1411,7 @@ export class Hud {
       case "confirm-loan":
         if (store.rescueLoan()) {
           this.toast(S().finance.money.loanReceived ?? "Pinjaman diterima", "good");
-          this.closeDialog();
+          this.modal.setAttribute("aria-hidden", "true");
           this.showFinance();
         }
         break;
@@ -1576,8 +1576,8 @@ export class Hud {
     this.refresh();
     if (tab === "build" || tab === "staff" || tab === "menu" || tab === "goals") this.coach(tab);
     // Show weather coach when severe weather is forecast
-    const g = get();
-    if (tab === "build" && g) {
+    const g = useTycoon.getState().game;
+    if (tab === "build") {
       const tomorrow = weatherOn(g, g.activeBranch, gameTime(g.worldMinutes).day + 1).forecast;
       if (isSevereWeather(tomorrow)) this.coach("weather");
     }
@@ -2514,6 +2514,8 @@ export class Hud {
     goals: ".hud-panel__body .hud-card",
     finance: ".hud-modal .hud-fin__hero",
     level: ".hud-modal .hud-lvl__track",
+    weather: '.hud-panel__body [data-card="awning"]',
+    campaign: ".hud-modal .hud-campaign__cards",
   };
 
   private coachEl: HTMLElement | null = null;
@@ -3076,39 +3078,6 @@ export class Hud {
       const weak = campaignStrength(kind, startDay, b.lastCampaign) < 1;
       const blocked = Boolean(b.campaign) || g.money < f.cost;
       return `<div class="hud-campaign__card">
-
-  /**
-   * Pinjaman (loans) application: simple rescue loan terms with confirmation (§7.3).
-   */
-  private showLoanApplication(): void {
-    const m = S().finance.money;
-    const g = get();
-    if (!g || g.loan) return;
-
-    if (!g.recovery || g.recovery.rescueUsed) {
-      this.toast(m.noLoanAvailable ?? "Tidak ada pinjaman tersedia", "warn");
-      return;
-    }
-
-    const offer = rescueOffer(g);
-    this.card({
-      cls: "hud-loan",
-      id: "loan-application",
-      icon: "money",
-      title: m.loanTitle ?? "Pinjaman Darurat",
-      sub: m.loanSub ?? "Pinjaman cepat untuk modal kerja",
-      body: `<div class="hud-loan__offer">
-          <p><b>${formatMoney(offer.amount)}</b> ${escapeHtml(m.loanAmount ?? "diterima sekarang")}</p>
-          <p class="hud-loan__terms">
-            ${escapeHtml(m.loanTerms ?? "Dicicil")} <b>${formatMoney(offer.installment)}</b> ${escapeHtml(m.loanWeekly ?? "per minggu")}<br>
-            ${escapeHtml(m.loanTotal ?? "Total dibayar")} <b>${formatMoney(offer.total)}</b>
-          </p>
-          <p class="hud-dlg__note">${escapeHtml(m.loanNote ?? "Cicilan otomatis tiap Minggu malam. Satu pinjaman darurat per episode.")}</p>
-        </div>`,
-      foot: `<button type="button" class="btn btn--ghost" data-action="close">${escapeHtml(S().ui.cancel)}</button>
-        <button type="button" class="btn btn--primary" data-action="confirm-loan">${escapeHtml(m.loanConfirm ?? "Ambil Pinjaman")}</button>`,
-    });
-  }
         <b>${escapeHtml(c.name[kind])}</b><small>${escapeHtml(c.note[kind])}</small>
         <p class="hud-campaign__forecast">${escapeHtml(fmt(c.forecast, { low: f.low, high: f.high }))}</p>
         ${weak ? `<p class="hud-campaign__weak">${escapeHtml(c.repeat)}</p>` : ""}
@@ -3124,6 +3093,38 @@ export class Hud {
       title: escapeHtml(c.title),
       sub: escapeHtml(run ? fmt(c.running, { name: c.name[run.id], day: run.endDay }) : c.sub),
       body: `<div class="hud-campaign__cards">${cards}</div><p class="hud-dlg__note">${escapeHtml(c.rules)}</p>`,
+    });
+  }
+
+  /**
+   * Pinjaman (loans) application: simple rescue loan terms with confirmation (§7.3).
+   */
+  private showLoanApplication(): void {
+    const m = S().finance.money;
+    const g = useTycoon.getState().game;
+
+    if (!g.recovery || g.recovery.rescueUsed) {
+      this.toast(m.noLoanAvailable ?? "Tidak ada pinjaman tersedia", "error");
+      return;
+    }
+
+    const offer = rescueOffer(g);
+    this.renderDialog({
+      cls: "hud-loan",
+      id: "loan-application",
+      icon: "coin",
+      title: escapeHtml(m.loanTitle ?? "Pinjaman Darurat"),
+      sub: escapeHtml(m.loanSub ?? "Pinjaman cepat untuk modal kerja"),
+      body: `<div class="hud-loan__offer">
+          <p><b>${escapeHtml(formatMoney(offer.amount))}</b> ${escapeHtml(m.loanAmount ?? "diterima sekarang")}</p>
+          <p class="hud-loan__terms">
+            ${escapeHtml(m.loanTerms ?? "Dicicil")} <b>${escapeHtml(formatMoney(offer.installment))}</b> ${escapeHtml(m.loanWeekly ?? "per minggu")}<br>
+            ${escapeHtml(m.loanTotal ?? "Total dibayar")} <b>${escapeHtml(formatMoney(offer.total))}</b>
+          </p>
+          <p class="hud-dlg__note">${escapeHtml(m.loanNote ?? "Cicilan otomatis tiap Minggu malam. Satu pinjaman darurat per episode.")}</p>
+        </div>`,
+      foot: `<button type="button" class="btn btn--ghost" data-action="modal-close">${escapeHtml(S().ui.cancel)}</button>
+        <button type="button" class="btn btn--gold" data-action="confirm-loan">${escapeHtml(m.loanConfirm ?? "Ambil Pinjaman")}</button>`,
     });
   }
 
