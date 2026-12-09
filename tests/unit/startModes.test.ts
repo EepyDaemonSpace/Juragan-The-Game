@@ -9,14 +9,14 @@ describe("starting modes (GDD §7.1)", () => {
   it("a new game is the default mode: the tiny warung with the family loan", () => {
     const g = initialState(0);
     const d = startSetup(DEFAULT_START, true);
-    expect({ money: g.money, loan: g.loan, stall: g.branches.kemang }).toEqual({ money: d.cash, loan: d.loan, stall: d.stall });
+    expect({ money: g.money, loans: g.loans, stall: g.branches.kemang }).toEqual({ money: d.cash, loans: d.loan ? [d.loan] : [], stall: d.stall });
   });
 
   it("choosing a mode at first play sets up its own business", () => {
     const g = applyStart(initialState(0), "rumahMakan", true);
     const d = startSetup("rumahMakan", true);
     expect(g.money).toBe(d.cash);
-    expect(g.loan).toEqual(d.loan);
+    expect(g.loans).toEqual(d.loan ? [d.loan] : []);
     expect(g.branches).toEqual({ kemang: d.stall });
   });
 

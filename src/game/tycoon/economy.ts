@@ -91,8 +91,16 @@ export interface BranchState {
   readonly lastCampaign?: CampaignReport;
   /** Stock-out policy per dish (§9); default "stop_selling". */
   readonly stockOutPolicy?: Readonly<Partial<Record<DishId, StockOutPolicy>>>;
+  /** Menu combos pairing a main and a drink (§8.4). */
+  readonly pakets?: readonly MenuPaket[];
   /** Weather counters (§4.8): awning, drainage, backup power, cold storage, indoor seating. */
   readonly weatherCounters?: Readonly<Partial<Record<keyof WeatherCounters, boolean>>>;
+}
+
+/** A menu combo pairing a main dish with a drink at −10% (§8.4). */
+export interface MenuPaket {
+  readonly main: DishId;
+  readonly drink: DishId;
 }
 
 /** A dish's price tier (gameplay-loop.md §5.4), chosen per branch. */
@@ -288,7 +296,44 @@ export const MENU = {
   emptySlotSpeed: 0.04,
   /** The daily special's extra choice weight. */
   specialWeight: 1.2,
+  /** Combo discount on paired main + drink (§8.4). */
+  paketDiscount: 0.1,
+  /** Probability a guest ordering a paired main adds the combo drink (§8.4). */
+  paketAddonChance: 0.6,
+  /** Satisfaction bonus when a favorite pairing is served (§8.4). */
+  paketSatisfaction: 5,
 } as const;
+
+/** Drink dishes eligible as the drink half of a MenuPaket (§8.4). */
+export const DRINK_DISHES: ReadonlySet<DishId> = new Set(["es_teh", "kopi_susu"]);
+
+/** Classic Indonesian pairings rewarded with +5 satisfaction (§8.4). */
+const FAVORITE_PAKETS: ReadonlySet<string> = new Set([
+  "nasi_goreng:es_teh",
+  "martabak:kopi_susu",
+  "sate_ayam:es_teh",
+  "bakso:es_teh",
+  "mie_goreng:es_teh",
+]);
+
+export function isFavoritePaket(main: DishId, drink: DishId): boolean {
+  return FAVORITE_PAKETS.has(`${main}:${drink}`);
+}
+
+/** Combo slots at a branch (§8.4): one combo slot per 2 menu slots (1–3). */
+export function paketSlots(b: BranchState): number {
+  return Math.floor(menuSlots(b) / 2);
+}
+
+/** Valid active pakets at a branch (both dishes unlocked, on the menu, and optionally in stock). */
+export function activePakets(b: BranchState, menu: MenuState, inStockOnly = true): MenuPaket[] {
+  if (!b.pakets?.length) return [];
+  const onMenu = new Set(menuOf(b, menu));
+  const avail = new Set(inStockOnly ? availableDishes(b, menu) : onMenu);
+  return b.pakets
+    .filter((pk) => !DRINK_DISHES.has(pk.main) && DRINK_DISHES.has(pk.drink) && onMenu.has(pk.main) && onMenu.has(pk.drink) && avail.has(pk.main) && avail.has(pk.drink))
+    .slice(0, paketSlots(b));
+}
 
 /** Menu slots at a branch (§8.4): `3 + floor(kitchenLevel / 2)`, 3–6. */
 export function menuSlots(b: BranchState): number {
@@ -452,7 +497,23 @@ export function branchParams(b: BranchState, menu: MenuState, branch: BranchId, 
   const orderShare: Partial<Record<DishId, number>> = chosen > 0 ? choice : dishWeights;
   const share = (id: DishId): number => orderShare[id] ?? 0;
   const shareSum = dishes.reduce((s, d) => s + share(d.id), 0);
-  const typedPrice = shareSum === 0 ? avgPrice : dishes.reduce((s, d) => s + dishPrice(d, menu[d.id] ?? 0) * tierPrice(b, d.id) * localPriceMult(branch, d.id) * share(d.id), 0) / shareSum;
+  const typedPriceBase = shareSum === 0 ? avgPrice : dishes.reduce((s, d) => s + dishPrice(d, menu[d.id] ?? 0) * tierPrice(b, d.id) * localPriceMult(branch, d.id) * share(d.id), 0) / shareSum;
+  // Paket add-ons (§8.4): main guests add the paired drink 60% of the time at -10% of the combo sum
+  let paketDelta = 0;
+  if (shareSum > 0) {
+    const pakets = activePakets(b, menu, true);
+    const seenMain = new Set<DishId>();
+    for (const pk of pakets) {
+      if (seenMain.has(pk.main)) continue;
+      seenMain.add(pk.main);
+      const mainDef = DISH_BY_ID[pk.main];
+      const drinkDef = DISH_BY_ID[pk.drink];
+      const mainP = dishPrice(mainDef, menu[pk.main] ?? 0) * tierPrice(b, pk.main) * localPriceMult(branch, pk.main);
+      const drinkP = dishPrice(drinkDef, menu[pk.drink] ?? 0) * tierPrice(b, pk.drink) * localPriceMult(branch, pk.drink);
+      paketDelta += (share(pk.main) / shareSum) * MENU.paketAddonChance * ((1 - MENU.paketDiscount) * (mainP + drinkP) - mainP);
+    }
+  }
+  const typedPrice = typedPriceBase + paketDelta;
   const typedCookSec = shareSum === 0 ? avgCookSec : dishes.reduce((s, d) => s + d.cookSec * share(d.id), 0) / shareSum;
 
   // variety raises arrivals instead of averaging bills down (§5.2): 1 + 0.06 × (availableDishes − 1)

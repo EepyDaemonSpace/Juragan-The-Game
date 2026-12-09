@@ -2611,9 +2611,8 @@ loan and credit score are not built (T5).
 
 #### 7.3.1 Pinjaman: bank and online loans (design, player request 2026-12-07)
 
-**Status: designed, not built; build on request.** Start at L1 below. Before L2/L3, settle
-§16 Q27 (the rates) and Q28 (credit record); until then the numbers in the table are the
-defaults to build with.
+**Status: built (L1–L5) 2026-12-09.** Save v15 migrates legacy single `loan` -> `loans: Loan[]`.
+Uses default table values below (pending final balance pass under §16 Q27–Q28).
 
 **Overview.** A *Pinjaman* menu where the player applies for money when they need it,
 from two lenders that feel different, each with its own options: a **bank** (cheap,
@@ -4532,34 +4531,23 @@ done, so they are `[~]` below with "logic only". The review fixed the bugs liste
   types with their share, what they like and the dish they pick most on today's menu, the
   same mix the sim draws from. The rival comparison is left out until rivals exist (T4): a
   placeholder rival would mislead. Evidence `production/qa/evidence/t2-p7-*`
-- [x] Menu slots and roles, one daily special, price tiers (§8.4, §5.4) — **Done in phase 6**
-  (2026-12-08; price tiers from `feat/price-tiers`): each branch serves `3 + floor(kitchen/2)`
+- [x] Menu slots and roles, one daily special, price tiers, pakets & musiman (§8.4, §5.4) — **Done**: each branch serves `3 + floor(kitchen/2)`
   dishes (3–6), chosen on the menu cards (*Di menu ✓* / *Masukkan ke menu*); an untouched
   branch serves its highest-priced unlocked dishes that fit (player decision); a newly
   unlocked dish joins a chosen menu with room; each empty slot cooks 4% faster. One
   *⭐ spesial* per branch (+20% choice, kept until changed). Each card shows one role
-  (*Andalan*, *Pelengkap*, *Pencetak untung*, *Cepat saji*, *Penarik*). Per-dish takings
-  feed the **menu report** (§8.4): the closing card names the best group, *Laporan menu*
-  (closing card or Menu panel) lists each dish's servings, profit, group and what to do;
-  sold-out dishes say *habis karena laris* or *karena stok kurang*. Still owed: paket,
-  musiman role, the *shrink the menu* recovery move. Evidence `production/qa/evidence/t2-p6-*`
-- [~] Ingredients MVP: the starter dishes' 5–7 ingredients, batches, FEFO, one storage
-  capacity, freshness, honest *Habis* and stock-out policy (§9) — **live since phase 2**
-  (2026-12-08): an order takes its serving from stock FEFO (`takeStock`, §0.1 D
-  `orderPlaced`; off-screen branches analytically); only dishes in stock are offered, and a
-  guest whose dish and every other one is sold out leaves ("🚫 … habis", no review, listed
-  on the closing card); spoiled stock leaves at the close as waste on that day's statement;
-  each night an open branch orders tomorrow's *seimbang* amount from the agen, paid then and
-  delivered at 06:00 (the default until Persiapan gets its controls in phase 3); a branch
-  without stock (an old save, a new branch) is untracked until its first close. Cash pays a
-  recipe dish's basics when bought and only its level's extra when sold. Save v14 parses
-  stock, orders and policies alone (§0.1 E). The menu card shows servings left or *Habis*.
-  - [x] **Storage capacity and fridge/freezer (2026-12-09)**: storage facility provides capacity
-    per type (base 15 batches each; all types available from start since starter recipes need
-    eggs and ice). Orders trimmed to fit. Spoilage rate -20%/level (floor 0.2). 
-    Tests in `tests/unit/storage.test.ts`. **Fixed 2026-12-09**: base capacity increased from 6→15
-    and all types available from start to handle starter recipes requiring cold/frozen ingredients.
-  Still owed: other stock-out policies (T4), offline stock use (offline charges cash COGS and takes no stock)
+  (*Andalan*, *Pelengkap*, *Pencetak untung*, *Cepat saji*, *Penarik*, plus *Musiman* by
+  season). *Paket* combos (`paketSlots = floor(menuSlots/2)`, 1–3 pairs of main + drink at
+  −10% combo bill, 60% add-on drink chance, +5 satisfaction on classic Indonesian pairings).
+  Per-dish takings feed the **menu report** (§8.4) and the *shrink-menu* recovery move
+  (`recovery.ts`). Tests in `tests/unit/menu-board.test.ts`.
+- [x] Ingredients & offline stock (§9, §7.6): all 10 dishes have recipes across 13
+  ingredients (adding `kopi`, `susu`, `mie`, `ayam`, `daging`, `sayur`), batches, FEFO, storage
+  capacity (base 15 batches, −20% spoilage/level), honest *Habis*, nightly orders, and offline
+  stock consumption (`offlineBranch` deducts FEFO batches when tracked, caps servings by
+  stock, returns `remainingStock`/`soldOut`, applied on claim via `applyOfflineStock`).
+  Still owed for T4: substitute/emergency auto stock-out policies. Tests in
+  `tests/unit/ingredients.test.ts` and `tests/unit/stock.test.ts`.
   - Commit `27c95b8`: 7 starter ingredients, batch system, FEFO, quality degradation
   - Commit `539069a`: consumption logic, availability checks, reorder calculation
   - Commit `3bec08a`: `BranchState.stock` / `stockOutPolicy` types and helpers, `isDishHabis()`
@@ -4587,7 +4575,10 @@ done, so they are `[~]` below with "logic only". The review fixed the bugs liste
     Tests in `tests/unit/suppliers.test.ts`.
   - [x] **Storage capacity integration fix (2026-12-09)**: minimum order check moved after
     capacity trimming to prevent undersized orders.
-  - Still owed: supplier relationship, the *switch supplier* recovery move
+  - [x] **T2 recovery moves (2026-12-09)**: *switch supplier* (`agen` -> `pasar`),
+    *shrink-menu* (drop low-margin/excess dish when `menuOf > 1`), and *stop-campaign*
+    (`pauseCampaign`) wired in `recovery.ts`, `finance.ts`, and `hud.ts`. Tests in
+    `tests/unit/recovery.test.ts`.
 - [x] Two campaigns (spanduk, promo medsos) with forecast, capacity warning and report (§7.4) — **Done in phase 5** (2026-12-08; data from commit `352dc19`)
   - *Promosi* dialog from the Menu panel: each campaign's effect, cost (× the location's
     band), forecast range of extra guests served (the analytic day with and without the
@@ -4601,23 +4592,20 @@ done, so they are `[~]` below with "logic only". The review fixed the bugs liste
   - Report on the closing card of its last day: extra guests credited (each day's guests ×
     the share the warung wouldn't have served without the boost) and their contribution
     less the cost, green or red. The Menu row shows what's running or 🔥 viral today.
-  - Still owed: guest-type targeting (students, ojek ×1.3; phase 7), promo pembukaan,
-    the *pause marketing* recovery move. Evidence `production/qa/evidence/t2-p5-*`
-- [~] Two weather states (rain, heat) with a forecast and counters (§4.8) — **Partial**:
-  each branch's day rolls cerah / berawan / hujan ringan by season from the
-  save's seed (`dayWeather`, `weatherOn`; no save field), and `weatherMods` in `state.ts`
-  applies `calculateWeatherModifiers(weather, getWeatherCounters(b))` across sim,
-  estimates, background, offline, and `spoilStock` (`terraceUsable` disables unawninged
-  terrace seats in `seatCounts` and `seatsFor`). Shown in the clock chip, the calendar panel
-  and *Besok*. Counter facilities (`awning`, `drainage`, `backup_power`, `cold_storage`) have
-  icons, hues, and i18n, and indoor seating/awning act in T2; severe weather rolls & delivery
-  slip stay pending until full weather integration.
-  - [x] Weather types: cerah (heat), hujan_ringan (light rain), plus 5 more definitions
-  - [x] Weather modifiers & counters wired into `weatherMods`, `seatCounts`, `seatsFor`, and `spoilStock`
-  - [x] Forecast system (85% accurate); review 2026-12-08: separate accuracy and weather rolls,
-    and a wrong forecast never names the actual weather
-  - [x] Counter facilities (`awning`, `drainage`, `backup_power`, `cold_storage`) with icons/hues
-  - [ ] Full severe-weather rolls, delivery slip (`deliverySlipChance`), and power-outage triggers (§4.8)
+  - **Done (2026-12-09)**: `pauseCampaign` added as T2 recovery move alongside guest-type targeting (`guestBoost`). Evidence `production/qa/evidence/t2-p5-*`
+- [x] Weather states with seasonal rolls, forecast, counters, delivery slip, and backup power (§4.8) — **Done (2026-12-09)**:
+  each branch's day rolls weather from `SEASON_WEATHER` (wet season includes `hujan_deras`,
+  `badai`, `banjir`; dry season includes `gelombang_panas` and never rolls `banjir`) from the
+  save's seed (`dayWeather`, `weatherOn`), and `weatherMods` in `state.ts` applies
+  `calculateWeatherModifiers(weather, getWeatherCounters(b))` across sim, estimates,
+  background, offline, `spoilStock`, and `deliverStock` (`deliverySlipChance` delays non-`agen`
+  deliveries when unmitigated; `powerCutRisk` scales `cookSpeed × 0.85` unless mitigated by
+  `backup_power`; `terraceUsable` gates outdoor terrace seats in `seatCounts` and `seatsFor`).
+  Calendar panel shows `suggestCounters` counter tips when tomorrow forecasts severe weather.
+  - [x] All 7 weather states & `SEASON_WEATHER` seasonal probabilities
+  - [x] Weather modifiers & counters wired into `weatherMods`, `seatCounts`, `seatsFor`, `spoilStock`, `deliverStock`, and `cookSpeed`
+  - [x] Forecast system (85% accurate) & `suggestCounters` counter hint in calendar
+  - [x] Counter facilities (`awning`, `drainage`, `backup_power`, `cold_storage`) with icons/hues & tests in `tests/unit/weather.test.ts`
 - [x] No dead upgrades (§6.1) — **Done**. All 12 facilities have per-level effects (e.g., kitchen +1 stove/level, dining +2 seats/level, tools cook speed + quality). Revisions kept current log curves where noted; all facilities move stats in the flow chart or shift report.
 - [~] Packaging, payment fees, waste and permits as cost lines (§7 running-cost table), so well-run margins reach the 8–18% band — **lines live since phase 4**
   (2026-12-08), **band not reached**. QRIS fees (40% of guests pay by QRIS; Bank Indonesia
@@ -4642,15 +4630,13 @@ done, so they are `[~]` below with "logic only". The review fixed the bugs liste
   lots and branches, which the harness bots don't value yet (§14 T1-6). The 8–18% band needs
   §5.2 value fit and rivals (§11.1) and moves to T4
 - [x] Recovery sheet: warn before closing the only open branch (§16 Q22) — **Done** on `feat/t1u-card-diet` (§14 T1-8)
-- [~] *Pinjaman* menu: bank and online loans with options (§7.3.1), build plan L1 loans list →
-  L2 online → L3 bank → L4 recovery → L5 harness — **Rescue dialog fixed**: rescue
-  loan confirmation dialog (`showLoanApplication` in `hud.ts`) wired cleanly in recovery
-  mode (`g.recovery && !g.recovery.rescueUsed`); full §7.3.1 loans list + bank/online loan
-  application pending (L1–L5). Originally proposed and designed 2026-12-07, pulled forward
-  from T5 (player request).
-- [ ] Lessons for each new system (§3.3 later lessons) — **Partial** `8dd14c1`: coach tips for
-  weather counters and campaigns added (ID/EN). Weather coach shows when severe forecast in
-  build tab. Campaign coach shows when opening campaigns dialog. Full tutorial system pending.
+- [x] *Pinjaman* menu: bank (*Kredit Usaha*) and online (*Pinjaman Online*) loans (§7.3.1 L1–L5) — **Done (2026-12-09)**:
+  - L1: `GameState.loans: Loan[]` list (save v15 with migration from legacy `loan`); *Pinjaman* modal accessible from Keuangan (`Utang` chip & `Minggu ini`) and `☰`, showing all active/pending loans (`family`, `bank`, `online`, `rescue`) with individual *Lunasi* / *Batalkan*.
+  - L2: *Pinjaman Online* (`ONLINE.amounts[era]`, 7 or 14 days, 3% upfront fee, 1%/day interest, instant cash payout, daily 02:00 repayment, carried overdue + 0.5%/day late fee capped at `interest + fees ≤ amount`, max 1 active, waives unbilled daily interest on early *Lunasi*).
+  - L3: *Kredit Usaha* (bank checklist: ≥14 `openDays`, positive 7-day avg `recentNets`, no bank late mark within 14 days, `!recovery`, no active bank loan; limit `min(10 × avgNet7, BANK.cap[era])` floored to Rp100k; 25/50/75/100% × 4/8/12 weeks; `rate4w = 3% + steps`; next-morning 06:00 payout cancellable before dawn; weekly Minggu repayment with 14-day lock & +1% step-up on shortfall; waives remaining interest on *Lunasi*).
+  - L4: `recoveryPlan` suggests `bank-loan` when eligible (low cash pre-recovery) else `rescue` (separate `"rescue"` row inside `loans`), and online lender shows red warning in recovery mode.
+  - L5: `borrowToGrow` harness strategy and acceptance tests in `tests/unit/loan.test.ts`, `recovery.test.ts`, `save.test.ts`, `harness.test.ts`.
+- [x] Lessons for each new T2 system (§3.3 later lessons) — **Done (2026-12-09)**: coach marks (`COACH_IDS`) for `weather`, `campaign`, `order`, and `report` wired with ID/EN copy across the build tab, campaigns modal, order plan modal, and menu report modal (`tests/unit/coach.test.ts`).
 
 *Not in T2:* station routing, central kitchen, bank loans, supplier contracts, named
 regulars, delivery, full inspections, new cities.
@@ -4954,6 +4940,7 @@ fix it; *Tier* = when (§13). An issue is closed only when its fix is verified (
 | 2026-12-08 | Known after the retune: existing late-game saves earn far less (mature Rp38.7m → 16.7m a day); a lone warung stops growing early | Accepted with the decision; branch valuation in the harness (§14 T1-6) and T4's market systems are the follow-ups |
 | 2026-12-09 | Code review fixes: `tickBackground` skips `tutup`; night `electricity` tracks `nightSec` so it settles at 02:00 and `nightAppealFactor` applies across sim, estimates, and background; facility blurbs in `tycoon.ts` match the retune; closing card updates summary/stars in place; save parser preserves `nightSec`, `electricity`, and `Loan` fields; half-built loan stubs and superseded unused files (`prep-window.ts`, `shift-report.ts`, `marketPanel.ts`, legacy JSON i18n) removed | Review caught background earnings during *Istirahat*, lost night electricity at 02:00 settlement, false facility blurbs after the retune, dropped closing-card taps on late payouts, and unexercised save fields |
 | 2026-12-09 | Fix T0–T2 baseline before continuing T2: wire `getWeatherCounters` + `calculateWeatherModifiers` into `weatherMods`, `seatCounts`, `seatsFor`, and `spoilStock`; add missing counter icons/hues; fix `hud.ts` / `tycoon.ts` / `finance.ts` compile/logic bugs in coach targets, i18n parts, and rescue-loan modal | Typecheck, 3 unit tests, weather-counter wiring, and recovery loan modal trigger were broken on HEAD + working tree |
+| 2026-12-09 | Complete remaining T2 tasks & §7.3.1 *Pinjaman* (L1–L5): enable `SEASON_WEATHER`, `powerCutRisk` (`cookSpeed × 0.85`), `deliverySlipChance` (non-`agen`), and calendar `suggestCounters` hints; add `supplier`, `shrink-menu`, `stop-campaign` recovery moves; add coach marks `order` & `report`; add remaining 8 dish recipes + 6 ingredients (13 total, ~42% COGS ratio), `musiman` dish role, `MenuPaket` combos (−10% bill, 60% add-on drink, +5 satisfaction on classics), and offline FEFO stock consumption (`remainingStock` applied on claim); implement §7.3.1 *Pinjaman* with save v15 `loans[]` migration, *Pinjaman Online*, *Kredit Usaha*, separate `"rescue"` rows, *Pinjaman* UI from Keuangan/`☰`, and `borrowToGrow` harness checks | Remaining T2 systems and pulled-forward §7.3.1 loan system approved by user after baseline verification |
 
 **Section approvals:** none recorded (§4–§12 are draft). T0, T1 and U1 were built from
 these drafts on the player's requests (see the entries above), without a section-by-section

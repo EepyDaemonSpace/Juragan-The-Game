@@ -262,4 +262,31 @@ describe("T2 MVP weather selection", () => {
     expect(seatCounts(withAwning.state.branches.kemang!, modsAwning.terraceUsable).terrace).toBe(4);
     expect(seatsFor(withAwning.state.branches.kemang!, modsAwning.terraceUsable).some((x) => x.room === "terrace")).toBe(true);
   });
+
+  it("backup_power protects cookSpeed during badai storm", () => {
+    const s = { ...initialState(0), money: 1_000_000_000 };
+    const noPower = calculateWeatherModifiers("badai", {});
+    expect(noPower.powerCutRisk).toBe(true);
+    expect(noPower.cookSpeed).toBe(0.85);
+
+    const withPower = calculateWeatherModifiers("badai", { backupPower: true });
+    expect(withPower.powerCutRisk).toBe(false);
+    expect(withPower.cookSpeed).toBe(1);
+
+    // Find a rainy-season day rolling badai
+    let stormDay = 0;
+    for (let d = 1; d <= 336; d++) {
+      if (weatherOn(s, "kemang", d).actual === "badai") {
+        stormDay = d;
+        break;
+      }
+    }
+    if (stormDay > 0) {
+      const stormState = { ...s, worldMinutes: (stormDay - 1) * 1440 + 600 };
+      expect(weatherMods(stormState, "kemang").cookSpeed).toBe(0.85);
+      const gen = buyFacility({ ...stormState, branches: { ...stormState.branches, kemang: { ...stormState.branches.kemang!, lots: 2 } } }, "kemang", "backup_power");
+      expect(gen.ok).toBe(true);
+      if (gen.ok) expect(weatherMods(gen.state, "kemang").cookSpeed).toBe(1);
+    }
+  });
 });

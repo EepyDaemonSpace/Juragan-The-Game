@@ -100,7 +100,11 @@ function fullState(): GameState {
         },
       },
     },
-    loan: { balance: 1_000_000, installment: 150_000, delaysLeft: 1, type: "online", daysLeft: 5, lateFees: 2_500 },
+    loans: [{ id: "online-5", type: "online", principal: 1_000_000, balance: 1_000_000, installment: 150_000, delaysLeft: 1, unbilledInterest: 20_000, daysLeft: 5, overdue: 0, chargesAccrued: 100_000, lateFees: 2_500 }],
+    recentNets: [61_000],
+    openDays: 5,
+    bankSteps: 1,
+    bankLateDay: 4,
     recovery: { since: 5, rescueUsed: true },
   };
 }
@@ -143,5 +147,14 @@ describe("save round trip", () => {
     expect(b?.reviews?.at(-1)).toBe(5);
     expect(b?.reviews?.every((r) => Number.isInteger(r) && r >= 1 && r <= 5)).toBe(true);
     expect(b && "satisfaction" in b).toBe(false);
+  });
+
+  it("migrates legacy v14 single `loan` into `loans[]` list (§7.3.1 L1)", () => {
+    const v14 = {
+      money: 5_000_000,
+      loan: { balance: 12_000_000, installment: 600_000, delaysLeft: 2 },
+    };
+    const migrated = parseState(v14, NOW);
+    expect(migrated.loans).toEqual([{ id: "family", type: "family", principal: 12_000_000, balance: 12_000_000, installment: 600_000, delaysLeft: 2 }]);
   });
 });

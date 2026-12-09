@@ -7,11 +7,11 @@
  */
 
 import { formatMoney } from "@game/tycoon/format";
-import { BRANCHES, BRANCH_BY_ID, type BranchId } from "@game/tycoon/data";
+import { BRANCHES, BRANCH_BY_ID, DISH_BY_ID, type BranchId } from "@game/tycoon/data";
 import { assetValue, openStatement, statementTotal, type BranchStatement, type DayStatement, type StatementTotal } from "@game/tycoon/ledger";
 import { costForecast, explainGap } from "@game/tycoon/explain";
 import { biggestCosts, lowCash, type RecoveryAction } from "@game/tycoon/recovery";
-import { fixedCostsPerDay, workingReserve, type GameState } from "@game/tycoon/state";
+import { fixedCostsPerDay, repayCost, totalDebt, workingReserve, type GameState } from "@game/tycoon/state";
 import { S, fmt, lang } from "@i18n/tycoon";
 
 function escapeHtml(s: string): string {
@@ -60,30 +60,30 @@ function chips(g: GameState): string {
     return b ? sum + assetValue(b, def.id) : sum;
   }, 0);
   const reserve = workingReserve(g);
+  const debt = totalDebt(g);
   const chip = (label: string, value: string, cls = ""): string => `<li class="hud-fin__chip ${cls}"><small>${escapeHtml(label)}</small><b>${value}</b></li>`;
   return `<ul class="hud-fin__chips">
       ${chip(m.assets, money(assets))}
       ${chip(m.cash, money(g.money), g.money < 0 ? "is-warn is-loss" : g.money < reserve ? "is-warn" : "")}
-      ${chip(m.debt, g.loan ? money(g.loan.balance) : escapeHtml(m.noDebt), g.loan ? "is-loss" : "is-profit")}
+      <li class="hud-fin__chip ${debt > 0 ? "is-loss" : "is-profit"}"><small>${escapeHtml(m.debt)}</small><b><button type="button" class="btn btn--ghost" data-action="open-loans">${debt > 0 ? money(debt) : escapeHtml(m.noDebt)}</button></b></li>
     </ul>
     <p class="hud-fin__safe">${escapeHtml(fmt(m.safe, { money: formatMoney(Math.max(0, g.money - reserve)) }))}</p>`;
 }
 
-/** The coming week: fixed costs, and the loan's next installment with the early-repayment button, plus loan application. */
+/** The coming week: fixed costs, active loans summary, early-repayment button, and Pinjaman trigger. */
 function week(g: GameState): string {
   const m = S().finance.money;
   const fixed = costForecast(g).reduce((s, d) => s + d.fixed, 0);
-  const loan = g.loan;
-  const loanLine = loan ? `<p>${escapeHtml(fmt(m.loanLine, { money: formatMoney(Math.min(loan.installment, loan.balance)), left: formatMoney(loan.balance) }))}</p>` : "";
+  const debt = totalDebt(g);
+  const weeklyDue = g.loans.filter((l) => !l.pending).reduce((s, l) => s + Math.min(l.installment, l.balance) * (l.type === "online" ? 7 : 1), 0);
+  const firstRepay = g.loans.find((l) => !l.pending);
+  const loanLine = debt > 0 ? `<p>${escapeHtml(fmt(m.loanLine, { money: formatMoney(weeklyDue), left: formatMoney(debt) }))}</p>` : "";
   const repay =
-    loan && g.money >= loan.balance
-      ? `<button type="button" class="btn btn--ghost" data-action="repay-loan">${escapeHtml(S().books.repay)} · ${money(loan.balance)}</button>`
+    firstRepay && g.money >= repayCost(firstRepay)
+      ? `<button type="button" class="btn btn--ghost" data-action="repay-loan" data-id="${escapeHtml(firstRepay.id)}">${escapeHtml(S().books.repay)} · ${money(repayCost(firstRepay))}</button>`
       : "";
-  // Offer emergency rescue loan shortcut only when currently in recovery and eligible (§7.2)
-  const applyLoan = g.recovery && !g.recovery.rescueUsed
-    ? `<button type="button" class="btn btn--ghost" data-action="apply-loan">${escapeHtml(m.applyLoan ?? "Ajukan Pinjaman")}</button>`
-    : "";
-  return `<section class="hud-fin__section"><h3>${escapeHtml(m.week)}</h3><p>${escapeHtml(fmt(m.weekLine, { fixed: formatMoney(fixed) }))}</p>${loanLine}${repay}${applyLoan}</section>`;
+  const openLoansBtn = `<button type="button" class="btn btn--ghost" data-action="open-loans">${escapeHtml(m.loansMenu ?? m.applyLoan)}</button>`;
+  return `<section class="hud-fin__section"><h3>${escapeHtml(m.week)}</h3><p>${escapeHtml(fmt(m.weekLine, { fixed: formatMoney(fixed) }))}</p>${loanLine}${repay}${openLoansBtn}</section>`;
 }
 
 /** The button text for a suggested recovery move (§7.2). */
@@ -97,6 +97,14 @@ function moveLabel(a: RecoveryAction): string {
       return fmt(f.dismissAct, { role: S().staff[a.role].name.toLowerCase(), branch: name(a.branch), money: formatMoney(a.perDay) });
     case "sell":
       return fmt(f.sellAct, { facility: S().facility[a.facility].name, branch: name(a.branch), money: formatMoney(a.cash) });
+    case "supplier":
+      return fmt(f.supplierAct, { branch: name(a.branch), money: formatMoney(a.perDay) });
+    case "shrink-menu":
+      return fmt(f.shrinkMenuAct, { dish: DISH_BY_ID[a.dish].name, branch: name(a.branch), money: formatMoney(a.perDay) });
+    case "stop-campaign":
+      return fmt(f.stopCampaignAct, { name: S().campaign.name[a.id], branch: name(a.branch) });
+    case "bank-loan":
+      return fmt(f.bankLoanAct, { limit: formatMoney(a.limit) });
     case "rescue":
       return fmt(f.rescueAct, { money: formatMoney(a.cash), total: formatMoney(a.total) });
   }

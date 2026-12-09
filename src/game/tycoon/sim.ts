@@ -17,7 +17,7 @@ import {
   type RushDef,
   type RushId,
 } from "./data";
-import { EAT_SEC, guestBill, type BranchParams } from "./economy";
+import { EAT_SEC, MENU, guestBill, isFavoritePaket, type BranchParams, type MenuPaket } from "./economy";
 import { GUEST_TYPES, type GuestTypeId } from "./guests";
 import { DINING_DOOR_X } from "./layout";
 import { GUESTS, guestSatisfaction, reviewStars } from "./rating";
@@ -65,6 +65,8 @@ export interface Agent {
   /** The guest's type (§5.1) and how patient it is next to the phase's average guest. */
   guestType?: GuestTypeId;
   patienceMult?: number;
+  /** Paired drink added via a MenuPaket (§8.4). */
+  paketDrink?: DishId;
   /** Left without being served. */
   walkedOut?: boolean;
   // chef
@@ -82,7 +84,7 @@ export interface Agent {
 export type SimEvent =
   /** A guest paid: the one completed-customer event, which drives sales, dish stats and reviews (§0.1 D). */
   /** A guest paid. `satisfaction` (0–100) and `waitSec` feed the shift report's averages (§4). */
-  | { readonly type: "paid"; readonly amount: number; readonly x: number; readonly y: number; readonly vip?: boolean; readonly review: number; readonly satisfaction: number; readonly waitSec: number; readonly dish?: DishId }
+  | { readonly type: "paid"; readonly amount: number; readonly x: number; readonly y: number; readonly vip?: boolean; readonly review: number; readonly satisfaction: number; readonly waitSec: number; readonly dish?: DishId; readonly addonDrink?: DishId }
   /** A seated guest gave up waiting: no payment, a 1★ review (gameplay-loop.md §5.5). */
   | { readonly type: "walkout"; readonly x: number; readonly y: number; readonly vip: boolean }
   /** A guest waiting at the door for a seat gave up: no payment, no review (§5.5 "turned away"). */
@@ -124,6 +126,8 @@ export interface SimConfig {
    * `orderPlaced`); false when it's sold out. Missing = stock isn't tracked.
    */
   readonly takeStock?: (dish: DishId) => boolean;
+  /** Active menu combos pairing mains and drinks (§8.4). */
+  readonly pakets?: readonly MenuPaket[];
 }
 
 export interface Order {
@@ -675,6 +679,13 @@ export class RestaurantSim {
             break;
           }
           a.dish = dish;
+          // Paket combo add-on (§8.4): paired drink ordered with 60% chance when available
+          const paket = this.cfg.pakets?.find((pk) => pk.main === dish && this.cfg.dishes.includes(pk.drink));
+          if (paket && this.rand() < MENU.paketAddonChance && (!this.cfg.takeStock || this.cfg.takeStock(paket.drink))) {
+            a.paketDrink = paket.drink;
+          } else {
+            delete a.paketDrink;
+          }
           a.guestState = "waiting";
           a.moving = false;
           a.waited = 0;
@@ -701,15 +712,29 @@ export class RestaurantSim {
         a.timer = (a.timer ?? 0) - dt;
         if (a.timer <= 0) {
           const seat = this.seatOf(a);
-          const price = a.dish ? (this.cfg.dishPrices[a.dish] ?? 0) * localPriceMult(this.cfg.branch, a.dish) : 0;
+          const basePrice = a.dish ? (this.cfg.dishPrices[a.dish] ?? 0) * localPriceMult(this.cfg.branch, a.dish) : 0;
+          const drinkPrice = a.paketDrink ? (this.cfg.dishPrices[a.paketDrink] ?? 0) * localPriceMult(this.cfg.branch, a.paketDrink) : 0;
+          const price = a.paketDrink ? (basePrice + drinkPrice) * (1 - MENU.paketDiscount) : basePrice;
           if (price > 0) {
             const amount = guestBill(price, this.cfg.params, seat?.vip ?? false);
             const stars = a.dish ? (this.cfg.dishStars?.[a.dish] ?? 0) : 0;
-            const mood = (a.dish ? (this.cfg.dishPriceMood?.[a.dish] ?? 0) : 0) + this.cfg.params.satisfactionBonus;
+            const favBonus = a.dish && a.paketDrink && isFavoritePaket(a.dish, a.paketDrink) ? MENU.paketSatisfaction : 0;
+            const mood = (a.dish ? (this.cfg.dishPriceMood?.[a.dish] ?? 0) : 0) + this.cfg.params.satisfactionBonus + favBonus;
             const waitSec = a.waited ?? 0;
             const satisfaction = guestSatisfaction(waitSec, a.patience ?? GUESTS.patienceSec, stars, mood);
             const review = reviewStars(satisfaction);
-            events.push({ type: "paid", amount, x: a.x, y: a.y, vip: seat?.vip ?? false, review, satisfaction, waitSec, ...(a.dish ? { dish: a.dish } : {}) });
+            events.push({
+              type: "paid",
+              amount,
+              x: a.x,
+              y: a.y,
+              vip: seat?.vip ?? false,
+              review,
+              satisfaction,
+              waitSec,
+              ...(a.dish ? { dish: a.dish } : {}),
+              ...(a.paketDrink ? { addonDrink: a.paketDrink } : {}),
+            });
           }
           if (a.seatId) this.occupied.delete(a.seatId);
           a.guestState = "leaving";

@@ -32,12 +32,16 @@ import {
   type StaffRole,
 } from "@game/tycoon/data";
 import {
+  activePakets,
   branchParams,
   dishPrice,
   dishUpgradeCost,
+  DRINK_DISHES,
   emptyBranch,
   facilityCost,
+  getWeatherCounters,
   hireCost,
+  isFavoritePaket,
   level,
   lotCost,
   isOpen,
@@ -45,8 +49,10 @@ import {
   menuOf,
   menuSlots,
   missingToOpen,
+  paketSlots,
   ratePerMin,
   staffCap,
+  type MenuPaket,
   throughput,
   type BranchState,
   tierOf,
@@ -56,7 +62,33 @@ import {
 import { formatHours, formatMoney } from "@game/tycoon/format";
 import { GOALS, nextGoal, type GoalId } from "@game/tycoon/goals";
 import { MISSION_METRICS, allDoneBonus, missionDone, missionPoints, type Mission, type MissionMetric } from "@game/tycoon/missions";
-import { branchCount, branchMods, buyFacility, buyNextLot, cityUnlocked, campaignForecast, emergencyCost, forecastServings, hire, isVisiting, eraOf, orderCost, orderPlanOf, upgradeDish, weatherOn, workingReserve, type Failure, type GameState } from "@game/tycoon/state";
+import {
+  BANK,
+  ONLINE,
+  bankEligibility,
+  bankOffer,
+  branchCount,
+  branchMods,
+  buyFacility,
+  buyNextLot,
+  cityUnlocked,
+  campaignForecast,
+  emergencyCost,
+  forecastServings,
+  hire,
+  isVisiting,
+  eraOf,
+  onlineOffer,
+  orderCost,
+  orderPlanOf,
+  repayCost,
+  totalDebt,
+  upgradeDish,
+  weatherOn,
+  workingReserve,
+  type Failure,
+  type GameState,
+} from "@game/tycoon/state";
 import { DisasterType, FATIGUE, isEventActive, treatCost } from "@game/tycoon/disasters";
 import { canRestBreak } from "@game/tycoon/staffCare";
 import { branchRating } from "@game/tycoon/rating";
@@ -84,7 +116,7 @@ import {
   type LevelPerk,
 } from "@game/tycoon/progression";
 import { S, fmt, lang, onLangChange, setLang } from "@i18n/tycoon";
-import { FORECAST_ACCURACY, WEATHER, isSevereWeather, type WeatherType } from "@game/tycoon/weather";
+import { FORECAST_ACCURACY, WEATHER, isSevereWeather, suggestCounters, type WeatherCounters, type WeatherType } from "@game/tycoon/weather";
 import { servingsInStock } from "@game/tycoon/ingredients";
 import { EMERGENCY_SERVINGS, type OrderPlan } from "@game/tycoon/suppliers";
 import { T2_CAMPAIGNS, campaignBoost, campaignStrength } from "@game/tycoon/campaigns";
@@ -765,6 +797,7 @@ export class Hud {
         <details class="hud-more">
           <summary class="hud-tool" aria-label="${escapeHtml(s.moreMenu)}" title="${escapeHtml(s.moreMenu)}"><span aria-hidden="true">☰</span></summary>
           <div class="hud-more__menu">
+            <button type="button" data-action="open-loans">${icon("coin")}<span>${escapeHtml(s.moreMenu ? S().finance.money.loansMenu : "Pinjaman")}</span></button>
             <button type="button" data-action="leaderboard">${icon("trophy")}<span>${escapeHtml(s.leaderboardTitle)}</span></button>
             <button type="button" data-action="statistics">${icon("chart")}<span>${escapeHtml(s.statisticsTitle)}</span></button>
             <button type="button" data-action="settings">${icon("settings")}<span>${escapeHtml(s.settingsTitle)}</span></button>
@@ -1354,6 +1387,25 @@ export class Hud {
       case "prep-campaign":
         this.showCampaigns();
         break;
+      case "prep-paket":
+        this.showPakets();
+        break;
+      case "paket-toggle": {
+        const main = target.dataset.main as DishId | undefined;
+        const drink = target.dataset.drink as DishId | undefined;
+        const st = useTycoon.getState();
+        const b = st.game.branches[st.game.activeBranch];
+        if (!main || !drink || !b) break;
+        const cur = b.pakets ?? [];
+        const has = cur.some((pk) => pk.main === main && pk.drink === drink);
+        const next: MenuPaket[] = has
+          ? cur.filter((pk) => !(pk.main === main && pk.drink === drink))
+          : [...cur.filter((pk) => pk.main !== main), { main, drink }];
+        if (st.setPakets(next)) playSfx("click");
+        this.showPakets();
+        this.refresh();
+        break;
+      }
       case "campaign": {
         const kind = target.dataset.id;
         if ((kind === "spanduk" || kind === "promo_medsos") && useTycoon.getState().launchCampaign(kind)) playSfx("cashier");
@@ -1361,6 +1413,11 @@ export class Hud {
         this.refresh();
         break;
       }
+      case "pause-campaign":
+        if (useTycoon.getState().pauseCampaign()) playSfx("click");
+        this.showCampaigns();
+        this.refresh();
+        break;
       case "prep-order":
         this.showOrderPlan();
         break;
@@ -1400,19 +1457,56 @@ export class Hud {
         break;
       }
       case "repay-loan":
-        if (store.repayLoan()) {
+        if (store.repayLoan(target.dataset.id)) {
           this.toast(S().books.loanRepaid, "good");
-          this.showFinance();
+          if (this.modal.querySelector(".hud-loan")) this.showLoanApplication();
+          else this.showFinance();
         }
         break;
+      case "cancel-loan":
+        if (id && store.cancelPendingLoan(id)) {
+          this.toast(S().finance.money.loanCancelled, "info");
+          this.showLoanApplication();
+        }
+        break;
+      case "open-loans":
       case "apply-loan":
         this.showLoanApplication();
+        break;
+      case "loan-lender":
+        if (id === "bank" || id === "online") this.showLoanApplication(id);
+        break;
+      case "loan-amount": {
+        const amt = Number(target.dataset.amount);
+        if (Number.isFinite(amt) && amt > 0) this.showLoanApplication(this.loanLender, amt, this.loanTenor);
+        break;
+      }
+      case "loan-tenor": {
+        const tn = Number(target.dataset.tenor);
+        if (Number.isFinite(tn) && tn > 0) this.showLoanApplication(this.loanLender, this.loanAmount, tn);
+        break;
+      }
+      case "submit-loan":
+        if (this.loanLender === "online") {
+          const tenor = this.loanTenor === 14 ? 14 : 7;
+          if (store.applyOnlineLoan(this.loanAmount, tenor)) {
+            this.toast(S().finance.money.loanAppliedOnline, "good");
+            playSfx("cashier");
+            this.showLoanApplication();
+          }
+        } else if (this.loanLender === "bank") {
+          const tenor = this.loanTenor === 4 || this.loanTenor === 12 ? this.loanTenor : 8;
+          if (store.applyBankLoan(this.loanAmount, tenor)) {
+            this.toast(S().finance.money.loanAppliedBank, "good");
+            playSfx("cashier");
+            this.showLoanApplication();
+          }
+        }
         break;
       case "confirm-loan":
         if (store.rescueLoan()) {
           this.toast(S().finance.money.loanReceived ?? "Pinjaman diterima", "good");
-          this.modal.setAttribute("aria-hidden", "true");
-          this.showFinance();
+          this.showLoanApplication();
         }
         break;
       case "dismiss":
@@ -1858,6 +1952,24 @@ export class Hud {
         setText(boardText, `${fmt(m.slots, { n, slots })}${focus}\n${special}`);
       },
     });
+    const paketRow = el("p", "hud-order-card hud-order-row");
+    const paketText = el("span", "", "");
+    const paketBtn = el("button", "btn hud-order-row__btn", escapeHtml(S().menuBoard.paketOpen));
+    paketBtn.dataset.action = "prep-paket";
+    paketRow.append(paketText, paketBtn);
+    this.addCard({
+      node: paketRow,
+      refresh: (g) => {
+        const b = g.branches[g.activeBranch];
+        paketRow.hidden = !b;
+        if (!b) return;
+        const m = S().menuBoard;
+        const pks = activePakets(b, g.menu, false);
+        const cap = paketSlots(b);
+        const list = pks.map((pk) => `${DISH_BY_ID[pk.main].name} + ${DISH_BY_ID[pk.drink].name}`).join(", ");
+        setText(paketText, pks.length > 0 ? fmt(m.paketRow, { n: pks.length, slots: cap, list }) : m.paketNone);
+      },
+    });
     // Persiapan's stock order lives with the menu it feeds (§9)
     // built once, only its words change: a button rebuilt each refresh would drop taps
     const orderCard = el("p", "hud-order-card hud-order-row");
@@ -2009,7 +2121,7 @@ export class Hud {
           specialBtn.classList.toggle("is-on", here.special === d.id);
           specialBtn.setAttribute("aria-pressed", String(here.special === d.id));
           role.hidden = lvl === 0;
-          if (lvl > 0) setText(role, S().menuBoard.role[dishRole(d.id, g.activeBranch, g.menu, onMenu)]);
+          if (lvl > 0) setText(role, S().menuBoard.role[dishRole(d.id, g.activeBranch, g.menu, onMenu, gameTime(g.worldMinutes).season)]);
           c.node.classList.toggle("is-off-menu", lvl > 0 && !isOn);
           rescue.hidden = !Number.isFinite(left) || left >= EMERGENCY_SERVINGS;
           if (!rescue.hidden) {
@@ -2516,6 +2628,8 @@ export class Hud {
     level: ".hud-modal .hud-lvl__track",
     weather: '.hud-panel__body [data-card="awning"]',
     campaign: ".hud-modal .hud-campaign__cards",
+    order: ".hud-modal .hud-order__opts",
+    report: ".hud-modal .hud-report__list",
   };
 
   private coachEl: HTMLElement | null = null;
@@ -3059,6 +3173,41 @@ export class Hud {
       sub: escapeHtml(st ? fmt(m.sub, { n: st.day }) : ""),
       body: rows ? `<ol class="hud-report__list">${rows}</ol>` : `<p class="hud-stats__empty">${escapeHtml(m.empty)}</p>`,
     });
+    if (rows) this.coach("report");
+  }
+
+  /** Combo builder (§8.4): pair an active main dish with an active drink (-10%, +60% add-on). */
+  private showPakets(): void {
+    const m = S().menuBoard;
+    const g = useTycoon.getState().game;
+    const b = g.branches[g.activeBranch];
+    if (!b) return;
+    const onMenu = menuOf(b, g.menu);
+    const mains = onMenu.filter((d) => !DRINK_DISHES.has(d));
+    const drinks = onMenu.filter((d) => DRINK_DISHES.has(d));
+    const current = activePakets(b, g.menu, false);
+    const cap = paketSlots(b);
+    const pairs = mains.flatMap((main) =>
+      drinks.map((drink) => {
+        const active = current.some((pk) => pk.main === main && pk.drink === drink);
+        const fav = isFavoritePaket(main, drink);
+        const disabled = !active && current.length >= cap;
+        const sumP = (dishPrice(DISH_BY_ID[main], g.menu[main] ?? 0) * tierPrice(b, main) + dishPrice(DISH_BY_ID[drink], g.menu[drink] ?? 0) * tierPrice(b, drink)) * localPriceMult(g.activeBranch, main);
+        const comboP = Math.round(sumP * (1 - MENU.paketDiscount));
+        return `<li class="hud-report__row">
+          <span><b>${escapeHtml(DISH_BY_ID[main].name)} + ${escapeHtml(DISH_BY_ID[drink].name)}</b>${fav ? ` <small>${escapeHtml(m.paketFavorite)}</small>` : ""}<small>${escapeHtml(formatMoney(comboP))}</small></span>
+          <button type="button" class="btn ${active ? "btn--ghost" : "btn--gold"}" data-action="paket-toggle" data-main="${main}" data-drink="${drink}"${disabled ? " disabled" : ""}>${escapeHtml(active ? m.paketRemove : m.paketAdd)}</button>
+        </li>`;
+      }),
+    ).join("");
+    this.renderDialog({
+      cls: "hud-report",
+      id: "paket-title",
+      icon: "menu",
+      title: escapeHtml(m.paketTitle),
+      sub: escapeHtml(m.paketSub),
+      body: pairs ? `<ol class="hud-report__list">${pairs}</ol>` : `<p class="hud-stats__empty">${escapeHtml(m.paketEmpty)}</p>`,
+    });
   }
 
   /**
@@ -3086,6 +3235,9 @@ export class Hud {
       </div>`;
     }).join("");
     const run = b.campaign;
+    const stopBtn = run
+      ? `<button type="button" class="btn btn--ghost" data-action="pause-campaign">${escapeHtml(c.stop)}</button>`
+      : "";
     this.renderDialog({
       cls: "hud-campaign",
       id: "campaign-title",
@@ -3093,38 +3245,132 @@ export class Hud {
       title: escapeHtml(c.title),
       sub: escapeHtml(run ? fmt(c.running, { name: c.name[run.id], day: run.endDay }) : c.sub),
       body: `<div class="hud-campaign__cards">${cards}</div><p class="hud-dlg__note">${escapeHtml(c.rules)}</p>`,
+      ...(stopBtn ? { foot: stopBtn } : {}),
     });
   }
 
+  private loanLender: "bank" | "online" | null = null;
+  private loanAmount = 0;
+  private loanTenor = 0;
+
   /**
-   * Pinjaman (loans) application: simple rescue loan terms with confirmation (§7.3).
+   * Pinjaman (§7.3, §7.3.1): shows all active/pending loans with Lunasi/Batalkan,
+   * Kredit Usaha (bank requirements checklist + limit) and Pinjaman Online, plus the form.
    */
-  private showLoanApplication(): void {
+  private showLoanApplication(lender?: "bank" | "online" | null, amount?: number, tenor?: number): void {
     const m = S().finance.money;
     const g = useTycoon.getState().game;
+    const era = eraOf(g);
+    const bank = bankEligibility(g);
+    const onlineBlocked = g.loans.some((l) => l.type === "online");
+    this.loanLender = lender ?? (bank.eligible ? "bank" : "online");
 
-    if (!g.recovery || g.recovery.rescueUsed) {
-      this.toast(m.noLoanAvailable ?? "Tidak ada pinjaman tersedia", "error");
-      return;
+    const debt = totalDebt(g);
+    const loanRows = g.loans.length
+      ? g.loans
+          .map((l) => {
+            const label = m.lenderName[l.type];
+            const when = l.type === "online" ? m.scheduleDaily : m.scheduleWeekly;
+            const cost = repayCost(l);
+            const act = l.pending
+              ? `<button type="button" class="btn btn--ghost" data-action="cancel-loan" data-id="${escapeHtml(l.id)}">${escapeHtml(m.cancelPending)}</button>`
+              : `<button type="button" class="btn btn--ghost" data-action="repay-loan" data-id="${escapeHtml(l.id)}"${g.money < cost ? " disabled" : ""}>${escapeHtml(S().books.repay)} · ${escapeHtml(formatMoney(cost))}</button>`;
+            const info = l.pending
+              ? m.bankPending
+              : fmt(m.nextPay, { money: formatMoney(Math.min(l.installment, l.balance)), when, left: formatMoney(l.balance) });
+            const overdue = (l.overdue ?? 0) > 0
+              ? `<small class="is-loss">${escapeHtml(fmt(m.overdueLine, { money: formatMoney(l.overdue ?? 0), fee: formatMoney(l.lateFees ?? 0) }))}</small>`
+              : "";
+            return `<li class="hud-report__row"><span><b>${escapeHtml(label)}</b><small>${escapeHtml(info)}</small>${overdue}</span>${act}</li>`;
+          })
+          .join("")
+      : `<p class="hud-stats__empty">${escapeHtml(m.noActiveLoans)}</p>`;
+
+    const chk = (ok: boolean, text: string): string => `<li class="${ok ? "is-profit" : "is-loss"}">${ok ? "✓" : "✗"} ${escapeHtml(text)}</li>`;
+    const bankChecklist = `<ul>
+      ${chk(bank.hasMinDays, fmt(m.bankChecks.minDays, { n: Math.min(BANK.minDays, bank.openDays) }))}
+      ${chk(bank.hasPositiveProfit, fmt(m.bankChecks.profit, { money: formatMoney(Math.round(bank.avgNet7)) }))}
+      ${chk(bank.noRecentLate, m.bankChecks.noLate)}
+      ${chk(bank.notInRecovery, m.bankChecks.notRecovery)}
+      ${chk(bank.noActiveBank, m.bankChecks.noOther)}
+    </ul><p><small>${escapeHtml(fmt(m.bankChecks.limitLine, { money: formatMoney(bank.limit) }))}</small></p>`;
+
+    const onlineNote = g.recovery
+      ? `<p class="is-loss">${escapeHtml(m.onlineWarnRecovery)}</p>`
+      : onlineBlocked
+        ? `<p class="is-loss">${escapeHtml(m.onlineBusy)}</p>`
+        : "";
+
+    let formHtml = "";
+    if (this.loanLender === "bank" && bank.eligible && bank.limit >= 100_000) {
+      const amounts = [...new Set(BANK.shares.map((s) => Math.max(100_000, Math.floor((bank.limit * s) / 100_000) * 100_000)))];
+      const chosenAmt = amount && amounts.includes(amount) ? amount : amounts[amounts.length - 1] ?? bank.limit;
+      const chosenTenor: 4 | 8 | 12 = tenor === 4 || tenor === 12 ? tenor : 8;
+      this.loanAmount = chosenAmt;
+      this.loanTenor = chosenTenor;
+      const offer = bankOffer(chosenAmt, chosenTenor, bank.rate4w);
+      const amtChips = amounts.map((a) => `<button type="button" class="btn ${a === chosenAmt ? "btn--gold" : "btn--ghost"}" data-action="loan-amount" data-amount="${a}">${escapeHtml(formatMoney(a))}</button>`).join("");
+      const tenorChips = BANK.tenorsWeeks.map((w) => `<button type="button" class="btn ${w === chosenTenor ? "btn--gold" : "btn--ghost"}" data-action="loan-tenor" data-tenor="${w}">${escapeHtml(fmt(m.weeksUnit, { n: w }))}</button>`).join("");
+      formHtml = `<div class="hud-loan__form">
+        <p><b>${escapeHtml(m.formAmount)}</b></p><div class="hud-loan__chips">${amtChips}</div>
+        <p><b>${escapeHtml(m.formTenor)}</b></p><div class="hud-loan__chips">${tenorChips}</div>
+        <div class="hud-loan__offer">
+          <p>${escapeHtml(m.summaryReceiveTomorrow)}: <b>${escapeHtml(formatMoney(offer.amount))}</b></p>
+          <p>${escapeHtml(m.summaryTotal)}: <b>${escapeHtml(formatMoney(offer.total))}</b> · ${escapeHtml(fmt(m.summaryEachWeek, { money: formatMoney(offer.weekly) }))}</p>
+          <p><small>${escapeHtml(fmt(m.summaryRateBank, { pct: Math.round(offer.rate4w * 100) }))}</small></p>
+          <p class="hud-dlg__note">${escapeHtml(m.summaryWorstBank)}</p>
+        </div>
+        <button type="button" class="btn btn--gold" data-action="submit-loan">${escapeHtml(m.submitLoan)}</button>
+      </div>`;
+    } else if (this.loanLender === "online" && !onlineBlocked) {
+      const amounts = ONLINE.amounts[era];
+      const chosenAmt = amount && amounts.includes(amount) ? amount : amounts[1] ?? amounts[0] ?? 500_000;
+      const chosenTenor: 7 | 14 = tenor === 14 ? 14 : 7;
+      this.loanAmount = chosenAmt;
+      this.loanTenor = chosenTenor;
+      const offer = onlineOffer(chosenAmt, chosenTenor);
+      const amtChips = amounts.map((a) => `<button type="button" class="btn ${a === chosenAmt ? "btn--gold" : "btn--ghost"}" data-action="loan-amount" data-amount="${a}">${escapeHtml(formatMoney(a))}</button>`).join("");
+      const tenorChips = ONLINE.tenorsDays.map((d) => `<button type="button" class="btn ${d === chosenTenor ? "btn--gold" : "btn--ghost"}" data-action="loan-tenor" data-tenor="${d}">${escapeHtml(fmt(m.daysUnit, { n: d }))}</button>`).join("");
+      formHtml = `<div class="hud-loan__form">
+        <p><b>${escapeHtml(m.formAmount)}</b></p><div class="hud-loan__chips">${amtChips}</div>
+        <p><b>${escapeHtml(m.formTenor)}</b></p><div class="hud-loan__chips">${tenorChips}</div>
+        <div class="hud-loan__offer">
+          <p>${escapeHtml(m.summaryReceiveNow)}: <b>${escapeHtml(formatMoney(offer.paidOut))}</b></p>
+          <p>${escapeHtml(m.summaryTotal)}: <b>${escapeHtml(formatMoney(offer.total))}</b> · ${escapeHtml(fmt(m.summaryEachDay, { money: formatMoney(offer.daily) }))}</p>
+          <p><small>${escapeHtml(m.summaryRateOnline)}</small></p>
+          <p class="hud-dlg__note">${escapeHtml(fmt(m.summaryWorstOnline, { cap: formatMoney(offer.maxTotalCost) }))}</p>
+        </div>
+        <button type="button" class="btn btn--gold" data-action="submit-loan">${escapeHtml(m.submitLoan)}</button>
+      </div>`;
     }
 
-    const offer = rescueOffer(g);
+    const rescueBlock = g.recovery && !g.recovery.rescueUsed
+      ? (() => {
+          const ro = rescueOffer(g);
+          return `<div class="hud-campaign__card"><b>${escapeHtml(m.lenderName.rescue)}</b><small>${escapeHtml(fmt(S().finance.rescueAct, { money: formatMoney(ro.amount), total: formatMoney(ro.total) }))}</small>
+            <button type="button" class="btn btn--gold" data-action="confirm-loan">${escapeHtml(m.loanConfirm)}</button></div>`;
+        })()
+      : "";
+
     this.renderDialog({
       cls: "hud-loan",
       id: "loan-application",
       icon: "coin",
-      title: escapeHtml(m.loanTitle ?? "Pinjaman Darurat"),
-      sub: escapeHtml(m.loanSub ?? "Pinjaman cepat untuk modal kerja"),
-      body: `<div class="hud-loan__offer">
-          <p><b>${escapeHtml(formatMoney(offer.amount))}</b> ${escapeHtml(m.loanAmount ?? "diterima sekarang")}</p>
-          <p class="hud-loan__terms">
-            ${escapeHtml(m.loanTerms ?? "Dicicil")} <b>${escapeHtml(formatMoney(offer.installment))}</b> ${escapeHtml(m.loanWeekly ?? "per minggu")}<br>
-            ${escapeHtml(m.loanTotal ?? "Total dibayar")} <b>${escapeHtml(formatMoney(offer.total))}</b>
-          </p>
-          <p class="hud-dlg__note">${escapeHtml(m.loanNote ?? "Cicilan otomatis tiap Minggu malam. Satu pinjaman darurat per episode.")}</p>
-        </div>`,
-      foot: `<button type="button" class="btn btn--ghost" data-action="modal-close">${escapeHtml(S().ui.cancel)}</button>
-        <button type="button" class="btn btn--gold" data-action="confirm-loan">${escapeHtml(m.loanConfirm ?? "Ambil Pinjaman")}</button>`,
+      title: escapeHtml(m.loansHead),
+      sub: escapeHtml(fmt(m.loansSub, { money: formatMoney(debt) })),
+      body: `<section><h3>${escapeHtml(m.yourLoans)}</h3><ul class="hud-report__list">${loanRows}</ul></section>
+        <section><h3>${escapeHtml(m.applySection)}</h3>
+          <div class="hud-campaign__cards">
+            <div class="hud-campaign__card"><b>${escapeHtml(m.lenderName.bank)}</b><small>${escapeHtml(m.lenderTag.bank)}</small>${bankChecklist}
+              <button type="button" class="btn ${this.loanLender === "bank" ? "btn--gold" : "btn--ghost"}" data-action="loan-lender" data-id="bank"${bank.eligible ? "" : " disabled"}>${escapeHtml(m.lenderBtn)}</button>
+            </div>
+            <div class="hud-campaign__card"><b>${escapeHtml(m.lenderName.online)}</b><small>${escapeHtml(m.lenderTag.online)}</small>${onlineNote}
+              <button type="button" class="btn ${this.loanLender === "online" ? "btn--gold" : "btn--ghost"}" data-action="loan-lender" data-id="online"${onlineBlocked ? " disabled" : ""}>${escapeHtml(m.lenderBtn)}</button>
+            </div>
+            ${rescueBlock}
+          </div>
+          ${formHtml}
+        </section>`,
     });
   }
 
@@ -3138,6 +3384,7 @@ export class Hud {
     const g = useTycoon.getState().game;
     const b = g.branches[g.activeBranch];
     if (!b) return;
+    this.coach("order");
     const plan = orderPlanOf(b);
     const option = (action: string, id: string, name: string, note: string, cost: number, on: boolean): string =>
       `<button type="button" class="hud-order__opt${on ? " is-on" : ""}" data-action="${action}" data-id="${id}" aria-pressed="${on}">
@@ -3204,6 +3451,20 @@ export class Hud {
     }).join("");
     const heads = c.weekdayShort.map((d) => `<li>${escapeHtml(d)}</li>`).join("");
 
+    const ownedBranch = g.branches[g.activeBranch];
+    const tomorrow = ownedBranch ? weatherOn(g, g.activeBranch, t.day + 1).forecast : null;
+    const rawCounters = ownedBranch ? getWeatherCounters(ownedBranch) : {};
+    const counters: WeatherCounters = {
+      awning: Boolean(rawCounters.awning),
+      drainage: Boolean(rawCounters.drainage),
+      backupPower: Boolean(rawCounters.backupPower),
+      coldStorage: Boolean(rawCounters.coldStorage),
+      indoorSeating: Boolean(rawCounters.indoorSeating),
+    };
+    const missing = tomorrow ? suggestCounters(tomorrow, counters) : [];
+    const counterTip = missing.length
+      ? `<p class="hud-cal__weather">${escapeHtml(fmt(c.counterTip, { list: missing.map((k) => c.counters[k as keyof typeof c.counters] ?? k).join(", ") }))}</p>`
+      : "";
     const night = t.phase === "malam" || t.phase === "larut" || t.phase === "tutup";
     this.renderDialog({
       cls: "hud-calendar",
@@ -3214,7 +3475,7 @@ export class Hud {
       body: `
         ${owned && t.phase !== "tutup" ? `<p class="hud-cal__weather">${WEATHER_EMOJI[weatherOn(g, g.activeBranch).actual]} ${escapeHtml(
           fmt(c.weatherToday, { weather: c.weather[weatherOn(g, g.activeBranch).actual], effect: weatherEffect(weatherOn(g, g.activeBranch).actual) }),
-        )}</p>` : ""}
+        )}</p>` : ""}${counterTip}
         <section><h3>${escapeHtml(c.timeline)}</h3>
           <div class="hud-cal__line"><ol>${segs}</ol><i class="hud-cal__now" style="left:${nowPct}%" title="${escapeHtml(c.now)}"></i></div></section>
         <section><h3>${escapeHtml(c.thisWeek)}</h3>
@@ -3236,7 +3497,7 @@ export class Hud {
         ([id, r]) => `<li>
           <span class="hud-offline__where"><b>${escapeHtml(BRANCH_BY_ID[id].name)}</b><small>${escapeHtml(
             fmt(b.offlineLine, { time: formatHours(r.hours), pct: Math.round(r.efficiency * 100) }),
-          )}</small></span>
+          )}</small>${r.soldOut?.length ? `<small>${escapeHtml(fmt(b.offlineSoldOut, { list: r.soldOut.map((d) => DISH_BY_ID[d].name).join(", ") }))}</small>` : ""}</span>
           <span class="hud-offline__nums"><small>${escapeHtml(b.gross)} ${escapeHtml(formatMoney(r.gross))}</small><small>${escapeHtml(b.offlineCosts)} −${escapeHtml(
             formatMoney(r.cogs + r.costs),
           )}</small><b class="${r.net > 0 ? "is-profit" : "is-loss"}">+${escapeHtml(formatMoney(r.net))}</b></span>

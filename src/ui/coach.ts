@@ -5,7 +5,7 @@
  */
 
 /** One tip per panel, in the order a new player usually meets them. */
-export const COACH_IDS = ["build", "staff", "menu", "goals", "finance", "level", "weather", "campaign"] as const;
+export const COACH_IDS = ["build", "staff", "menu", "goals", "finance", "level", "weather", "campaign", "order", "report"] as const;
 export type CoachId = (typeof COACH_IDS)[number];
 
 const STORAGE_KEY = "wm.coachSeen";

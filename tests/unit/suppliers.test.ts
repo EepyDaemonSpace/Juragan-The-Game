@@ -4,15 +4,14 @@
 
 import { describe, it, expect } from "vitest";
 import { generateReorderSuggestions, deliverOrder, createPurchaseOrder, SUPPLIERS, BULK_DISCOUNT } from "../../src/game/tycoon/suppliers";
-import type { IngredientId } from "../../src/game/tycoon/ingredients";
+import { INGREDIENTS, type IngredientId } from "../../src/game/tycoon/ingredients";
 
 describe("Agen bulk discount (§9.1)", () => {
-  const basePrices: Record<IngredientId, number> = {
-    beras: 12000, telur: 2500, minyak: 20000, bumbu: 5000, teh: 8000, gula: 10000, es: 3000
-  };
-  const stock: Record<IngredientId, number> = {
-    beras: 0, telur: 0, minyak: 0, bumbu: 0, teh: 0, gula: 0, es: 0
-  };
+  const basePrices = {
+    ...Object.fromEntries(Object.values(INGREDIENTS).map((i) => [i.id, i.basePrice])),
+    beras: 12000, telur: 2500, minyak: 20000, bumbu: 5000, teh: 8000, gula: 10000, es: 3000,
+  } as Record<IngredientId, number>;
+  const stock = Object.fromEntries(Object.keys(INGREDIENTS).map((id) => [id, 0])) as Record<IngredientId, number>;
 
   it("applies 0.92× discount when order ≥ Rp200k", () => {
     // Large forecast to trigger bulk

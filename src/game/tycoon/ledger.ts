@@ -10,7 +10,7 @@
  */
 import { CLOCK, advanceClock, gameTime } from "./calendar";
 import { BRANCHES, BRANCH_BY_ID, DISH_BY_ID, LOTS, dishWeight, type BranchId, type DishId, type FacilityId, type LotNumber, type StaffRole } from "./data";
-import { hasRecipe, recipeCost } from "./ingredients";
+import { hasRecipe, recipeCost, servingsInStock, takeServings, type StockBatch } from "./ingredients";
 import { merchantTier, paymentFees, permitsPerDay, type MerchantTier } from "./costs";
 import {
   branchParams,
@@ -19,6 +19,7 @@ import {
   isOpen,
   level,
   lotCost,
+  menuOf,
   seatCounts,
   electricityCost,
   offlineCapHours,
@@ -364,21 +365,61 @@ export interface OfflineBranch {
   readonly costs: number;
   /** max(0, gross − cogs − costs): a losing branch earns nothing offline, never a debt. */
   readonly net: number;
+  /** Dishes on the branch menu that ran out of stock while away (§7.6). */
+  readonly soldOut?: readonly DishId[];
+  /** Remaining stock batches after offline consumption (undefined when branch did not track stock). */
+  readonly remainingStock?: readonly StockBatch[];
 }
 
 /**
  * What an open branch makes while the game is closed (§7.6): its net result per minute at
  * normal traffic and no events (none run offline), × the offline efficiency, over the
- * time away up to its cap, clamped at zero. The efficiency scales the net, never gross alone.
+ * time away up to its cap, clamped at zero. Tracks ingredient consumption when stock is tracked.
  */
 export function offlineBranch(b: BranchState, menu: MenuState, branch: BranchId, bonus: number, hoursAway: number, mods?: EventMods): OfflineBranch {
   const hours = Math.min(Math.max(0, hoursAway), offlineCapHours(b));
   const efficiency = offlineRateFactor(b);
   const minutes = hours * 60 * efficiency;
-  const served = throughput(branchParams(b, menu, branch, 1, mods)).served;
+  const p = branchParams(b, menu, branch, 1, mods);
+  const served = throughput(p).served;
   const costsPerMinute = branchCostsPerMin(b, branch, served);
-  const gross = ratePerMin(b, menu, branch, bonus, mods) * minutes;
-  const cogs = cogsPerMin(b, menu, branch, mods) * minutes;
   const costs = costsPerMinute * minutes;
-  return { hours, efficiency, gross, cogs, costs, net: Math.max(0, gross - cogs - costs) };
+  if (!b.stock) {
+    const gross = ratePerMin(b, menu, branch, bonus, mods) * minutes;
+    const cogs = cogsPerMin(b, menu, branch, mods) * minutes;
+    return { hours, efficiency, gross, cogs, costs, net: Math.max(0, gross - cogs - costs) };
+  }
+  let stock = b.stock;
+  const wantedServings = served * minutes;
+  const soldOut: DishId[] = [];
+  let gross = 0;
+  let cogs = 0;
+  const weights = p.dishWeights;
+  const weightSum = Object.values(weights).reduce<number>((s, v) => s + (v ?? 0), 0);
+  if (wantedServings > 0 && weightSum > 0) {
+    const grossPerGuest = served > 0 ? ratePerMin(b, menu, branch, bonus, mods) / served : 0;
+    for (const [dish, w] of Object.entries(weights) as [DishId, number][]) {
+      const share = (w ?? 0) / weightSum;
+      const want = wantedServings * share;
+      if (want <= 0) continue;
+      const take = takeServings(dish, stock, want);
+      stock = take.batches;
+      gross += take.made * grossPerGuest;
+      cogs += take.cogs + cashCost(dish, menu[dish] ?? 1, true) * take.made;
+      if (take.made + 1e-6 < want) soldOut.push(dish);
+    }
+  }
+  for (const d of menuOf(b, menu)) {
+    if (!soldOut.includes(d) && servingsInStock(d, stock) < 1) soldOut.push(d);
+  }
+  return {
+    hours,
+    efficiency,
+    gross,
+    cogs,
+    costs,
+    net: Math.max(0, gross - cogs - costs),
+    ...(soldOut.length > 0 ? { soldOut } : {}),
+    remainingStock: stock,
+  };
 }

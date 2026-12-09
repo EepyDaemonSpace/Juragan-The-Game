@@ -206,8 +206,8 @@ function pickWeather(weights: WeatherWeights, random: number, exclude?: WeatherT
  * (awning, indoor seats, backup power) exist, since §4.8 asks for two viable responses.
  */
 export const SEASON_WEATHER: Readonly<Record<"hujan" | "kemarau", WeatherWeights>> = {
-  hujan: { cerah: 0.3, berawan: 0.3, hujan_ringan: 0.4 },
-  kemarau: { cerah: 0.55, berawan: 0.3, hujan_ringan: 0.15 },
+  hujan: { cerah: 0.25, berawan: 0.28, hujan_ringan: 0.37, hujan_deras: 0.06, badai: 0.02, banjir: 0.02 },
+  kemarau: { cerah: 0.5, berawan: 0.3, hujan_ringan: 0.14, gelombang_panas: 0.05, hujan_deras: 0.01 },
 };
 
 /** Dishes served iced, so a hot day's cold-drink demand applies to them (§4.8). */
@@ -251,6 +251,8 @@ export interface WeatherModifiers {
   readonly terraceUsable: boolean;
   /** Whether power cut can occur. */
   readonly powerCutRisk: boolean;
+  /** Cook speed multiplier (slows during storm outages without backup power). */
+  readonly cookSpeed: number;
 }
 
 /**
@@ -298,6 +300,7 @@ export function calculateWeatherModifiers(
     spoilage,
     terraceUsable,
     powerCutRisk,
+    cookSpeed: powerCutRisk ? 0.85 : 1,
   };
 }
 

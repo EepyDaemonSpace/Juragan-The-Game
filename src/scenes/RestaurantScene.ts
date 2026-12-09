@@ -5,8 +5,8 @@
  */
 
 import Phaser from "phaser";
-import { BRANCHES, DISH_BY_ID, FACILITY_BY_ID, LOTS, RUSH_TIMING, type DishId, type FacilityId } from "@game/tycoon/data";
-import { availableDishes, branchParams, dishPrice, emptyBranch, tierPrice, tierSatisfaction, type BranchState, type EventMods } from "@game/tycoon/economy";
+import { BRANCHES, DISH_BY_ID, FACILITY_BY_ID, LOTS, RUSH_TIMING, localPriceMult, type DishId, type FacilityId } from "@game/tycoon/data";
+import { activePakets, availableDishes, branchParams, dishPrice, emptyBranch, tierPrice, tierSatisfaction, type BranchState, type EventMods } from "@game/tycoon/economy";
 import { formatMoney } from "@game/tycoon/format";
 import { LOT_RECTS, ROOMS, fullTables, pointInRect, seatsFor, stovesFor, type Rect } from "@game/tycoon/layout";
 import { limiter, type Limiter } from "@game/tycoon/explain";
@@ -243,6 +243,7 @@ export class RestaurantScene extends Phaser.Scene {
       dishPrices,
       dishStars: stars,
       dishPriceMood: mood,
+      pakets: activePakets(b, g.menu, true),
       branch: g.activeBranch,
       scheduledRushes: true,
       takeStock: (dish) => useTycoon.getState().takeStock(dish),
@@ -673,11 +674,32 @@ export class RestaurantScene extends Phaser.Scene {
         // a sale counts when the guest pays, never at the order (JUR-019): walk-outs aren't sales
         if (e.dish) {
           const state = useTycoon.getState().game;
+          const b = state.branches[state.activeBranch] ?? emptyBranch();
+          const tracked = Boolean(b.stock);
           // a dish from stock was costed when it was ordered; only its level's extra is paid now (§9)
-          cogs += cashCost(e.dish, state.menu[e.dish] ?? 0, Boolean(state.branches[state.activeBranch]?.stock));
-          const sold = recordTake(recordDishSale(state, e.dish), state.activeBranch, { dishes: { [e.dish]: { n: 1, gross: e.amount } } });
+          cogs += cashCost(e.dish, state.menu[e.dish] ?? 0, tracked);
+          if (e.addonDrink) cogs += cashCost(e.addonDrink, state.menu[e.addonDrink] ?? 0, tracked);
+          let mainGross = e.amount;
+          let drinkGross = 0;
+          if (e.addonDrink) {
+            const mainP = dishPrice(DISH_BY_ID[e.dish], state.menu[e.dish] ?? 0) * tierPrice(b, e.dish) * localPriceMult(state.activeBranch, e.dish);
+            const drinkP = dishPrice(DISH_BY_ID[e.addonDrink], state.menu[e.addonDrink] ?? 0) * tierPrice(b, e.addonDrink) * localPriceMult(state.activeBranch, e.addonDrink);
+            const totalP = mainP + drinkP;
+            if (totalP > 0) {
+              mainGross = e.amount * (mainP / totalP);
+              drinkGross = e.amount - mainGross;
+            }
+          }
+          const dishesSold: Partial<Record<DishId, { n: number; gross: number }>> = { [e.dish]: { n: 1, gross: mainGross } };
+          let soldState = recordDishSale(state, e.dish);
+          if (e.addonDrink) {
+            dishesSold[e.addonDrink] = { n: 1, gross: drinkGross };
+            soldState = recordDishSale(soldState, e.addonDrink);
+          }
+          const sold = recordTake(soldState, state.activeBranch, { dishes: dishesSold });
           useTycoon.setState({ game: recordOrderByHour(sold, gameTime(state.worldMinutes).hour) });
           useTycoon.getState().recordPlay({ sell: 1, dish: e.dish });
+          if (e.addonDrink) useTycoon.getState().recordPlay({ sell: 1, dish: e.addonDrink });
         }
       } else if (e.type === "ordered") {
         const guest = this.sim.agents.get(e.guestId);

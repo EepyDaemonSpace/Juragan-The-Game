@@ -18,10 +18,16 @@ import {
   buyNextLot,
   hire,
   addPoints,
+  applyBankLoan,
+  applyOnlineLoan,
+  bankEligibility,
+  disbursePendingLoans,
   openBranch,
+  payDailyLoans,
   payInstallment,
   reputationUp,
   setPriceTier,
+  totalDebt,
   upgradeDish,
   workingReserve,
   computeOffline,
@@ -159,6 +165,44 @@ export function bestPayback(paybackDays = 10, tiers = true, keepReserve = false)
 /** §12.10 strategy 3 ("conservative stock and staff"): pays back within 10 days and keeps the reserve. */
 export const cautious: Strategy = bestPayback(10, true, true);
 
+/**
+ * §7.3.1 borrow-to-grow strategy: spends cash by `bestPayback`, and if an attractive expansion
+ * still awaits (payback <= `maxPayback`), borrows from Kredit Usaha (when eligible) or Online
+ * (if `useOnline` and gain easily covers cost) to unlock growth sooner.
+ */
+export function borrowToGrow(maxPayback = 12, useOnline = false): Strategy {
+  const baseBuy = bestPayback(maxPayback, true, false);
+  return (s, model) => {
+    let g = baseBuy(s, model);
+    // Find best currently unaffordable growth move by checking with virtual extra cash
+    const probe = candidates({ ...g, money: g.money + 100_000_000 });
+    const nowKept = model(g).kept;
+    let topCost = 0;
+    let topGain = 0;
+    for (const o of probe) {
+      const cost = g.money + 100_000_000 - o.state.money;
+      const gain = model(o.state).kept - nowKept;
+      if (cost > g.money && gain > 0 && cost / gain <= maxPayback && gain / cost > (topCost > 0 ? topGain / topCost : 0)) {
+        topCost = cost;
+        topGain = gain;
+      }
+    }
+    if (topCost > g.money) {
+      const need = topCost - g.money;
+      const bank = bankEligibility(g);
+      if (bank.eligible && bank.limit >= 100_000) {
+        const take = Math.min(bank.limit, Math.max(100_000, Math.ceil(need / 100_000) * 100_000));
+        const res = applyBankLoan(g, take, 8);
+        if (res.ok) g = res.state;
+      } else if (useOnline && !g.loans.some((l) => l.type === "online") && topGain * 7 > need * 1.3) {
+        const res = applyOnlineLoan(g, 2_000_000, 7);
+        if (res.ok) g = baseBuy(res.state, model);
+      }
+    }
+    return g;
+  };
+}
+
 /** One recorded day of a harness run. */
 export interface HarnessDay {
   readonly day: number;
@@ -186,16 +230,25 @@ export function runHarness(start: GameState, strategy: Strategy, days: number, m
   return out;
 }
 
-/** One played game day: the strategy buys, the day is earned, the Minggu installment paid, levels claimed. */
+/** One played game day: morning loan disbursement, strategy buys, day net, daily/weekly installments, levels claimed. */
 function playDay(start: GameState, strategy: Strategy, model: DayModel, day: number): { state: GameState; record: HarnessDay } {
-  let g = strategy(start, model);
+  let g: GameState = { ...disbursePendingLoans(start, day), worldMinutes: 6 * 60 + (day - 1) * 1440 };
+  g = strategy(g, model);
   const r = model(g);
+  const net = Math.round(r.kept);
   // cash moves by what the day kept, losses included (earn() only adds); lifetime counts gross sales
-  g = { ...g, money: g.money + Math.round(r.kept), lifetimeEarned: g.lifetimeEarned + Math.round(r.gross) };
+  g = {
+    ...g,
+    money: g.money + net,
+    lifetimeEarned: g.lifetimeEarned + Math.round(r.gross),
+    recentNets: [...g.recentNets, net].slice(-7),
+    openDays: r.gross > 0 ? g.openDays + 1 : g.openDays,
+  };
   g = addPoints(g, profitPoints(r.kept)); // the Juragan level follows what the warung keeps (§8.2)
-  if (day % 7 === 0) g = payInstallment(g).state; // day 7 is a Minggu: the loan installment (§7.3)
+  g = payDailyLoans(g).state;
+  if (day % 7 === 0) g = payInstallment(g, day).state; // day 7 is a Minggu: weekly installments (§7.3, §7.3.1)
   for (let up = reputationUp(g); up; up = reputationUp(g)) g = up.state;
-  return { state: g, record: { day, cash: g.money, debt: g.loan?.balance ?? 0, gross: r.gross, kept: r.kept, branches: Object.keys(g.branches).length, repLevel: g.repClaimed } };
+  return { state: g, record: { day, cash: g.money, debt: totalDebt(g), gross: r.gross, kept: r.kept, branches: Object.keys(g.branches).length, repLevel: g.repClaimed } };
 }
 
 /**

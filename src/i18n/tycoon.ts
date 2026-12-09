@@ -329,6 +329,8 @@ interface Strings {
     readonly effectNone: string;
     readonly weatherToday: string;
     readonly besok: string;
+    readonly counterTip: string;
+    readonly counters: Readonly<Record<"awning" | "indoor_seating" | "backup_power" | "cold_storage" | "drainage", string>>;
     readonly forecastNote: string;
     /** The closing card's shift stars (§4) and its two buttons (§3.1). */
     readonly starsLabel: string;
@@ -363,7 +365,16 @@ interface Strings {
     readonly full: string;
     readonly makeSpecial: string;
     readonly isSpecial: string;
-    readonly role: Readonly<Record<"andalan" | "pelengkap" | "untung" | "cepat" | "penarik", string>>;
+    readonly role: Readonly<Record<"andalan" | "pelengkap" | "untung" | "cepat" | "penarik" | "musiman", string>>;
+    readonly paketRow: string;
+    readonly paketNone: string;
+    readonly paketOpen: string;
+    readonly paketTitle: string;
+    readonly paketSub: string;
+    readonly paketFavorite: string;
+    readonly paketRemove: string;
+    readonly paketAdd: string;
+    readonly paketEmpty: string;
     readonly group: Readonly<Record<"star" | "workhorse" | "puzzle" | "dog", string>>;
     readonly tip: Readonly<Record<"star" | "workhorse" | "puzzle" | "dog", string>>;
     readonly line: string;
@@ -391,6 +402,7 @@ interface Strings {
     readonly viral: string;
     readonly report: string;
     readonly tomorrow: string;
+    readonly stop: string;
     readonly rules: string;
   };
   /** Persiapan's stock order (§9 reorder assistant, §9.1 suppliers) and the emergency buy. */
@@ -595,6 +607,7 @@ interface Strings {
     readonly offlineCosts: string;
     readonly offlineNone: string;
     readonly offlineBoost: string;
+    readonly offlineSoldOut: string;
     readonly offlineOk: string;
     readonly repay: string;
     readonly loanPaid: string;
@@ -605,7 +618,7 @@ interface Strings {
   };
   /** First-time coach marks and the Panduan dialog (gameplay-loop.md §3.7 U8a). */
   readonly coach: {
-    readonly tips: Readonly<Record<"build" | "staff" | "menu" | "goals" | "finance" | "level" | "weather" | "campaign", string>>;
+    readonly tips: Readonly<Record<"build" | "staff" | "menu" | "goals" | "finance" | "level" | "weather" | "campaign" | "order" | "report", string>>;
     readonly ok: string;
     readonly skipAll: string;
     readonly guide: string;
@@ -653,6 +666,10 @@ interface Strings {
     readonly pauseAct: string;
     readonly dismissAct: string;
     readonly sellAct: string;
+    readonly supplierAct: string;
+    readonly shrinkMenuAct: string;
+    readonly stopCampaignAct: string;
+    readonly bankLoanAct: string;
     readonly rescueAct: string;
     readonly branches: string;
     readonly pause: string;
@@ -703,6 +720,48 @@ interface Strings {
       readonly noLoanAvailable: string;
       readonly details: string;
       readonly warnTitle: string;
+      readonly loansMenu: string;
+      readonly loansHead: string;
+      readonly loansSub: string;
+      readonly yourLoans: string;
+      readonly noActiveLoans: string;
+      readonly applySection: string;
+      readonly lenderName: Readonly<Record<"family" | "bank" | "online" | "rescue", string>>;
+      readonly lenderTag: Readonly<Record<"bank" | "online", string>>;
+      readonly lenderBtn: string;
+      readonly bankPending: string;
+      readonly cancelPending: string;
+      readonly scheduleWeekly: string;
+      readonly scheduleDaily: string;
+      readonly nextPay: string;
+      readonly overdueLine: string;
+      readonly bankChecks: {
+        readonly minDays: string;
+        readonly profit: string;
+        readonly noLate: string;
+        readonly notRecovery: string;
+        readonly noOther: string;
+        readonly limitLine: string;
+      };
+      readonly onlineWarnRecovery: string;
+      readonly onlineBusy: string;
+      readonly formAmount: string;
+      readonly formTenor: string;
+      readonly weeksUnit: string;
+      readonly daysUnit: string;
+      readonly summaryReceiveNow: string;
+      readonly summaryReceiveTomorrow: string;
+      readonly summaryTotal: string;
+      readonly summaryEachWeek: string;
+      readonly summaryEachDay: string;
+      readonly summaryRateBank: string;
+      readonly summaryRateOnline: string;
+      readonly summaryWorstBank: string;
+      readonly summaryWorstOnline: string;
+      readonly submitLoan: string;
+      readonly loanAppliedOnline: string;
+      readonly loanAppliedBank: string;
+      readonly loanCancelled: string;
     };
   };
   readonly design: {
@@ -1133,6 +1192,8 @@ const id: Strings = {
     menuLast: "Menu butuh minimal satu hidangan",
     rescueUsed: "Pinjaman darurat sudah dipakai di pemulihan ini",
     keepOne: "Warung butuh minimal satu, atau koki kehilangan kompor",
+    loanActive: "Sudah ada pinjaman online yang masih berjalan",
+    bankIneligible: "Belum memenuhi syarat Kredit Usaha",
   },
   missing: {
     kitchen: "Bangun dapur",
@@ -1202,6 +1263,8 @@ const id: Strings = {
     effectNone: "tanpa efek",
     weatherToday: "Cuaca hari ini: {weather} · {effect}",
     besok: "Besok: {weather} · {effect}",
+    counterTip: "Saran persiapan besok: {list}",
+    counters: { awning: "Kanopi", indoor_seating: "Kursi indoor", backup_power: "Genset cadangan", cold_storage: "Pendingin tambahan", drainage: "Drainase" },
     forecastNote: "Perkiraan, {pct}% tepat",
     starsLabel: "Bintang shift",
     starsWhy: { all: "Shift sempurna!", walkouts: "Tamu pergi lebih dari 8%", satisfaction: "Kepuasan tamu di bawah 75" },
@@ -1242,7 +1305,16 @@ const id: Strings = {
     full: "Slot menu penuh",
     makeSpecial: "⭐ Jadikan spesial",
     isSpecial: "⭐ Spesial",
-    role: { andalan: "Andalan", pelengkap: "Pelengkap", untung: "Pencetak untung", cepat: "Cepat saji", penarik: "Penarik" },
+    role: { andalan: "Andalan", pelengkap: "Pelengkap", untung: "Pencetak untung", cepat: "Cepat saji", penarik: "Penarik", musiman: "Musiman" },
+    paketRow: "🍱 Paket ({n}/{slots}): {list}",
+    paketNone: "🍱 Belum ada menu paket (−10% hemat, +60% tambah minum)",
+    paketOpen: "Atur paket",
+    paketTitle: "Paket menu",
+    paketSub: "Pasangkan makanan + minuman (−10% total · pasangan klasik +5 puas)",
+    paketFavorite: "★ Favorit",
+    paketRemove: "Hapus",
+    paketAdd: "Pasangkan",
+    paketEmpty: "Aktifkan minimal 1 makanan dan 1 minuman di menu cabang untuk membuat paket.",
     group: { star: "Laris & untung", workhorse: "Laris tapi tipis", puzzle: "Untung tapi sepi", dog: "Sepi & tipis" },
     tip: { star: "pertahankan mutunya", workhorse: "naikkan harga atau hemat bahan", puzzle: "jadikan spesial atau promosikan", dog: "keluarkan dari menu" },
     line: "🍽️ {group}: {dishes}",
@@ -1269,6 +1341,7 @@ const id: Strings = {
     viral: "🔥 {name} viral hari ini!",
     report: "📣 {name} selesai: +{guests} tamu, hasil {money} setelah biaya",
     tomorrow: "📣 Besok: {name}",
+    stop: "Hentikan promosi",
     rules: "Satu promosi per cabang. Promosi berhenti saat game ditutup.",
   },
   order: {
@@ -1495,6 +1568,7 @@ const id: Strings = {
     offlineCosts: "Bahan & biaya",
     offlineNone: "Biaya lebih besar dari penjualan, jadi warung tidak untung selama kamu pergi. Kurangi staf yang menganggur atau tarik lebih banyak tamu.",
     offlineBoost: "Shift Malam ×{mult}",
+    offlineSoldOut: "Habis stok: {list}",
     offlineOk: "Mengerti",
     repay: "Lunasi",
     loanPaid: "Cicilan utang keluarga {money} dibayar. Sisa {left}.",
@@ -1513,6 +1587,8 @@ const id: Strings = {
       level: "Laba dan misi menaikkan level. Hadiah level berikutnya ada di daftar ini.",
       weather: "Cuaca buruk mengurangi tamu. Beli Kanopi untuk teras tetap pakai saat hujan ringan, atau Kursi Indoor untuk perlindungan penuh.",
       campaign: "Kampanye promosi menarik lebih banyak tamu tipe tertentu. Lihat ramalan tamu untuk memilih kampanye yang tepat.",
+      order: "Atur jumlah stok (Hemat/Seimbang/Aman) dan pemasok (Agen tepat waktu vs Pasar lebih murah).",
+      report: "Laporan menu mengelompokkan hidangan dari paling laris & untung sampai yang perlu dievaluasi.",
     },
     ok: "Oke",
     skipAll: "Lewati semua",
@@ -1573,6 +1649,10 @@ const id: Strings = {
     pauseAct: "Tutup {branch} sementara · hemat {money}/hari",
     dismissAct: "Berhentikan 1 {role} di {branch} · hemat {money}/hari",
     sellAct: "Jual {facility} di {branch} · +{money}",
+    supplierAct: "Pindah ke Pasar di {branch} · hemat ~{money}/hari",
+    shrinkMenuAct: "Keluarkan {dish} di {branch} · +{money}/hari",
+    stopCampaignAct: "Hentikan {name} di {branch}",
+    bankLoanAct: "Ajukan Kredit Usaha (batas {limit}) · cair besok 06:00",
     rescueAct: "Pinjaman darurat {money} · total bayar {total} dalam 4 minggu",
     branches: "Cabang",
     pause: "Tutup sementara",
@@ -1629,6 +1709,48 @@ const id: Strings = {
       noLoanAvailable: "Tidak ada pinjaman tersedia saat ini",
       details: "Rincian",
       warnTitle: "Perlu perhatian",
+      loansMenu: "Pinjaman",
+      loansHead: "Pinjaman",
+      loansSub: "Total utang berjalan: {money}",
+      yourLoans: "Utangmu",
+      noActiveLoans: "Tidak ada utang aktif.",
+      applySection: "Ajukan pinjaman",
+      lenderName: { family: "Pinjaman Keluarga", bank: "Kredit Usaha (Bank)", online: "Pinjaman Online", rescue: "Pinjaman Darurat" },
+      lenderTag: { bank: "Murah, cair besok 06:00", online: "Cair sekarang, mahal" },
+      lenderBtn: "Pilih",
+      bankPending: "Menunggu cair besok 06:00",
+      cancelPending: "Batalkan",
+      scheduleWeekly: "tiap Minggu 02:00",
+      scheduleDaily: "tiap hari 02:00",
+      nextPay: "Cicilan {money} ({when}) · sisa {left}",
+      overdueLine: "Tunggakan {money} (+denda {fee})",
+      bankChecks: {
+        minDays: "Warung buka ≥ 14 hari ({n}/14)",
+        profit: "Rata-rata laba 7 hari terakhir positif ({money})",
+        noLate: "Tidak ada keterlambatan bank 14 hari terakhir",
+        notRecovery: "Tidak sedang Mode Pemulihan",
+        noOther: "Tidak ada Kredit Usaha aktif",
+        limitLine: "Batas kredit: {money}",
+      },
+      onlineWarnRecovery: "Peringatan Mode Pemulihan: bunga harian memperberat pemulihan.",
+      onlineBusy: "Lunasi pinjaman online aktif terlebih dahulu.",
+      formAmount: "Nominal",
+      formTenor: "Tenor",
+      weeksUnit: "{n} minggu",
+      daysUnit: "{n} hari",
+      summaryReceiveNow: "Diterima sekarang",
+      summaryReceiveTomorrow: "Diterima besok 06:00",
+      summaryTotal: "Total dibayar",
+      summaryEachWeek: "Cicilan {money} / minggu",
+      summaryEachDay: "Cicilan {money} / hari",
+      summaryRateBank: "Bunga flat {pct}% per 4 minggu",
+      summaryRateOnline: "Biaya awal 3% + bunga 1%/hari",
+      summaryWorstBank: "Kalau telat: tetap ditarik saat Minggu (kas bisa minus) & bank dikunci 14 hari (+1% bunga berikutnya).",
+      summaryWorstOnline: "Kalau telat: denda 0,5%/hari dari tunggakan (total bunga+denda maks. {cap}).",
+      submitLoan: "Ajukan",
+      loanAppliedOnline: "Pinjaman online cair ke kas!",
+      loanAppliedBank: "Kredit Usaha disetujui! Cair besok pukul 06:00.",
+      loanCancelled: "Pengajuan Kredit Usaha dibatalkan.",
     },
   },
   design: {
@@ -2094,6 +2216,8 @@ const en: Strings = {
     menuLast: "The menu needs at least one dish",
     rescueUsed: "The rescue loan has already been used in this recovery",
     keepOne: "The warung needs at least one, or a cook would lose their stove",
+    loanActive: "An online loan is already active",
+    bankIneligible: "Not yet eligible for Kredit Usaha",
   },
   missing: {
     kitchen: "Build a kitchen",
@@ -2163,6 +2287,8 @@ const en: Strings = {
     effectNone: "no effect",
     weatherToday: "Weather today: {weather} · {effect}",
     besok: "Tomorrow: {weather} · {effect}",
+    counterTip: "Suggested prep for tomorrow: {list}",
+    counters: { awning: "Awning", indoor_seating: "Indoor seating", backup_power: "Generator", cold_storage: "Extra Cold Storage", drainage: "Drainage" },
     forecastNote: "Forecast, {pct}% right",
     starsLabel: "Shift stars",
     starsWhy: { all: "A perfect shift!", walkouts: "More than 8% of guests walked out", satisfaction: "Guest satisfaction under 75" },
@@ -2203,7 +2329,16 @@ const en: Strings = {
     full: "Menu slots full",
     makeSpecial: "⭐ Make it the special",
     isSpecial: "⭐ Special",
-    role: { andalan: "Signature", pelengkap: "Side", untung: "Profit maker", cepat: "Fast seller", penarik: "Crowd puller" },
+    role: { andalan: "Signature", pelengkap: "Side", untung: "Profit maker", cepat: "Fast seller", penarik: "Crowd puller", musiman: "Seasonal" },
+    paketRow: "🍱 Combos ({n}/{slots}): {list}",
+    paketNone: "🍱 No menu combos (−10% bill, +60% add-on drink)",
+    paketOpen: "Combos",
+    paketTitle: "Menu combos",
+    paketSub: "Pair a main + drink (−10% total · classic pairs give +5 satisfaction)",
+    paketFavorite: "★ Classic",
+    paketRemove: "Remove",
+    paketAdd: "Pair",
+    paketEmpty: "Keep at least 1 main and 1 drink on this branch's menu to build a combo.",
     group: { star: "Popular & profitable", workhorse: "Popular, thin margin", puzzle: "Profitable, quiet", dog: "Quiet & thin" },
     tip: { star: "keep its quality", workhorse: "raise its price or cut its cost", puzzle: "make it the special or promote it", dog: "take it off the menu" },
     line: "🍽️ {group}: {dishes}",
@@ -2230,6 +2365,7 @@ const en: Strings = {
     viral: "🔥 {name} went viral today!",
     report: "📣 {name} done: +{guests} guests, {money} after its cost",
     tomorrow: "📣 Tomorrow: {name}",
+    stop: "Stop promotion",
     rules: "One campaign per branch. Campaigns pause while the game is closed.",
   },
   order: {
@@ -2456,6 +2592,7 @@ const en: Strings = {
     offlineCosts: "Ingredients & costs",
     offlineNone: "Costs were higher than sales, so the warung made no profit while you were away. Cut idle staff or bring in more guests.",
     offlineBoost: "Night Shift ×{mult}",
+    offlineSoldOut: "Sold out: {list}",
     offlineOk: "Got it",
     repay: "Repay",
     loanPaid: "Family loan installment {money} paid. {left} left.",
@@ -2474,6 +2611,8 @@ const en: Strings = {
       level: "Profit and missions raise your level. The next level rewards are in this list.",
       weather: "Bad weather reduces guests. Buy an Awning so the terrace works in light rain, or Indoor Seating for full protection.",
       campaign: "Marketing campaigns attract more guests of specific types. Check the guest forecast to pick the right campaign.",
+      order: "Pick how much buffer to keep (Lean/Balanced/Safe) and which supplier to use (reliable Wholesaler vs cheaper Market).",
+      report: "The menu report groups dishes from star sellers to slow earners so you can refine tomorrow's menu.",
     },
     ok: "OK",
     skipAll: "Skip all",
@@ -2534,6 +2673,10 @@ const en: Strings = {
     pauseAct: "Close {branch} for now · saves {money}/day",
     dismissAct: "Let 1 {role} go at {branch} · saves {money}/day",
     sellAct: "Sell {facility} at {branch} · +{money}",
+    supplierAct: "Switch to Market at {branch} · saves ~{money}/day",
+    shrinkMenuAct: "Drop {dish} from {branch} menu · +{money}/day",
+    stopCampaignAct: "Stop {name} at {branch}",
+    bankLoanAct: "Apply for bank credit (limit {limit}) · arrives 06:00",
     rescueAct: "Rescue loan {money} · {total} to repay over 4 weeks",
     branches: "Branches",
     pause: "Close for now",
@@ -2581,6 +2724,48 @@ const en: Strings = {
       noLoanAvailable: "No loan available at this time",
       details: "Details",
       warnTitle: "Needs attention",
+      loansMenu: "Loans",
+      loansHead: "Loans",
+      loansSub: "Active debt: {money}",
+      yourLoans: "Your loans",
+      noActiveLoans: "No active loans.",
+      applySection: "Apply for a loan",
+      lenderName: { family: "Family Loan", bank: "Business Credit (Bank)", online: "Online Loan", rescue: "Emergency Rescue" },
+      lenderTag: { bank: "Cheap, arrives tomorrow 06:00", online: "Instant cash, expensive" },
+      lenderBtn: "Choose",
+      bankPending: "Disburses tomorrow 06:00",
+      cancelPending: "Cancel",
+      scheduleWeekly: "every Minggu 02:00",
+      scheduleDaily: "daily 02:00",
+      nextPay: "Installment {money} ({when}) · {left} left",
+      overdueLine: "Overdue {money} (fees {fee})",
+      bankChecks: {
+        minDays: "Open ≥ 14 game days ({n}/14)",
+        profit: "Positive 7-day average net ({money})",
+        noLate: "No late bank payment in 14 days",
+        notRecovery: "Not in Recovery Mode",
+        noOther: "No active bank loan",
+        limitLine: "Credit limit: {money}",
+      },
+      onlineWarnRecovery: "Recovery warning: daily payments make recovery harder.",
+      onlineBusy: "Pay off the active online loan first.",
+      formAmount: "Amount",
+      formTenor: "Term",
+      weeksUnit: "{n} weeks",
+      daysUnit: "{n} days",
+      summaryReceiveNow: "You receive now",
+      summaryReceiveTomorrow: "Arrives tomorrow 06:00",
+      summaryTotal: "Total to repay",
+      summaryEachWeek: "{money} / week",
+      summaryEachDay: "{money} / day",
+      summaryRateBank: "Flat {pct}% per 4 weeks",
+      summaryRateOnline: "3% upfront fee + 1%/day interest",
+      summaryWorstBank: "If short: paid anyway (cash may go negative) & locks bank loans for 14 days (+1% next rate).",
+      summaryWorstOnline: "If short: 0.5%/day late fee on overdue (total interest + fees capped at {cap}).",
+      submitLoan: "Apply",
+      loanAppliedOnline: "Online loan credited to cash!",
+      loanAppliedBank: "Bank credit approved! Arrives tomorrow at 06:00.",
+      loanCancelled: "Pending bank loan cancelled.",
     },
   },
   design: {

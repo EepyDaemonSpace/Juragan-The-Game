@@ -10,7 +10,7 @@ import { emptyBranch, type BranchState, type PriceTier } from "./economy";
 import { DAILY_DAYS, NO_DAILY, PROFIT_PER_POINT, REP_MAX, addDays, repLevel, repThreshold, type DailyState } from "./progression";
 import { SHOP_BY_ID } from "./shop";
 import { parseProfile } from "./profile";
-import { FAMILY_LOAN, START_BRANCH, initialState, type GameState, type Loan } from "./state";
+import { FAMILY_LOAN, START_BRANCH, initialState, makeFamilyLoan, type GameState, type Loan, type LoanType } from "./state";
 import {
   DECOR_BY_ID,
   FINISH_BY_ID,
@@ -50,6 +50,7 @@ const SAVE_KEY = "warung-mimpi:tycoon:v1";
  * v7: added `level10PlaySec`, the speed board's play-time clock (JUR-022).
  * v8: added the day's `ledger` (takings per branch) and the `lastStatement` (ledger.ts, §7).
  * v9: added `juraganPoints` (§8.2); an older save converts lifetime earnings at 1 point per Rp1,000, once.
+ * v15: loans become a `loans: Loan[]` list (§7.3.1); adds `recentNets`, `openDays`, `bankSteps`, `bankLateDay`. Legacy `loan` migrates to `[loan]`.
  * v14: branches may carry ingredient `stock`, `incoming` orders and a `stockOutPolicy` (§9);
  *     takings may carry `waste`, a statement line `restock`, today's counters `soldOut`.
  *     A branch without `stock` isn't tracked yet and starts at its next close: no grant needed.
@@ -63,7 +64,7 @@ const SAVE_KEY = "warung-mimpi:tycoon:v1";
  *     an older claim count (`day`) becomes a calendar week.
  * Older saves parse through the same validators: missing fields take their defaults.
  */
-export const TYCOON_SAVE_VERSION = 14;
+export const TYCOON_SAVE_VERSION = 15;
 
 interface SaveFile {
   readonly version: number;
@@ -99,6 +100,7 @@ function parseBranch(raw: unknown): BranchState | undefined {
     ...parseOrderPlan(raw.orderPlan),
     ...parseCampaigns(raw.campaign, raw.lastCampaign),
     ...parseMenuPick(raw.menuPick, raw.special),
+    ...parsePakets(raw.pakets),
     ...(typeof raw.demand === "number" && Number.isFinite(raw.demand) && raw.demand >= 0 ? { demand: raw.demand } : {}),
   };
   const look = parseLook(raw.look);
@@ -154,6 +156,17 @@ function parseMenuPick(rawPick: unknown, rawSpecial: unknown): Pick<BranchState,
   if (pick && pick.length > 0) out.menuPick = pick;
   if (known(rawSpecial) && (!out.menuPick || out.menuPick.includes(rawSpecial))) out.special = rawSpecial;
   return out;
+}
+
+/** Validated menu combos (§8.4): up to 3 main+drink pairs using known dish ids. */
+function parsePakets(raw: unknown): Pick<BranchState, "pakets"> {
+  if (!Array.isArray(raw)) return {};
+  const known = (v: unknown): v is DishId => typeof v === "string" && DISHES.some((d) => d.id === v);
+  const pakets = raw
+    .filter((p): p is { main: DishId; drink: DishId } => isRecord(p) && known(p.main) && known(p.drink))
+    .map((p) => ({ main: p.main, drink: p.drink }))
+    .slice(0, 3);
+  return pakets.length > 0 ? { pakets } : {};
 }
 
 /** A branch's running campaign and last report (§7.4), each dropped alone when invalid. */
@@ -337,7 +350,13 @@ export function parseState(raw: unknown, now: number = Date.now()): GameState {
     level10PlaySec: typeof raw.level10PlaySec === "number" && Number.isFinite(raw.level10PlaySec) && raw.level10PlaySec >= 0 ? raw.level10PlaySec : null,
     ...parseBooks(raw.ledger, raw.lastStatement, branches, num(raw.worldMinutes, CLOCK.startMinutes, CLOCK.startMinutes, Number.MAX_SAFE_INTEGER)),
     juraganPoints: parsePoints(raw.juraganPoints, lifetimeEarned, repClaimed),
-    loan: parseLoan(raw.loan),
+    loans: parseLoans(raw.loans, raw.loan),
+    recentNets: Array.isArray(raw.recentNets)
+      ? raw.recentNets.filter((v): v is number => typeof v === "number" && Number.isFinite(v)).slice(-7)
+      : [],
+    openDays: typeof raw.openDays === "number" && Number.isInteger(raw.openDays) && raw.openDays >= 0 ? raw.openDays : 0,
+    bankSteps: typeof raw.bankSteps === "number" && Number.isInteger(raw.bankSteps) && raw.bankSteps >= 0 ? Math.min(3, raw.bankSteps) : 0,
+    bankLateDay: typeof raw.bankLateDay === "number" && Number.isInteger(raw.bankLateDay) && raw.bankLateDay >= 1 ? raw.bankLateDay : null,
     recovery: isRecord(raw.recovery) && typeof raw.recovery.since === "number" && Number.isFinite(raw.recovery.since) ? { since: raw.recovery.since, rescueUsed: raw.recovery.rescueUsed === true } : null,
   };
 }
@@ -364,27 +383,51 @@ function parseDaily(raw: Record<string, unknown>): DailyState {
   return { start: addDays(last, -(day - 1)), last, week, claimed: Array.from({ length: day }, (_, i) => i) };
 }
 
-/** Loan types supported in the current build (§7.3). */
-const LOAN_TYPES: ReadonlySet<string> = new Set(["family", "bank", "online"]);
+/** Loan types supported in the current build (§7.3, §7.3.1). */
+const LOAN_TYPES: ReadonlySet<string> = new Set(["family", "bank", "online", "rescue"]);
 
-/** A loan with a positive balance and installment; anything else is no loan. */
-function parseLoan(raw: unknown): Loan | null {
+/** A loan with a positive balance and installment; anything else is skipped. */
+function parseLoan(raw: unknown, fallbackId = "family"): Loan | null {
   if (!isRecord(raw)) return null;
-  const { balance, installment, delaysLeft, type, daysLeft, lateFees } = raw;
+  const { id, principal, balance, installment, delaysLeft, type, unbilledInterest, daysLeft, overdue, chargesAccrued, lateFees, pending, approvedDay } = raw;
   if (typeof balance !== "number" || !Number.isFinite(balance) || balance <= 0) return null;
   if (typeof installment !== "number" || !Number.isFinite(installment) || installment <= 0) return null;
   const delays = typeof delaysLeft === "number" && Number.isInteger(delaysLeft) ? Math.min(FAMILY_LOAN.delaysLeft, Math.max(0, delaysLeft)) : 0;
-  const loanType = typeof type === "string" && LOAN_TYPES.has(type) ? (type as Loan["type"]) : undefined;
-  const days = typeof daysLeft === "number" && Number.isInteger(daysLeft) && daysLeft >= 0 ? daysLeft : undefined;
-  const fees = typeof lateFees === "number" && Number.isFinite(lateFees) && lateFees >= 0 ? lateFees : undefined;
+  const loanType: LoanType = typeof type === "string" && LOAN_TYPES.has(type) ? (type as LoanType) : "family";
+  const loanId = typeof id === "string" && id.length > 0 ? id : fallbackId;
+  const nom = typeof principal === "number" && Number.isFinite(principal) && principal > 0 ? principal : balance;
+  const optNum = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
+  const optInt = (v: unknown): number | undefined => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : undefined);
+  const unbilled = optNum(unbilledInterest);
+  const days = optInt(daysLeft);
+  const od = optNum(overdue);
+  const charges = optNum(chargesAccrued);
+  const fees = optNum(lateFees);
+  const base: Loan = loanType === "family" && typeof principal !== "number" ? makeFamilyLoan(balance, installment, delays, loanId) : { id: loanId, type: loanType, principal: nom, balance, installment, delaysLeft: delays };
   return {
-    balance,
-    installment,
-    delaysLeft: delays,
-    ...(loanType ? { type: loanType } : {}),
+    ...base,
+    ...(unbilled !== undefined ? { unbilledInterest: unbilled } : {}),
     ...(days !== undefined ? { daysLeft: days } : {}),
+    ...(od !== undefined ? { overdue: od } : {}),
+    ...(charges !== undefined ? { chargesAccrued: charges } : {}),
     ...(fees !== undefined ? { lateFees: fees } : {}),
+    ...(pending === true ? { pending: true } : {}),
+    ...(typeof approvedDay === "number" && Number.isInteger(approvedDay) && approvedDay >= 1 ? { approvedDay } : {}),
   };
+}
+
+/** Parses `loans[]` or migrates legacy single `loan` (§7.3.1 v15). */
+function parseLoans(rawLoans: unknown, rawLegacy: unknown): Loan[] {
+  if (Array.isArray(rawLoans)) {
+    const out: Loan[] = [];
+    for (let i = 0; i < rawLoans.length; i++) {
+      const l = parseLoan(rawLoans[i], `loan-${i}`);
+      if (l) out.push(l);
+    }
+    return out;
+  }
+  const legacy = parseLoan(rawLegacy, "family");
+  return legacy ? [legacy] : [];
 }
 
 /**
