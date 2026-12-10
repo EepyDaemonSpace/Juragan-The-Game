@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decodeShareCode, deleteSignature, encodeShareCode, importSignature, saveSignature } from "../../src/game/tycoon/signatureSharing";
 import { initialState } from "../../src/game/tycoon/state";
-import type { BranchLook } from "../../src/game/tycoon/designCatalog";
+import type { BranchLook, FinishId } from "../../src/game/tycoon/designCatalog";
 
 describe("signature sharing", () => {
   const testLook: BranchLook = {
@@ -19,6 +19,13 @@ describe("signature sharing", () => {
 
     const decoded = decodeShareCode(code);
     expect(decoded).toEqual(testLook);
+  });
+
+  it("handles UTF-8 characters safely in encode/decode", () => {
+    const utf8Look: BranchLook = { ...testLook, finish: "baja✨" as unknown as FinishId };
+    const code = encodeShareCode(utf8Look);
+    expect(code).toBeTruthy();
+    expect(decodeShareCode(code)).toEqual(utf8Look);
   });
 
   it("returns null for invalid codes", () => {

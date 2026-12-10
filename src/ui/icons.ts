@@ -51,7 +51,25 @@ type ChromeIcon =
   | "trophy"
   | "chart"
   | "coin"
-  | "clock";
+  | "clock"
+  | "warn"
+  | "info"
+  | "box"
+  | "bank"
+  | "phone"
+  | "clipboard"
+  | "megaphone"
+  | "sos"
+  | "ban"
+  | "door"
+  | "rain"
+  | "storm"
+  | "wave"
+  | "smile"
+  | "grin"
+  | "angry"
+  | "pria"
+  | "wanita";
 
 /** Panel items: each one's icon is named by its id. */
 export type ItemIcon = FacilityId | StaffRole | DishId | `lot${LotNumber}` | BranchId | ShopItemId | "coins";
@@ -112,6 +130,33 @@ function lotGlyph(n: LotNumber): Glyph {
 }
 
 const GLYPHS: Readonly<Record<IconName, Glyph>> = {
+  // --- status and message icons (used where text carried an emoji) ---
+  warn: { duo: '<path d="M12 3.5 22 20.5H2Z"/>', line: '<path d="M12 3.5 22 20.5H2Z"/><path d="M12 10v4.5"/><path d="M12 17.6v.1"/>' },
+  info: { duo: '<circle cx="12" cy="12" r="9"/>', line: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><path d="M12 7.6v.1"/>' },
+  box: { duo: '<path d="m3.5 7.5 8.5-4 8.5 4v9l-8.5 4-8.5-4Z"/>', line: '<path d="m3.5 7.5 8.5-4 8.5 4v9l-8.5 4-8.5-4Z"/><path d="m3.5 7.5 8.5 4 8.5-4"/><path d="M12 11.5v9"/>' },
+  bank: { duo: '<path d="M3 9.5 12 4l9 5.5Z"/>', line: '<path d="M3 9.5 12 4l9 5.5Z"/><path d="M5.5 12v5.5M10 12v5.5M14 12v5.5M18.5 12v5.5"/><path d="M3 20.5h18"/>' },
+  phone: { duo: '<rect x="7" y="2.8" width="10" height="18.4" rx="2.2"/>', line: '<rect x="7" y="2.8" width="10" height="18.4" rx="2.2"/><path d="M10.8 18.2h2.4"/>' },
+  clipboard: { duo: '<rect x="5" y="4.5" width="14" height="17" rx="2"/>', line: '<rect x="5" y="4.5" width="14" height="17" rx="2"/><path d="M9 4.5V3.2h6v1.3"/><path d="M8.5 10.5h7M8.5 14h7M8.5 17.5h4"/>' },
+  megaphone: { duo: '<path d="M3.5 10v4h3l8 4.5v-13L6.5 10Z"/>', line: '<path d="M3.5 10v4h3l8 4.5v-13L6.5 10Z"/><path d="M18.5 9.5a4 4 0 0 1 0 5"/><path d="m6.5 14 1.2 5"/>' },
+  sos: { duo: '<circle cx="12" cy="12" r="9"/>', line: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.6"/><path d="m5.6 5.6 3.9 3.9M18.4 5.6l-3.9 3.9M5.6 18.4l3.9-3.9M18.4 18.4l-3.9-3.9"/>' },
+  ban: { duo: '<circle cx="12" cy="12" r="9"/>', line: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6 18.4 18.4"/>' },
+  door: { duo: '<path d="M6 21V4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21Z"/>', line: '<path d="M6 21V4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21"/><path d="M3.5 21h17"/><path d="M14.2 12v.1"/>' },
+  rain: { duo: '<path d="M7 15.5a4.2 4.2 0 0 1-.4-8.4A5.6 5.6 0 0 1 17.4 8a3.8 3.8 0 0 1-.4 7.5Z"/>', line: '<path d="M7 15.5a4.2 4.2 0 0 1-.4-8.4A5.6 5.6 0 0 1 17.4 8a3.8 3.8 0 0 1-.4 7.5Z"/><path d="m8.5 18.5-1 2M12.5 18.5l-1 2M16.5 18.5l-1 2"/>' },
+  storm: { duo: '<path d="M7 15.5a4.2 4.2 0 0 1-.4-8.4A5.6 5.6 0 0 1 17.4 8a3.8 3.8 0 0 1-.4 7.5Z"/>', line: '<path d="M7 15.5a4.2 4.2 0 0 1-.4-8.4A5.6 5.6 0 0 1 17.4 8a3.8 3.8 0 0 1-.4 7.5Z"/><path d="m12.8 14.5-2.6 4h3.6l-2.4 3.5"/>' },
+  wave: { line: '<path d="M2.5 8c2-2 3.5-2 5.5 0s3.5 2 5.5 0 3.5-2 5.5 0"/><path d="M2.5 13c2-2 3.5-2 5.5 0s3.5 2 5.5 0 3.5-2 5.5 0"/><path d="M2.5 18c2-2 3.5-2 5.5 0s3.5 2 5.5 0 3.5-2 5.5 0"/>' },
+  smile: { duo: '<circle cx="12" cy="12" r="9"/>', line: '<circle cx="12" cy="12" r="9"/><path d="M9 10v.1M15 10v.1"/><path d="M8.5 14.3a4.2 4.2 0 0 0 7 0"/>' },
+  grin: { duo: '<circle cx="12" cy="12" r="9"/>', line: '<circle cx="12" cy="12" r="9"/><path d="M9 9.6v.1M15 9.6v.1"/><path d="M8 13.5h8a4 4 0 0 1-8 0Z"/>' },
+  angry: { duo: '<circle cx="12" cy="12" r="9"/>', line: '<circle cx="12" cy="12" r="9"/><path d="m7.5 8.3 3 1.6M16.5 8.3l-3 1.6"/><path d="M8.5 16.5a4.2 4.2 0 0 1 7 0"/>' },
+  pria: {
+    // male: head + shoulders silhouette
+    duo: '<circle cx="12" cy="7" r="3.5"/><path d="M4 12.5a8 8 0 0 1 16 0v9h-16Z"/>',
+    line: '<circle cx="12" cy="7" r="3.5"/><path d="M4 12.5a8 8 0 0 1 16 0v9H4Z"/><path d="M8 20v2M16 20v2"/><path d="M12 20v2"/>',
+  },
+  wanita: {
+    // female: head + dress silhouette
+    duo: '<circle cx="12" cy="7" r="3.5"/><path d="M5 12.5a7 7 0 0 1 14 0l-2 3v8.5h-10V15.5Z"/>',
+    line: '<circle cx="12" cy="7" r="3.5"/><path d="M5 12.5a7 7 0 0 1 14 0l-2 3v8.5h-10V15.5Z"/><path d="M9 15.5 7 22M15 15.5l2 6.5"/>',
+  },
   // --- dock ---
   build: {
     // claw hammer: a block head across the top of a diagonal handle
@@ -312,6 +357,26 @@ const GLYPHS: Readonly<Record<IconName, Glyph>> = {
     duo: '<rect x="3" y="4" width="18" height="10" rx="1.5"/>',
     line: '<rect x="3" y="4" width="18" height="10" rx="1.5"/><path d="M7 14v7"/><path d="M17 14v7"/><path d="M6.5 7.5h6"/><path d="M6.5 10.5h4"/><circle cx="16.5" cy="9" r="1.8"/>',
   },
+  awning: {
+    // sloped canopy awning shading the terrace
+    duo: '<path d="M3 10 5 5h14l2 5Z"/>',
+    line: '<path d="M3 10 5 5h14l2 5"/><path d="M3 10a2.25 2.25 0 0 0 4.5 0 2.25 2.25 0 0 0 4.5 0 2.25 2.25 0 0 0 4.5 0 2.25 2.25 0 0 0 4.5 0"/><path d="M5.5 12v8"/><path d="M18.5 12v8"/>',
+  },
+  drainage: {
+    // storm drain grate with rainwater channels
+    duo: '<rect x="3.5" y="13" width="17" height="6" rx="1.5"/>',
+    line: '<rect x="3.5" y="13" width="17" height="6" rx="1.5"/><path d="M7.5 13v6"/><path d="M12 13v6"/><path d="M16.5 13v6"/><path d="M7.5 4.5 6 9"/><path d="M12 4.5 10.5 9"/><path d="M16.5 4.5 15 9"/>',
+  },
+  backup_power: {
+    // standby generator with lightning bolt
+    duo: '<rect x="4" y="7" width="16" height="12" rx="2"/>',
+    line: '<rect x="4" y="7" width="16" height="12" rx="2"/><path d="M8 7V4.5h8V7"/><path d="M13 10 10.5 13.5h3L11 17"/>',
+  },
+  cold_storage: {
+    // insulated chiller box with snowflake
+    duo: '<rect x="4" y="4" width="16" height="16" rx="2"/>',
+    line: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 7v10"/><path d="M7 12h10"/><path d="m8.8 8.8 6.4 6.4"/><path d="m15.2 8.8-6.4 6.4"/>',
+  },
   // --- staff ---
   chef: {
     // a cook in a toque
@@ -322,6 +387,31 @@ const GLYPHS: Readonly<Record<IconName, Glyph>> = {
     // a waiter with a bow tie, carrying a covered dish
     duo: '<circle cx="9" cy="7.5" r="3.4"/><path d="M2.5 21a6.5 6.5 0 0 1 13 0Z"/>',
     line: '<circle cx="9" cy="7.5" r="3.4"/><path d="M2.5 21a6.5 6.5 0 0 1 13 0Z"/><path d="m7.2 16.2 1.8 1 1.8-1v2.2l-1.8-1-1.8 1Z"/><path d="M14.5 15c1.6-.6 2.5-2 2.6-3.6"/><path d="M14.5 11.4h7"/><path d="M15.5 11.4a2.5 2.4 0 0 1 5 0"/>',
+  },
+  cleaner: {
+    // broom in a corner
+    duo: '<path d="M16 3v14.5"/><path d="M6.5 17.5a9 4.5 0 0 0 11 0Z"/>',
+    line: '<path d="M16 3v14.5"/><path d="M6.5 17.5a9 4.5 0 0 0 11 0Z"/><path d="M6.5 17.5h11"/><path d="m6.5 20.5 3-3"/><path d="m17.5 20.5-3-3"/>',
+  },
+  manager: {
+    // briefcase with a tie
+    duo: '<rect x="4" y="7" width="16" height="13" rx="2"/><path d="M10 7V4a1.5 1.5 0 0 1 2 0v3"/>',
+    line: '<rect x="4" y="7" width="16" height="13" rx="2"/><path d="M10 7V4a1.5 1.5 0 0 1 2 0v3"/><path d="M8 13h8"/><path d="M6.5 20v1.5"/><path d="M17.5 20v1.5"/>',
+  },
+  storekeeper: {
+    // crate with inventory tag
+    duo: '<path d="M5 6.5h14l-1.5 10a2 2 0 0 1-2 1.5H8.5a2 2 0 0 1-2-1.5Z"/>',
+    line: '<path d="M5 6.5h14l-1.5 10a2 2 0 0 1-2 1.5H8.5a2 2 0 0 1-2-1.5Z"/><path d="M3.5 8.5 12 13l8.5-4.5"/><path d="M5 6.5h14"/><path d="M12 13v8"/>',
+  },
+  supervisor: {
+    // clipboard with a checkmark
+    duo: '<rect x="5" y="5" width="14" height="16" rx="2" transform="rotate(-5 5 5)"/><path d="M8.5 13l2 2 5-5"/>',
+    line: '<rect x="5" y="5" width="14" height="16" rx="2" transform="rotate(-5 5 5)"/><path d="M5 5h14v16H5Z"/><path d="M8.5 13l2 2 5-5"/><path d="M3.5 10h18v4H3.5Z"/>',
+  },
+  marketing: {
+    // megaphone with sound waves
+    duo: '<path d="M9 7a5 5 0 0 1 5 5v5l-2-2H7a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2Z"/><path d="M14 10c1.5-1.5 3.5-1.5 5 0"/><path d="M16 10c1.5-1.5 3.5-1.5 5 0"/>',
+    line: '<path d="M9 7a5 5 0 0 1 5 5v5l-2-2H7a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2Z"/><path d="M14 10c1.5-1.5 3.5-1.5 5 0"/><path d="M16 10c1.5-1.5 3.5-1.5 5 0"/><path d="M7 9v8h4v-2H9a1 1 0 0 0-1 1v2"/>',
   },
   // --- dishes (Menu panel) ---
   es_teh: {
@@ -559,7 +649,8 @@ function itemHues(): Record<ItemIcon, readonly [string, string]> {
   return {
     kitchen: RED, dining: GOLD, tools: INDIGO, interior: GREEN, restroom: TEAL, storage: BROWN,
     vip: PURPLE, parking: BLUE, terrace: ORANGE, staffroom: PINK, office: BROWN, billboard: RED,
-    chef: TEAL, waiter: BLUE,
+    awning: ORANGE, drainage: BLUE, backup_power: GOLD, cold_storage: TEAL,
+    chef: TEAL, waiter: BLUE, cleaner: GREEN, manager: PURPLE, storekeeper: BROWN, supervisor: INDIGO, marketing: ORANGE,
     es_teh: ORANGE, nasi_goreng: GOLD, kopi_susu: BROWN, mie_goreng: RED, bakso: BLUE,
     gado_gado: GREEN, soto_ayam: TEAL, sate_ayam: ORANGE, martabak: PINK, rendang: RED,
     lot1: GREEN, lot2: TEAL, lot3: GOLD, lot4: BROWN,

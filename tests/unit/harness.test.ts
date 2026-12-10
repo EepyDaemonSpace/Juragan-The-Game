@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isOpen } from "@game/tycoon/economy";
-import { bestPayback, branchDayGross, buyCheapest, netModel, runHarness } from "@game/tycoon/harness";
+import { bestPayback, borrowToGrow, branchDayGross, buyCheapest, netModel, runHarness } from "@game/tycoon/harness";
 import { GAME_DAYS_PER_REAL_DAY, REWARD_CASH_SHARE, eraFor, rewardCashPerRealDay, type Era } from "@game/tycoon/progression";
 import { initialState } from "@game/tycoon/state";
 
@@ -26,6 +26,16 @@ describe("economy harness (GDD §12.10)", () => {
     // the GDD's 8–18% band needs waste, fees and price tiers (Tier 2); today a well-run warung sits above it
     expect(margin(runHarness(initialState(0), bestPayback(30), 30, netModel)[29])).toBeGreaterThan(0.1);
     expect(margin(runHarness(initialState(0), buyCheapest, 7, netModel)[6])).toBeLessThan(0);
+  });
+
+  it("borrow-to-grow bot uses profitable credit safely and grows richer over 42 days (§7.3.1 L5)", () => {
+    const start = { ...initialState(0), loans: [], money: 2_000_000 };
+    const noLoan = runHarness(start, bestPayback(12), 42, netModel);
+    const withLoan = runHarness(start, borrowToGrow(12), 42, netModel);
+    const finalNo = noLoan[noLoan.length - 1]!;
+    const finalLoan = withLoan[withLoan.length - 1]!;
+    expect(finalLoan.cash - finalLoan.debt).toBeGreaterThanOrEqual(finalNo.cash - finalNo.debt - 500_000);
+    expect(finalLoan.cash).toBeGreaterThan(start.money);
   });
 });
 

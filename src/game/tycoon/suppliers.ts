@@ -59,7 +59,7 @@ export const SUPPLIERS: Readonly<Record<SupplierId, SupplierDef>> = {
   agen: {
     id: "agen",
     name: "Agen / Grosir (Pak Joko)",
-    priceMult: 1.0,
+    priceMult: 1.0, // 0.92 in bulk (see BULK_DISCOUNT)
     volatility: 0.03, // ±3%
     qualityAdjust: 0, // good quality baseline
     reliability: 1.0, // always on time
@@ -112,6 +112,24 @@ export const SUPPLIERS: Readonly<Record<SupplierId, SupplierDef>> = {
     unlockEra: 3,
   },
 };
+
+// ------------------------------------------------------------ supplier constants
+
+/** Agen bulk discount threshold (§9.1: ×0.92 in bulk). */
+export const BULK_DISCOUNT = {
+  /** Order value threshold for bulk pricing (Rp). */
+  threshold: 200_000,
+  /** Price multiplier when bulk threshold met (instead of 1.0). */
+  discountMult: 0.92,
+} as const;
+
+/** Pasar limited stock (§9.1: sometimes can't fulfill full orders). */
+export const PASAR_STOCK = {
+  /** Chance per ingredient that pasar has limited stock today (10%). */
+  limitedChance: 0.1,
+  /** Stock limit multiplier when limited (50% of requested). */
+  limitMult: 0.5,
+} as const;
 
 // ------------------------------------------------------------ purchase orders
 
@@ -211,6 +229,8 @@ export function deliverOrder(
   currentDay: number,
   shelfLifeDays: number,
   qualityVariance: number = 0, // -0.05 to +0.05 for pasar
+  /** Seeded RNG for pasar stock limits (0-1). */
+  stockLimitRng: number = 0,
 ): {
   readonly order: PurchaseOrder;
   readonly batch: {
@@ -224,9 +244,15 @@ export function deliverOrder(
   const quality = Math.max(0, Math.min(1, 1.0 + supplier.qualityAdjust + qualityVariance));
   const expiresDay = currentDay + shelfLifeDays;
 
+  // Pasar limited stock (§9.1: sometimes can't fulfill full orders)
+  let qty = order.qty;
+  if (order.supplierId === "pasar" && stockLimitRng < PASAR_STOCK.limitedChance) {
+    qty = Math.ceil(order.qty * PASAR_STOCK.limitMult);
+  }
+
   return {
     order: { ...order, status: "delivered", deliveredDay: currentDay },
-    batch: { qty: order.qty, quality, unitCost: order.unitPrice, expiresDay },
+    batch: { qty, quality, unitCost: order.unitPrice, expiresDay },
   };
 }
 
@@ -279,6 +305,22 @@ export function generateReorderSuggestions(
         unitPrice,
         totalCost: Math.round(qty * unitPrice),
         projectedStock: stock + qty,
+      });
+    }
+  }
+
+  // Apply bulk discount for agen orders (§9.1: ×0.92 in bulk when total ≥ Rp200k)
+  if (preferredSupplier === "agen") {
+    const totalBeforeDiscount = suggestions.reduce((sum, s) => sum + s.totalCost, 0);
+    if (totalBeforeDiscount >= BULK_DISCOUNT.threshold) {
+      // Recalculate with bulk discount multiplier
+      return suggestions.map((s) => {
+        const discountedUnit = Math.round(s.unitPrice * BULK_DISCOUNT.discountMult);
+        return {
+          ...s,
+          unitPrice: discountedUnit,
+          totalCost: Math.round(s.recommendedQty * discountedUnit),
+        };
       });
     }
   }

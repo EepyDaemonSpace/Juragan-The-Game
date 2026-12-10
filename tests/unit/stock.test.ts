@@ -11,7 +11,7 @@ import { statementTotal } from "@game/tycoon/ledger";
 import { parseState } from "@game/tycoon/save";
 import { RestaurantSim, type SimEvent } from "@game/tycoon/sim";
 import { seatsFor } from "@game/tycoon/layout";
-import { forecastServings, initialState, startDayNow, takeStock, takeStockBackground, tickClock, type GameState } from "@game/tycoon/state";
+import { applyOfflineStock, computeOffline, forecastServings, initialState, startDayNow, takeStock, takeStockBackground, tickClock, type GameState } from "@game/tycoon/state";
 
 const DAY_SEC = 600;
 
@@ -195,5 +195,18 @@ describe("stock in the save (§0.1 E)", () => {
 
   it("an old save without stock keeps the branch untracked until its next close", () => {
     expect(parseState(JSON.parse(JSON.stringify(initialState(0))), 1_000).branches.kemang?.stock).toBeUndefined();
+  });
+
+  it("consumes stock while away, flags soldOut when scarce, and updates b.stock on claim (§7.6, §9)", () => {
+    const base = { ...withStock(shelf(3)), lastOnlineAt: 0 };
+    const report = computeOffline(base, 4 * 3_600_000);
+    const branchReport = report.branches.kemang;
+    expect(branchReport).toBeDefined();
+    expect(branchReport?.remainingStock).toBeDefined();
+    expect(branchReport?.soldOut?.length).toBeGreaterThan(0);
+    expect(stockQty(branchReport?.remainingStock ?? [], "telur")).toBeLessThan(3);
+
+    const claimed = applyOfflineStock(base, report);
+    expect(claimed.branches.kemang?.stock).toEqual(branchReport?.remainingStock);
   });
 });

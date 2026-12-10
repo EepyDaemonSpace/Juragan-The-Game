@@ -43,7 +43,12 @@ export interface BusEvents {
   open: { tab: UiTab; focus?: string };
   earned: { amount: number };
   /** A crowd rush started (`rush` set) or ended / the branch changed (`rush` null). */
-  rush: { rush: { id: RushId; endsIn: number } | null };
+  rush: { rush: { id: RushId; endsIn: number; total?: number } | null };
+  /**
+   * The HUD asks for the rush and challenge on screen now. A reload can build the HUD after
+   * the scene has already restored them, so the scene answers with `rush` and `challenge`.
+   */
+  "rush-sync": Record<string, never>;
   /** Reputation reached a new level (gift already paid). */
   "rep-up": { level: number };
   /** A dish earned a star. */

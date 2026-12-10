@@ -6,7 +6,8 @@
 import { describe, expect, it } from "vitest";
 import { gameTime, phaseAt } from "@game/tycoon/calendar";
 import { branchParams, type BranchState } from "@game/tycoon/economy";
-import { addDayStats, branchMods, initialState, startDayNow, tickClock, weatherOn, type GameState } from "@game/tycoon/state";
+import { addDayStats, branchMods, initialState, openBranch, startDayNow, tickClock, weatherOn, type GameState } from "@game/tycoon/state";
+import { useTycoon } from "@state/tycoon-store";
 import { FORECAST_ACCURACY, SEASON_WEATHER, WEATHER, dayWeather, type WeatherType } from "@game/tycoon/weather";
 
 const DAY_SEC = 600; // CLOCK.dayLengthSec: 06:00 → 02:00
@@ -104,5 +105,28 @@ describe("startDayNow (§3.1 Lanjut)", () => {
   it("does nothing while the warung is open", () => {
     const g = initialState(0);
     expect(startDayNow(g)).toBe(g);
+  });
+});
+
+describe("tickBackground while closed (§4.6)", () => {
+  it("does not earn for background branches during Tutup or Istirahat", () => {
+    let g = { ...initialState(0), money: 50_000_000 };
+    const opened = openBranch(g, "monas");
+    if (!opened.ok) throw new Error("open monas failed");
+    g = {
+      ...opened.state,
+      branches: {
+        kemang: { lots: 1, facilities: { kitchen: 1, dining: 2 }, chefs: 1, waiters: 1 },
+        monas: { lots: 1, facilities: { kitchen: 1, dining: 2 }, chefs: 1, waiters: 1 },
+      },
+      activeBranch: "kemang",
+    };
+    const closed = tickClock(g, DAY_SEC + 1);
+    expect(phaseAt(closed.worldMinutes)).toBe("tutup");
+    useTycoon.setState({ game: closed, nightHold: true });
+    const moneyBefore = useTycoon.getState().game.money;
+    useTycoon.getState().tickBackground(30);
+    expect(useTycoon.getState().game.money).toBe(moneyBefore);
+    useTycoon.setState({ nightHold: false });
   });
 });

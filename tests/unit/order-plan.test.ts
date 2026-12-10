@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { gameTime } from "@game/tycoon/calendar";
 import type { BranchState } from "@game/tycoon/economy";
-import { servingsInStock, stockQty } from "@game/tycoon/ingredients";
+import { INGREDIENTS, servingsInStock, stockQty } from "@game/tycoon/ingredients";
 import { parseState } from "@game/tycoon/save";
 import { EMERGENCY_SERVINGS, SUPPLIERS, createPurchaseOrder, planSafety } from "@game/tycoon/suppliers";
 import { emergencyBuy, emergencyCost, forecastServings, initialState, orderCost, planOrder, sell, setOrderPlan, startDayNow, takeStockBackground, tickClock, type GameState } from "@game/tycoon/state";
@@ -35,7 +35,7 @@ describe("the order plan (§9)", () => {
     const qty = (level: "hemat" | "aman") => planOrder(g, "kemang", 1, { level, supplier: "agen" }).find((o) => o.ingredientId === "beras")?.qty ?? 0;
     expect(qty("aman")).toBeGreaterThan(qty("hemat"));
     for (const o of planOrder(g, "kemang", 1, { level: "seimbang", supplier: "pasar" })) {
-      const base = { beras: 12_000, telur: 2_500, minyak: 15_000, bumbu: 8_000, teh: 10_000, gula: 13_000, es: 5_000 }[o.ingredientId];
+      const base = INGREDIENTS[o.ingredientId].basePrice;
       expect(o.supplierId).toBe("pasar");
       expect(o.unitPrice).toBeGreaterThanOrEqual(Math.floor(base * 0.85 * 0.92));
       expect(o.unitPrice).toBeLessThanOrEqual(Math.ceil(base * 0.85 * 1.08));

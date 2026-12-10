@@ -5,8 +5,8 @@
  * statement's "estimate vs actual" all read the same numbers.
  */
 import { CLOCK, PHASES } from "./calendar";
-import { BRANCHES, type BranchId } from "./data";
-import { branchParams, isOpen, ratePerMin, throughput, type BranchState, type EventMods, type MenuState } from "./economy";
+import { branchParams, electricityCost, isOpen, level, ratePerMin, throughput, type BranchState, type EventMods, type MenuState } from "./economy";
+import { BRANCHES, BRANCH_BY_ID, type BranchId } from "./data";
 import { cogsPerMin, dailyCosts, guestCosts } from "./ledger";
 import { merchantTier, paymentFees, permitsPerDay, type MerchantTier } from "./costs";
 
@@ -18,26 +18,32 @@ export interface Estimable {
 
 /** Real seconds of each open phase in one game day. */
 const OPEN_GAME_MINUTES = PHASES.reduce((s, p) => s + (p.end - p.start), 0);
-const PHASE_SEC = PHASES.map((p) => ({ id: p.id, traffic: CLOCK.traffic[p.id], sec: ((p.end - p.start) / OPEN_GAME_MINUTES) * CLOCK.dayLengthSec }));
+const PHASE_SEC = PHASES.map((p) => ({
+  id: p.id,
+  traffic: CLOCK.traffic[p.id],
+  sec: ((p.end - p.start) / OPEN_GAME_MINUTES) * CLOCK.dayLengthSec,
+  isNight: p.id === "malam" || p.id === "larut",
+}));
+const NIGHT_MIN = PHASE_SEC.filter((p) => p.isNight).reduce((s, p) => s + p.sec, 0) / 60;
 
 /** Sums a per-minute rate over one full game day, each phase at its traffic. */
-export function overDay(perMin: (mods: EventMods) => number): number {
+export function overDay(perMin: (mods: EventMods, isNight: boolean) => number): number {
   // each phase at its traffic and its guest mix (§4, §5.1)
-  return PHASE_SEC.reduce((sum, p) => sum + (perMin({ arrivals: p.traffic, cookSpeed: 1, phase: p.id }) / 60) * p.sec, 0);
+  return PHASE_SEC.reduce((sum, p) => sum + (perMin({ arrivals: p.traffic, cookSpeed: 1, phase: p.id }, p.isNight) / 60) * p.sec, 0);
 }
 
 /** What one branch takes in during one full game day, at today's prices. */
 export function branchDayGross(s: Estimable, id: BranchId): number {
   const b = s.branches[id];
   if (!b) return 0;
-  return overDay((m) => ratePerMin(b, s.menu, id, 1, m));
+  return overDay((m, isNight) => ratePerMin(b, s.menu, id, 1, m, isNight));
 }
 
 /** Guests one branch serves in a full game day. */
 export function branchDayGuests(s: Estimable, id: BranchId): number {
   const b = s.branches[id];
   if (!b) return 0;
-  return overDay((m) => throughput(branchParams(b, s.menu, id, 1, m)).served);
+  return overDay((m, isNight) => throughput(branchParams(b, s.menu, id, 1, m, isNight)).served);
 }
 
 /** One game day's result. */
@@ -58,9 +64,10 @@ export function branchDayNet(s: Estimable, id: BranchId, tier: MerchantTier = ch
   if (b.paused) return { gross: 0, kept: -(c.rent + c.maintenance + permitsPerDay(tier)) };
   if (!isOpen(b)) return { gross: 0, kept: 0 };
   const gross = branchDayGross(s, id);
-  const cogs = overDay((m) => cogsPerMin(b, s.menu, id, m));
+  const cogs = overDay((m, isNight) => cogsPerMin(b, s.menu, id, m, false, isNight));
   const v = guestCosts(b, id, branchDayGuests(s, id), 1);
-  const fixed = c.wages + c.rent + c.utilities + c.maintenance + permitsPerDay(tier);
+  const electricity = Math.round(electricityCost(level(b, "interior"), level(b, "terrace"), BRANCH_BY_ID[id].mult, true) * NIGHT_MIN);
+  const fixed = c.wages + c.rent + c.utilities + c.maintenance + electricity + permitsPerDay(tier);
   return { gross, kept: gross - cogs - fixed - v.overtime - v.utilities - v.cleaning - paymentFees(gross, tier) };
 }
 

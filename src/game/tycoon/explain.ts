@@ -148,13 +148,21 @@ export interface ForecastDay {
  */
 export function costForecast(s: GameState, days = 7): ForecastDay[] {
   const fixed = fixedCostsPerDay(s);
-  let balance = s.loan?.balance ?? 0;
+  const balances = s.loans.map((l) => (l.pending ? 0 : l.balance));
   const out: ForecastDay[] = [];
   for (let i = 0; i < days; i++) {
     const day = s.ledger.day + i;
     const weekday = (day - 1) % 7;
-    const due = weekday === 6 && s.loan ? Math.min(s.loan.installment, balance) : 0;
-    balance -= due;
+    let due = 0;
+    s.loans.forEach((l, idx) => {
+      const rem = balances[idx] ?? 0;
+      if (rem <= 0) return;
+      if (l.type === "online" || weekday === 6) {
+        const pay = Math.min(l.installment, rem);
+        due += pay;
+        balances[idx] = rem - pay;
+      }
+    });
     out.push({ day, weekday, fixed, installment: due });
   }
   return out;

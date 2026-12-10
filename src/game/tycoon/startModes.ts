@@ -5,7 +5,7 @@
  * Chosen once, at first play.
  */
 import type { BranchState } from "./economy";
-import { START_BRANCH, startingStall, type GameState, type Loan } from "./state";
+import { START_BRANCH, makeFamilyLoan, startingStall, type GameState, type Loan } from "./state";
 
 export type StartModeId = "rumahan" | "warung" | "rumahMakan" | "warisan";
 
@@ -39,25 +39,25 @@ export const START_MODES: readonly StartMode[] = [
   {
     id: "rumahan",
     difficulty: "accessible",
-    withDebt: { cash: 4_000_000, stall: home, loan: { balance: 5_000_000, installment: 250_000, delaysLeft: 2 } },
+    withDebt: { cash: 4_000_000, stall: home, loan: makeFamilyLoan(5_000_000, 250_000, 2) },
     noDebt: { cash: 1_500_000, stall: home, loan: null },
   },
   {
     id: "warung",
     difficulty: "recommended",
-    withDebt: { cash: 10_500_000, stall, loan: { balance: 12_000_000, installment: 600_000, delaysLeft: 2 } },
+    withDebt: { cash: 10_500_000, stall, loan: makeFamilyLoan(12_000_000, 600_000, 2) },
     noDebt: { cash: 2_000_000, stall, loan: null },
   },
   {
     id: "rumahMakan",
     difficulty: "hard",
-    withDebt: { cash: 15_000_000, stall: eatery, loan: { balance: 30_000_000, installment: 1_500_000, delaysLeft: 2 } },
+    withDebt: { cash: 15_000_000, stall: eatery, loan: makeFamilyLoan(30_000_000, 1_500_000, 2) },
     noDebt: { cash: 3_000_000, stall: eatery, loan: null },
   },
   {
     id: "warisan",
     difficulty: "story",
-    withDebt: { cash: 16_000_000, stall: inherited, loan: { balance: 8_000_000, installment: 400_000, delaysLeft: 2 } },
+    withDebt: { cash: 16_000_000, stall: inherited, loan: makeFamilyLoan(8_000_000, 400_000, 2) },
     noDebt: { cash: 8_000_000, stall: inherited, loan: null },
   },
 ];
@@ -81,5 +81,5 @@ export function startSetup(id: StartModeId, debt: boolean): StartSetup {
 export function applyStart(s: GameState, id: StartModeId, debt: boolean): GameState {
   if (s.profile !== null) return s;
   const setup = startSetup(id, debt);
-  return { ...s, money: setup.cash, loan: setup.loan, branches: { [START_BRANCH]: setup.stall }, activeBranch: START_BRANCH };
+  return { ...s, money: setup.cash, loans: setup.loan ? [setup.loan] : [], branches: { [START_BRANCH]: setup.stall }, activeBranch: START_BRANCH };
 }

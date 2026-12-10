@@ -67,5 +67,4 @@ ASSET_SOURCES.md
 .vercel
 
 # Session checkpoint and audit logs, rewritten every session (see .claude/docs/directory-structure.md)
-production/session-state/
-production/session-logs/
+production/

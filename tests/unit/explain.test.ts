@@ -69,7 +69,7 @@ describe("cost forecast (§3.6 where the money goes)", () => {
     for (const d of days) expect(d.fixed).toBe(fixedCostsPerDay(g));
     // day 1 is a Senin, so day 7 is the Minggu
     expect(days.map((d) => d.installment)).toEqual([0, 0, 0, 0, 0, 0, FAMILY_LOAN.installment]);
-    expect(costForecast({ ...g, loan: null }).every((d) => d.installment === 0)).toBe(true);
+    expect(costForecast({ ...g, loans: [] }).every((d) => d.installment === 0)).toBe(true);
   });
 });
 

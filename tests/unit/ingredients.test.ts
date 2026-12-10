@@ -22,10 +22,10 @@ import {
   type IngredientId,
 } from "@game/tycoon/ingredients";
 
-describe("INGREDIENTS definitions (§9 T2 MVP)", () => {
-  it("has all 7 starter ingredients", () => {
+describe("INGREDIENTS definitions (§9 T2)", () => {
+  it("has all 13 ingredients (7 starter + 6 menu expansion)", () => {
     const ids = Object.keys(INGREDIENTS);
-    expect(ids).toHaveLength(7);
+    expect(ids).toHaveLength(13);
     expect(ids).toContain("beras");
     expect(ids).toContain("telur");
     expect(ids).toContain("minyak");
@@ -33,6 +33,12 @@ describe("INGREDIENTS definitions (§9 T2 MVP)", () => {
     expect(ids).toContain("teh");
     expect(ids).toContain("gula");
     expect(ids).toContain("es");
+    expect(ids).toContain("kopi");
+    expect(ids).toContain("susu");
+    expect(ids).toContain("mie");
+    expect(ids).toContain("ayam");
+    expect(ids).toContain("daging");
+    expect(ids).toContain("sayur");
   });
 
   it("every ingredient has required fields", () => {
@@ -371,8 +377,8 @@ describe("canMakeDish (§9 honest Habis)", () => {
     expect(canMakeDish("nasi_goreng", insufficientBatches, 1)).toBe(false);
   });
 
-  it("returns true for dishes with no ingredients", () => {
-    expect(canMakeDish("kopi_susu", [], 1)).toBe(true);
+  it("returns false when all dishes have recipes and stock is empty", () => {
+    expect(canMakeDish("kopi_susu", [], 1)).toBe(false);
   });
 });
 
@@ -399,8 +405,8 @@ describe("countServingsAvailable (§9 limit policy)", () => {
     expect(countServingsAvailable("nasi_goreng", noBeras, 1)).toBe(0);
   });
 
-  it("returns Infinity for dishes with no ingredients", () => {
-    expect(countServingsAvailable("kopi_susu", [], 1)).toBe(Infinity);
+  it("returns 0 when stock is empty for a recipe dish", () => {
+    expect(countServingsAvailable("kopi_susu", [], 1)).toBe(0);
   });
 });
 
@@ -708,7 +714,7 @@ describe("Branch integration (§9 T2 MVP)", () => {
       expect(isDishHabis("nasi_goreng", branch, 1)).toBe(false);
     });
 
-    it("returns false for dishes with no ingredients", () => {
+    it("marks a dish Habis when stock is empty and stop_selling is set", () => {
       const branch = {
         stock: [],
         stockOutPolicy: {
@@ -716,7 +722,7 @@ describe("Branch integration (§9 T2 MVP)", () => {
         },
       };
 
-      expect(isDishHabis("kopi_susu", branch, 1)).toBe(false);
+      expect(isDishHabis("kopi_susu", branch, 1)).toBe(true);
     });
 
     it("uses default stop_selling policy when not specified", () => {

@@ -2,6 +2,7 @@
  * The menu report and dish roles (gameplay-loop.md §8.4): each dish's day sorted into
  * four plain groups by popularity and contribution, and the one role a menu card shows.
  */
+import type { Season } from "./calendar";
 import { DISH_BY_ID, LOCAL, type BranchId, type DishId } from "./data";
 import { dishPrice, type MenuState } from "./economy";
 import { dishCost, type DishTake } from "./ledger";
@@ -47,19 +48,27 @@ export function menuReport(sold: Readonly<Partial<Record<DishId, DishTake>>>, on
 }
 
 /** The one role a menu card shows (§8.4 roles). */
-export type DishRole = "andalan" | "pelengkap" | "untung" | "cepat" | "penarik";
+export type DishRole = "andalan" | "musiman" | "pelengkap" | "untung" | "cepat" | "penarik";
+
+/** Seasonal favorites by Indonesian monsoon / dry season (§8.4 *musiman*). */
+const SEASONAL_DISHES: Readonly<Record<Season, readonly DishId[]>> = {
+  hujan: ["soto_ayam", "bakso", "kopi_susu"],
+  kemarau: ["es_teh", "gado_gado"],
+};
 
 /** A dish cooked within this many seconds sells fast in a rush (§8.4 *cepat saji*). */
 export const FAST_COOK_SEC = 5;
 
 /**
  * A dish's role on the card, first that fits: *andalan* (the local specialty or 3★+),
- * *pelengkap* (an iced drink beside a meal), *untung* (contribution per serving in the top
- * half of the menu), *cepat saji* (quick to cook), else *penarik* (affordable, brings visits).
+ * *musiman* (strong in the active season), *pelengkap* (an iced drink beside a meal),
+ * *untung* (contribution per serving in the top half of the menu),
+ * *cepat saji* (quick to cook), else *penarik* (affordable, brings visits).
  */
-export function dishRole(dish: DishId, branch: BranchId, menu: MenuState, onMenu: readonly DishId[]): DishRole {
+export function dishRole(dish: DishId, branch: BranchId, menu: MenuState, onMenu: readonly DishId[], season?: Season): DishRole {
   const lvl = menu[dish] ?? 0;
   if (LOCAL[branch]?.specialty === dish || dishStars(lvl) >= 3) return "andalan";
+  if (season && SEASONAL_DISHES[season].includes(dish)) return "musiman";
   if (COLD_DRINKS.includes(dish)) return "pelengkap";
   const margin = (id: DishId): number => dishPrice(DISH_BY_ID[id], Math.max(1, menu[id] ?? 1)) - dishCost(id, Math.max(1, menu[id] ?? 1));
   const ranked = [...onMenu].sort((a, b) => margin(b) - margin(a));

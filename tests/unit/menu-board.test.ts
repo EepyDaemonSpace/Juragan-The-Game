@@ -4,10 +4,12 @@
  */
 import { describe, expect, it } from "vitest";
 import { DISHES } from "@game/tycoon/data";
-import { MENU, branchParams, menuOf, menuSlots, type BranchState, type MenuState } from "@game/tycoon/economy";
+import { MENU, activePakets, branchParams, menuOf, menuSlots, paketSlots, type BranchState, type MenuState } from "@game/tycoon/economy";
+import { seatsFor } from "@game/tycoon/layout";
 import { dishRole, menuReport } from "@game/tycoon/menuReport";
 import { parseState } from "@game/tycoon/save";
-import { dishSplit, initialState, setOnMenu, setSpecial, upgradeDish, type GameState } from "@game/tycoon/state";
+import { RestaurantSim } from "@game/tycoon/sim";
+import { dishSplit, initialState, setOnMenu, setPakets, setSpecial, upgradeDish, type GameState } from "@game/tycoon/state";
 
 const OPEN: BranchState = { lots: 1, facilities: { kitchen: 1, dining: 1 }, chefs: 1, waiters: 1 };
 const FOUR: MenuState = { es_teh: 1, nasi_goreng: 1, kopi_susu: 1, mie_goreng: 1 };
@@ -105,6 +107,59 @@ describe("roles on the card (§8.4)", () => {
     expect(dishRole("rendang", "kemang", menu, on)).toBe("untung");
     expect(dishRole("nasi_goreng", "kemang", menu, on)).toBe("cepat");
     expect(dishRole("nasi_goreng", "kemang", { ...menu, nasi_goreng: 15 }, on)).toBe("andalan");
+    expect(dishRole("soto_ayam", "kemang", menu, ["es_teh", "soto_ayam"], "hujan")).toBe("musiman");
+    expect(dishRole("gado_gado", "kemang", menu, ["nasi_goreng", "gado_gado"], "kemarau")).toBe("musiman");
+  });
+});
+
+describe("menu pakets / combos (§8.4)", () => {
+  it("sets combos within paketSlots, lifts avg bill, prunes on dish removal, and saves", () => {
+    const g0 = game({ menuPick: ["es_teh", "nasi_goreng", "mie_goreng"] });
+    expect(paketSlots(g0.branches.kemang as BranchState)).toBe(1);
+    const r = setPakets(g0, "kemang", [
+      { main: "nasi_goreng", drink: "es_teh" },
+      { main: "mie_goreng", drink: "es_teh" },
+    ]);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(activePakets(r.state.branches.kemang as BranchState, r.state.menu)).toEqual([{ main: "nasi_goreng", drink: "es_teh" }]);
+
+    const plainBill = branchParams(g0.branches.kemang as BranchState, g0.menu, "kemang").avgPrice;
+    const comboBill = branchParams(r.state.branches.kemang as BranchState, r.state.menu, "kemang").avgPrice;
+    expect(comboBill).toBeGreaterThan(plainBill);
+
+    const back = parseState(JSON.parse(JSON.stringify(r.state)), 1_000);
+    expect(back.branches.kemang?.pakets).toEqual([{ main: "nasi_goreng", drink: "es_teh" }]);
+
+    const removed = setOnMenu(r.state, "kemang", "es_teh", false);
+    expect(removed.ok).toBe(true);
+    if (removed.ok) expect(removed.state.branches.kemang?.pakets).toBeUndefined();
+  });
+
+  it("RestaurantSim applies combo -10% add-on pricing and +5 favorite satisfaction", () => {
+    const base = {
+      seats: seatsFor(OPEN).slice(0, 1),
+      stoves: [{ x: 2.2, y: 1.6 }],
+      params: branchParams({ ...OPEN, menuPick: ["nasi_goreng", "es_teh"] }, { nasi_goreng: 1, es_teh: 1 }, "kemang"),
+      dishes: ["nasi_goreng", "es_teh"] as const,
+      dishPrices: { nasi_goreng: 15_000, es_teh: 4_000 },
+      branch: "kemang" as const,
+    };
+    const run = (pakets: { main: "nasi_goreng"; drink: "es_teh" }[]) => {
+      const sim = new RestaurantSim({ ...base, pakets }, () => 0.2);
+      const events = [];
+      for (let t = 0; t < 40; t += 0.2) events.push(...sim.update(0.2));
+      return events.find((e) => e.type === "paid");
+    };
+    const plain = run([]);
+    const combo = run([{ main: "nasi_goreng", drink: "es_teh" }]);
+    expect(plain?.type).toBe("paid");
+    expect(combo?.type).toBe("paid");
+    if (plain?.type === "paid" && combo?.type === "paid") {
+      expect(combo.addonDrink).toBe("es_teh");
+      expect(combo.amount).toBeCloseTo((15_000 + 4_000) * (1 - MENU.paketDiscount), 1);
+      expect(combo.satisfaction).toBeGreaterThanOrEqual(plain.satisfaction);
+    }
   });
 });
 

@@ -15,7 +15,13 @@ export type FacilityId =
   | "terrace"
   | "staffroom"
   | "office"
-  | "billboard";
+  | "billboard"
+  // Weather counters (§4.8) - one-time purchases
+  | "awning"
+  | "drainage"
+  | "backup_power"
+  | "cold_storage";
+
 
 export type LotNumber = 1 | 2 | 3 | 4;
 
@@ -127,6 +133,39 @@ export const FACILITIES: readonly FacilityDef[] = [
     maxLevel: 3,
     baseCost: 40_000_000,
     growth: 2.5,
+  },
+  // Weather counters (§4.8) - one-time purchases (maxLevel: 1)
+  {
+    id: "awning",
+    icon: "☂️",
+    lot: 3, // needs terrace
+    maxLevel: 1,
+    baseCost: 8_000_000,
+    growth: 1,
+  },
+  {
+    id: "drainage",
+    icon: "🌊",
+    lot: 2,
+    maxLevel: 1,
+    baseCost: 12_000_000,
+    growth: 1,
+  },
+  {
+    id: "backup_power",
+    icon: "⚡",
+    lot: 2,
+    maxLevel: 1,
+    baseCost: 15_000_000,
+    growth: 1,
+  },
+  {
+    id: "cold_storage",
+    icon: "❄️",
+    lot: 2, // needs storage
+    maxLevel: 1,
+    baseCost: 10_000_000,
+    growth: 1,
   },
 ];
 
@@ -299,12 +338,15 @@ export const LEGACY_BRANCH_IDS: Readonly<Record<string, BranchId>> = {
   bali: "seminyak",
 };
 
-export type StaffRole = "chef" | "waiter";
-
 export const STAFF = {
   // a recruitment and training fee; their pay is a daily wage (ledger.ts)
   chef: { icon: "👨‍🍳", baseCost: 250_000, growth: 1.15, max: 6 },
   waiter: { icon: "🤵", baseCost: 150_000, growth: 1.15, max: 10 },
+  cleaner: { icon: "🧹", baseCost: 100_000, growth: 1.15, max: 8 },
+  manager: { icon: "👔", baseCost: 300_000, growth: 1.2, max: 2 },
+  storekeeper: { icon: "📦", baseCost: 120_000, growth: 1.15, max: 4 },
+  supervisor: { icon: "🎧", baseCost: 180_000, growth: 1.15, max: 4 },
+  marketing: { icon: "📢", baseCost: 150_000, growth: 1.15, max: 3 },
 } as const satisfies Record<StaffRole, { icon: string; baseCost: number; growth: number; max: number }>;
 
 /**
@@ -390,30 +432,110 @@ export function dishWeight(branch: BranchId | undefined, dish: DishId): number {
   return branch !== undefined && LOCAL[branch]?.specialty === dish ? SPECIALTY_CHOICE_WEIGHT : 1;
 }
 
-// ========== Loan configuration (§7.3.1 Pinjaman: bank and online loans) ==========
+// ========== Staff 2.0 (§6.2 Staff individuals, roles, stats, traits) ==========
 
-/** Bank loan terms (Kredit Usaha, weekly payment). */
-export const BANK = {
-  /** Base rate for 4 weeks of tenor (3%). */
-  rate4w: 0.03,
-  /** Penalty: +1% rate point per earlier bank loan (max +3%). */
-  penaltyPerEarlierLoan: 0.01,
-  /** Maximum tenor in days of average net profit (10 days). */
-  maxTenorDays: 10,
-  /** Minimum days open to apply (14 days). */
-  minDaysOpen: 14,
-  /** Minimum average net profit requirement over last 7 days (positive). */
-  minAvgNetProfit: 1,
+/** Staff member roles (§6.2). */
+export type StaffRole = "chef" | "waiter" | "cleaner" | "manager" | "storekeeper" | "supervisor" | "marketing";
+
+/** Staff member stats (1–5 scale). */
+export interface StaffStats {
+  readonly speed: number;      // Work speed multiplier
+  readonly skill: number;      // Quality and mistake avoidance
+  readonly stamina: number;    // Fatigue resistance
+}
+
+/** Staff member traits with gameplay effects (§6.2). */
+export type StaffTrait = 
+  | "cekatan"      // +15% speed
+  | "ramah"        // +30% tips
+  | "teliti"       // −50% mistakes
+  | "kuat"         // +50% stamina
+  | "kalem"        // +10% rush patience
+  | "pelupa"       // +50% mistakes, −20% wage
+  | "none";        // No trait
+
+/** A staff member (§6.2). */
+export interface StaffMember {
+  readonly id: string;         // Unique ID
+  readonly name: string;
+  readonly role: StaffRole;
+  readonly stats: StaffStats;
+  readonly level: number;      // 1–10
+  readonly experience: number; // XP toward next level
+  readonly trait: StaffTrait;
+  readonly baseWage: number;   // Per game day
+  readonly stamina: number;    // Current stamina (0–100, 1–5 max = 100–500)
+  readonly morale: number;     // 0–100 (start 70)
+  readonly hiredDay: number;   // Game day hired
+  readonly shift: "pagi" | "sore" | "larut" | "penuh"; // Shift type
+}
+
+/** Staff member in the hiring candidate pool. */
+export interface StaffCandidate {
+  readonly id: string;
+  readonly name: string;
+  readonly role: StaffRole;
+  readonly stats: StaffStats;
+  readonly trait: StaffTrait;
+  readonly wageExpectation: number;
+  readonly quality: number; // 1–5 (higher = better candidate, higher wage)
+}
+
+/** Staff configuration constants. */
+export const STAFF_CONFIG = {
+  /** Stamina drain per 30 seconds of busy work. */
+  staminaDrainPer30s: 1,
+  /** Fatigue threshold: stamina below this = tired. */
+  fatigueThreshold: 50,
+  /** Work speed multiplier when tired (70%). */
+  tiredSpeedMult: 0.7,
+  /** Mistake chance multiplier when tired (×2). */
+  tiredMistakeMult: 2,
+  /** Base burnt dish chance: 4% × (6 − Skill)/5 × tiredMult. */
+  burntDishBaseChance: 0.04,
+  /** XP per guest served. */
+  xpPerGuest: 1,
+  /** XP needed per level (increases per level). */
+  xpPerLevel: (level: number) => 100 * level,
+  /** Stat increase per level (one stat +1). */
+  statIncreasePerLevel: 1,
+  /** Wage increase per level (+8%). */
+  wageMultPerLevel: 1.08,
+  /** One-time hiring fee (% of daily wage). */
+  hiringFeePercent: 0.5,
+  /** Candidate pool refreshed every day (3 candidates). */
+  candidatePoolSize: 3,
+  /** Trait effects. */
+  traits: {
+    cekatan: { speedMult: 1.15 },
+    ramah: { tipsMult: 1.3 },
+    teliti: { mistakeMult: 0.5 },
+    kuat: { staminaMult: 1.5 },
+    kalem: { rushPatienceMult: 1.1 },
+    pelupa: { mistakeMult: 1.5, wageMult: 0.8 },
+  } as const,
 } as const;
 
-/** Online loan terms (Pinjaman Online, daily payment). */
-export const ONLINE = {
-  /** Upfront fee taken from payout (3%). */
-  feeUpfront: 0.03,
-  /** Daily interest rate (1% per day of tenor). */
-  ratePerDay: 0.01,
-  /** Late fee accrual (0.5% per day, capped at loan amount). */
-  lateFee: 0.005,
-  /** Maximum tenor in days of average net profit (10 days). */
-  maxTenorDays: 10,
+// ------------------------------------------------------------ storage
+
+/** Storage capacity configuration (GDD §9, §6.1 no dead upgrades).
+ * Storage facility becomes pantry/fridge/freezer capacity instead of price multiplier.
+ * Base capacity (Lv 0) = 15 batches for all types (starter recipes need eggs & ice).
+ * Each level: +40% capacity, Lv 1 improves fridge, Lv 2 improves freezer.
+ */
+export const STORAGE = {
+  /** Base capacity per storage type at level 0 (batches). */
+  baseCapacity: {
+    kering: 15,  // pantry (dry goods) - always available
+    dingin: 15,  // fridge (chilled) - always available (eggs needed from start)
+    beku: 15,    // freezer (frozen) - always available (ice needed from start)
+  },
+  /** Capacity growth per level (+40%). */
+  capacityGrowthPerLevel: 0.4,
+  /** Spoilage rate reduction per level (-20% per level). */
+  spoilageReductionPerLevel: 0.2,
+  /** Level that unlocks fridge. */
+  fridgeUnlockLevel: 1,
+  /** Level that unlocks freezer. */
+  freezerUnlockLevel: 2,
 } as const;

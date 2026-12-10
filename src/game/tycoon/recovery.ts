@@ -4,15 +4,24 @@
  * week is always recoverable by sensible actions; a save is never deleted.
  */
 import { CLOCK, gameTime } from "./calendar";
-import { BRANCHES, BRANCH_BY_ID, FACILITY_BY_ID, type BranchId, type FacilityId, type StaffRole } from "./data";
-import { branchParams, facilityCost, isOpen, level, throughput, type BranchState } from "./economy";
+import { BRANCHES, BRANCH_BY_ID, FACILITY_BY_ID, type BranchId, type DishId, type FacilityId, type StaffRole } from "./data";
+import { branchParams, facilityCost, isOpen, level, menuOf, throughput, type BranchState } from "./economy";
+import type { T2Campaign } from "./campaigns";
 import { COSTS, dailyCosts, guestCosts } from "./ledger";
+import { chainDayNet } from "./estimate";
+import { orderCost, orderPlanOf } from "./state";
+import { SUPPLIERS } from "./suppliers";
 import {
   RECOVERY,
+  applyBankLoan,
+  bankEligibility,
   branchNetPerMin,
   dismiss,
   fail,
   fixedCostsPerDay,
+  pauseCampaign,
+  setOnMenu,
+  setOrderPlan,
   updateRecovery,
   type ActionResult,
   type GameState,
@@ -100,15 +109,22 @@ export function rescueOffer(s: GameState): { amount: number; total: number; inst
   return { amount, total, installment: Math.ceil(total / RESCUE.weeks) };
 }
 
-/** Takes the rescue loan: only in recovery, once per episode; it joins the weekly installments (§7.3). */
+/** Takes the rescue loan: only in recovery, once per episode; it sits as its own row in `loans` (§7.2, §7.3.1). */
 export function rescueLoan(s: GameState): ActionResult {
   if (!s.recovery) return fail("notInRecovery");
   if (s.recovery.rescueUsed) return fail("rescueUsed");
   const o = rescueOffer(s);
-  const loan: Loan = s.loan
-    ? { ...s.loan, balance: s.loan.balance + o.total, installment: s.loan.installment + o.installment }
-    : { balance: o.total, installment: o.installment, delaysLeft: 0 };
-  return { ok: true, state: settle({ ...s, money: s.money + o.amount, loan, recovery: { ...s.recovery, rescueUsed: true } }) };
+  const day = gameTime(s.worldMinutes).day;
+  const id = s.loans.some((l) => l.id === "rescue") ? `rescue-${day}` : "rescue";
+  const loan: Loan = {
+    id,
+    type: "rescue",
+    principal: o.amount,
+    balance: o.total,
+    installment: o.installment,
+    delaysLeft: 0,
+  };
+  return { ok: true, state: settle({ ...s, money: s.money + o.amount, loans: [...s.loans, loan], recovery: { ...s.recovery, rescueUsed: true } }) };
 }
 
 /** One recommended move in the recovery plan (§7.2). */
@@ -116,6 +132,10 @@ export type RecoveryAction =
   | { readonly kind: "pause"; readonly branch: BranchId; readonly perDay: number }
   | { readonly kind: "dismiss"; readonly branch: BranchId; readonly role: StaffRole; readonly perDay: number }
   | { readonly kind: "sell"; readonly branch: BranchId; readonly facility: FacilityId; readonly cash: number }
+  | { readonly kind: "supplier"; readonly branch: BranchId; readonly perDay: number }
+  | { readonly kind: "shrink-menu"; readonly branch: BranchId; readonly dish: DishId; readonly perDay: number }
+  | { readonly kind: "stop-campaign"; readonly branch: BranchId; readonly id: T2Campaign; readonly perDay: number }
+  | { readonly kind: "bank-loan"; readonly limit: number }
   | { readonly kind: "rescue"; readonly cash: number; readonly total: number };
 
 /** Guests a branch serves in a full day at normal traffic. */
@@ -131,6 +151,9 @@ export function recoveryPlan(s: GameState, now: number = Date.now()): RecoveryAc
   });
   const pauses: RecoveryAction[] = [];
   const dismissals: RecoveryAction[] = [];
+  const switches: RecoveryAction[] = [];
+  const shrinks: RecoveryAction[] = [];
+  const stops: RecoveryAction[] = [];
   let sell: RecoveryAction | null = null;
   for (const def of BRANCHES) {
     const b = s.branches[def.id];
@@ -151,6 +174,36 @@ export function recoveryPlan(s: GameState, now: number = Date.now()): RecoveryAc
         const perDay = COSTS.wagePerDay[role] * BRANCH_BY_ID[def.id].mult - overtime;
         if (perDay > 0) dismissals.push({ kind: "dismiss", branch: def.id, role, perDay });
       }
+      // T2 supplier switch (§7.2): switching from agen (1.0×) to pasar (0.85×) saves ~15% of COGS
+      const plan = orderPlanOf(b);
+      if (b.stock && plan.supplier === "agen") {
+        const { stock: _held, ...stocked } = b;
+        const p = branchParams(stocked, s.menu, def.id);
+        const estGuests = throughput(p).served * dayMinutes;
+        const estCogs = estGuests * COSTS.ingredientShare * p.avgPrice;
+        const save = Math.round(estCogs * (1 - SUPPLIERS.pasar.priceMult));
+        if (save > 0) switches.push({ kind: "supplier", branch: def.id, perDay: save });
+      }
+      // T2 shrink menu (§7.2): drop an extra dish when doing so improves chain net profit or cuts nightly restock cost
+      const onMenu = menuOf(b, s.menu);
+      if (onMenu.length > 1) {
+        const baseNet = chainDayNet(s).kept;
+        const baseOrder = b.stock ? orderCost(s, def.id, plan) : 0;
+        let bestDish: { dish: DishId; gain: number } | null = null;
+        for (const dish of onMenu) {
+          const r = setOnMenu(s, def.id, dish, false);
+          if (!r.ok) continue;
+          const netGain = Math.round(chainDayNet(r.state).kept - baseNet);
+          const orderSave = b.stock ? Math.max(0, baseOrder - orderCost(r.state, def.id, plan)) : 0;
+          const gain = Math.max(netGain, orderSave);
+          if (gain > 0 && (!bestDish || gain > bestDish.gain)) bestDish = { dish, gain };
+        }
+        if (bestDish) shrinks.push({ kind: "shrink-menu", branch: def.id, dish: bestDish.dish, perDay: bestDish.gain });
+      }
+      // T2 pause marketing (§7.2): stop an active campaign when cash is short or over capacity
+      if (b.campaign && (s.recovery || branchParams(b, s.menu, def.id).arrivalsPerMin > guests / dayMinutes)) {
+        stops.push({ kind: "stop-campaign", branch: def.id, id: b.campaign.id, perDay: 1 });
+      }
     }
     // the dearest level that adds no seats or stoves
     for (const id of NON_CAPACITY) {
@@ -160,13 +213,21 @@ export function recoveryPlan(s: GameState, now: number = Date.now()): RecoveryAc
     }
   }
   const byValue = (a: RecoveryAction, b: RecoveryAction): number => ("perDay" in b ? b.perDay : 0) - ("perDay" in a ? a.perDay : 0);
-  const plan: RecoveryAction[] = [...pauses.sort(byValue).slice(0, 1), ...dismissals.sort(byValue).slice(0, 1)];
+  const plan: RecoveryAction[] = [
+    ...pauses.sort(byValue).slice(0, 1),
+    ...dismissals.sort(byValue).slice(0, 1),
+    ...shrinks.sort(byValue).slice(0, 1),
+    ...switches.sort(byValue).slice(0, 1),
+  ];
   if (sell) plan.push(sell);
-  if (s.recovery && !s.recovery.rescueUsed) {
+  const bank = bankEligibility(s);
+  if (bank.eligible && bank.limit >= 100_000) {
+    plan.push({ kind: "bank-loan", limit: bank.limit });
+  } else if (s.recovery && !s.recovery.rescueUsed) {
     const o = rescueOffer(s);
     plan.push({ kind: "rescue", cash: o.amount, total: o.total });
   }
-  plan.push(...dismissals.slice(1));
+  plan.push(...stops, ...dismissals.slice(1));
   return plan.slice(0, 3);
 }
 
@@ -181,6 +242,16 @@ export function applyRecoveryAction(s: GameState, a: RecoveryAction): ActionResu
     }
     case "sell":
       return sellFacility(s, a.branch, a.facility);
+    case "supplier":
+      return setOrderPlan(s, a.branch, { ...orderPlanOf(s.branches[a.branch]!), supplier: "pasar" });
+    case "shrink-menu":
+      return setOnMenu(s, a.branch, a.dish, false);
+    case "stop-campaign":
+      return pauseCampaign(s, a.branch);
+    case "bank-loan": {
+      const amount = Math.max(100_000, Math.floor((a.limit * 0.5) / 100_000) * 100_000);
+      return applyBankLoan(s, Math.min(a.limit, amount), 8);
+    }
     case "rescue":
       return rescueLoan(s);
   }

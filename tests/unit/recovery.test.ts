@@ -24,6 +24,9 @@ import {
   fixedCostsPerDay,
   hire,
   initialState,
+  launchCampaign,
+  orderPlanOf,
+  pauseCampaign,
   tickClock,
   updateRecovery,
   type GameState,
@@ -103,7 +106,7 @@ describe("recovery moves", () => {
     expect(reopened.ok && reopened.state.branches.kemang?.paused).toBeUndefined();
   });
 
-  it("the rescue loan: only in recovery, once, its full cost joining the weekly installments", () => {
+  it("the rescue loan: only in recovery, once, sits as its own row alongside existing loans (§7.3.1 L4)", () => {
     expect(rescueLoan(game())).toMatchObject({ ok: false, reason: "notInRecovery" });
     const g = inRecovery();
     const o = rescueOffer(g);
@@ -112,11 +115,21 @@ describe("recovery moves", () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.state.money).toBe(g.money + o.amount);
-    expect(r.state.loan?.balance).toBe(FAMILY_LOAN.balance + o.total);
-    expect(r.state.loan?.installment).toBe(FAMILY_LOAN.installment + o.installment);
+    expect(r.state.loans).toHaveLength(2);
+    expect(r.state.loans[0]).toEqual(FAMILY_LOAN);
+    expect(r.state.loans[1]).toMatchObject({ type: "rescue", principal: o.amount, balance: o.total, installment: o.installment });
     // it covers the deficit and two days of costs, so recovery ends at once
     expect(r.state.recovery).toBeNull();
     expect(rescueLoan({ ...r.state, recovery: { since: 1, rescueUsed: true } })).toMatchObject({ ok: false, reason: "rescueUsed" });
+
+    // Low cash outside recovery with an eligible bank record suggests bank-loan in plan
+    const bankReady: GameState = {
+      ...game({ money: 100_000 }),
+      openDays: 14,
+      recentNets: [500_000, 500_000],
+      worldMinutes: 15 * 1440,
+    };
+    expect(recoveryPlan(bankReady, 0).some((a) => a.kind === "bank-loan")).toBe(true);
   });
 });
 
@@ -178,6 +191,47 @@ describe("the warning and the plan", () => {
   it("E-F also recovers within 7 days on the operational moves alone, without the rescue loan", () => {
     const { endedOn, state } = playEF(false);
     expect(endedOn).not.toBeNull();
-    expect(state.loan?.balance).toBe(FAMILY_LOAN.balance);
+    expect(state.loans[0]?.balance).toBe(FAMILY_LOAN.balance);
+  });
+
+  it("T2 recovery moves: switch to cheaper supplier, pause marketing, and shrink over-priced menu (§7.2)", () => {
+    // Switch supplier from agen -> pasar
+    const stocked = game({ money: 1_000_000, branches: { kemang: { ...stall, stock: [] } } });
+    expect(orderPlanOf(stocked.branches.kemang!).supplier).toBe("agen");
+    const planWithSupplier = recoveryPlan(inRecovery({ branches: { kemang: { ...stall, waiters: 1, stock: [] } } }), 0);
+    const supMove = planWithSupplier.find((a) => a.kind === "supplier");
+    expect(supMove).toBeDefined();
+    if (supMove) {
+      const switched = applyRecoveryAction(inRecovery({ branches: { kemang: { ...stall, waiters: 1, stock: [] } } }), supMove);
+      expect(switched.ok && orderPlanOf(switched.state.branches.kemang!).supplier).toBe("pasar");
+    }
+
+    // Pause active campaign early
+    const promo = launchCampaign(game({ money: 2_000_000 }), "kemang", "spanduk");
+    expect(promo.ok).toBe(true);
+    if (promo.ok) {
+      expect(promo.state.branches.kemang?.campaign?.id).toBe("spanduk");
+      const stopped = pauseCampaign(promo.state, "kemang");
+      expect(stopped.ok).toBe(true);
+      if (stopped.ok) {
+        expect(stopped.state.branches.kemang?.campaign).toBeUndefined();
+        expect(stopped.state.branches.kemang?.lastCampaign?.id).toBe("spanduk");
+      }
+    }
+
+    // Shrink menu: dropping a dish when tracking stock cuts nightly restock outlay
+    const stockedMenu = game({
+      money: -50_000,
+      recovery: { since: 1, rescueUsed: false },
+      menu: { es_teh: 1, nasi_goreng: 1 },
+      branches: { kemang: { ...stall, chefs: 1, waiters: 1, menuPick: ["es_teh", "nasi_goreng"], stock: [] } },
+    });
+    const shrinkPlan = recoveryPlan(stockedMenu, 0);
+    const shrinkMove = shrinkPlan.find((a) => a.kind === "shrink-menu");
+    expect(shrinkMove?.kind).toBe("shrink-menu");
+    if (shrinkMove?.kind === "shrink-menu") {
+      const dropped = applyRecoveryAction(stockedMenu, shrinkMove);
+      expect(dropped.ok && dropped.state.branches.kemang?.menuPick?.length).toBe(1);
+    }
   });
 });

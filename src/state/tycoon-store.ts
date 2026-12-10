@@ -5,21 +5,25 @@
 
 import { create } from "zustand";
 import { BRANCHES, type BranchId, type DishId, type FacilityId, type StaffRole } from "@game/tycoon/data";
-import { branchParams, ratePerMin, throughput, type PriceTier } from "@game/tycoon/economy";
+import { branchParams, ratePerMin, throughput, type MenuPaket, type PriceTier } from "@game/tycoon/economy";
 import { cogsPerMin, recordTake } from "@game/tycoon/ledger";
 import { loadTycoon, parseState, writeTycoon } from "@game/tycoon/save";
 import { pullTycoonCloud, pushTycoonCloud } from "@sb/tycoonCloud";
 import { syncLeaderboards } from "@sb/leaderboards";
 import { dishStars, profitPoints } from "@game/tycoon/progression";
 import { applyStart, type StartModeId } from "@game/tycoon/startModes";
-import { applyRecoveryAction, sellFacility, setPaused, type RecoveryAction } from "@game/tycoon/recovery";
-import { gameTime } from "@game/tycoon/calendar";
+import { applyRecoveryAction, rescueLoan, sellFacility, setPaused, type RecoveryAction } from "@game/tycoon/recovery";
+import { gameTime, isNightPhase } from "@game/tycoon/calendar";
 import { grantItem, type ShopItemId } from "@game/tycoon/shop";
 import { pushProfile } from "@sb/profile";
 import { emit } from "../ui/bus";
 import {
+  applyBankLoan,
+  applyOfflineStock,
+  applyOnlineLoan,
   buyFacility,
   buyNextLot,
+  cancelPendingLoan,
   claimDaily,
   claimGoal,
   computeOffline,
@@ -34,6 +38,7 @@ import {
   initialState,
   repayLoan,
   setPriceTier,
+  totalDebt,
   updateRecovery,
   openBranch,
   homeBranch,
@@ -48,8 +53,10 @@ import {
   emergencyBuy,
   recordMissed,
   launchCampaign,
+  pauseCampaign,
   setOnMenu,
   setSpecial,
+  setPakets,
   dishSplit,
   switchBranch,
   upgradeDish,
@@ -89,8 +96,16 @@ interface StoreShape {
   buyFacility: (id: FacilityId) => boolean;
   buyLot: () => boolean;
   hire: (role: StaffRole) => boolean;
-  /** Repays the family loan in full, if the cash covers it. */
-  repayLoan: () => boolean;
+  /** Repays one loan early (`id` defaults to the first active loan), if cash covers it (§7.3, §7.3.1). */
+  repayLoan: (id?: string) => boolean;
+  /** Cancels a pending Kredit Usaha bank loan before 06:00 payout (§7.3.1). */
+  cancelPendingLoan: (id: string) => boolean;
+  /** Applies for instant Pinjaman Online (§7.3.1). */
+  applyOnlineLoan: (amount: number, tenorDays: 7 | 14) => boolean;
+  /** Applies for Kredit Usaha bank loan (pours at 06:00 tomorrow, §7.3.1). */
+  applyBankLoan: (amount: number, tenorWeeks: 4 | 8 | 12) => boolean;
+  /** Takes the rescue loan when in recovery mode (§7.3). */
+  rescueLoan: () => boolean;
   /** Sets a dish's price tier at the branch on screen (§5.4). */
   setPriceTier: (dish: DishId, tier: PriceTier) => boolean;
   /** Sells one level of a facility at the branch on screen for half its price (§7.2). */
@@ -139,8 +154,12 @@ interface StoreShape {
   setOnMenu: (dish: DishId, on: boolean) => boolean;
   /** Sets the special of the branch on screen, or none (§8.4). */
   setSpecial: (dish: DishId | null) => boolean;
+  /** Sets the menu combos (Paket: 1 main + 1 drink, §8.4) of the branch on screen. */
+  setPakets: (pakets: readonly MenuPaket[]) => boolean;
   /** Launches a marketing campaign at the branch on screen (§7.4). */
   launchCampaign: (kind: T2Campaign) => boolean;
+  /** Stops the active campaign early (§7.2 recovery). */
+  pauseCampaign: () => boolean;
   /** *Beli darurat* (§9.1): ingredients for a few servings of a dish at once, at ×1.6. */
   emergencyBuy: (dish: DishId) => boolean;
   /** A guest at the branch on screen left because everything was sold out: counted as missed demand (§9). */
@@ -222,7 +241,11 @@ export const useTycoon = create<StoreShape>((set, get) => {
     buyLot: () => apply(counted(buyNextLot(get().game, get().game.activeBranch), { upgrade: 1 })),
     hire: (role) => apply(counted(hire(get().game, get().game.activeBranch, role), { upgrade: 1 })),
     dismiss: (role) => apply(dismiss(get().game, get().game.activeBranch, role)),
-    repayLoan: () => apply(repayLoan(get().game)),
+    repayLoan: (id) => apply(repayLoan(get().game, id)),
+    cancelPendingLoan: (id) => apply(cancelPendingLoan(get().game, id)),
+    applyOnlineLoan: (amount, tenorDays) => apply(applyOnlineLoan(get().game, amount, tenorDays)),
+    applyBankLoan: (amount, tenorWeeks) => apply(applyBankLoan(get().game, amount, tenorWeeks)),
+    rescueLoan: () => apply(rescueLoan(get().game)),
     sellFacility: (id) => apply(sellFacility(get().game, get().game.activeBranch, id)),
     setPriceTier: (dish, tier) => apply(setPriceTier(get().game, get().game.activeBranch, dish, tier)),
     setPaused: (branch, paused) => apply(setPaused(get().game, branch, paused)),
@@ -262,18 +285,21 @@ export const useTycoon = create<StoreShape>((set, get) => {
       // resting holds the clock only while closed; a day never stops mid-service
       if (get().nightHold && gameTime(get().game.worldMinutes).phase === "tutup") return;
       const before = get().game.lastStatement;
-      const loanBefore = get().game.loan;
+      const beforeLoans = get().game.loans;
+      const debtBefore = totalDebt(get().game);
       const recoveryBefore = get().game.recovery;
       // closing the books adds Juragan points, which can reach a level
       const g = settle(tickClock(get().game, realSec));
       set({ game: g });
       if (!recoveryBefore && g.recovery) emit("recovery", { active: true });
       else if (recoveryBefore && !g.recovery) emit("recovery", { active: false });
-      const loan = g.loan;
-      if (loanBefore && loan !== loanBefore) {
-        if (!loan) emit("loan", { kind: "repaid", amount: loanBefore.balance, left: 0 });
-        else if (loan.balance < loanBefore.balance) emit("loan", { kind: "paid", amount: loanBefore.balance - loan.balance, left: loan.balance });
-        else if (loan.delaysLeft < loanBefore.delaysLeft) emit("loan", { kind: "delayed", amount: Math.min(loan.installment, loan.balance), left: loan.balance });
+      const debtAfter = totalDebt(g);
+      if (beforeLoans.length > 0 && debtAfter < debtBefore) {
+        const diff = debtBefore - debtAfter;
+        emit("loan", { kind: debtAfter <= 0 ? "repaid" : "paid", amount: diff, left: debtAfter });
+      } else if (g.loans.some((l, i) => beforeLoans[i] && l.delaysLeft < beforeLoans[i].delaysLeft)) {
+        const fam = g.loans.find((l) => l.type === "family");
+        if (fam) emit("loan", { kind: "delayed", amount: Math.min(fam.installment, fam.balance), left: fam.balance });
       }
       if (g.lastStatement && g.lastStatement !== before) {
         emit("day-closed", { statement: g.lastStatement });
@@ -283,8 +309,10 @@ export const useTycoon = create<StoreShape>((set, get) => {
     setOrderPlan: (plan) => apply(setOrderPlan(get().game, get().game.activeBranch, plan)),
     emergencyBuy: (dish) => apply(emergencyBuy(get().game, get().game.activeBranch, dish)),
     launchCampaign: (kind) => apply(launchCampaign(get().game, get().game.activeBranch, kind)),
+    pauseCampaign: () => apply(pauseCampaign(get().game, get().game.activeBranch)),
     setOnMenu: (dish, on) => apply(setOnMenu(get().game, get().game.activeBranch, dish, on)),
     setSpecial: (dish) => apply(setSpecial(get().game, get().game.activeBranch, dish)),
+    setPakets: (pakets) => apply(setPakets(get().game, get().game.activeBranch, pakets)),
     recordMissed: () => set({ game: recordMissed(get().game, get().game.activeBranch) }),
     takeStock(dish) {
       const g = get().game;
@@ -318,17 +346,19 @@ export const useTycoon = create<StoreShape>((set, get) => {
 
     tickBackground(dtSec) {
       let g = get().game;
+      if (gameTime(g.worldMinutes).phase === "tutup") return;
+      const isNight = isNightPhase(g.worldMinutes);
       const now = Date.now();
       let amount = 0;
       for (const def of BRANCHES) {
         const b = g.branches[def.id];
         if (!b || def.id === g.activeBranch) continue;
         const mods = branchMods(g, def.id, now);
-        const gross = (ratePerMin(b, g.menu, def.id, 1, mods) / 60) * dtSec;
+        const gross = (ratePerMin(b, g.menu, def.id, 1, mods, isNight) / 60) * dtSec;
         if (gross <= 0) continue;
         // cash pays only what doesn't come from stock; stock taken is booked as it goes (§9)
-        const cogs = (cogsPerMin(b, g.menu, def.id, mods, true) / 60) * dtSec;
-        const p = branchParams(b, g.menu, def.id, 1, mods);
+        const cogs = (cogsPerMin(b, g.menu, def.id, mods, true, isNight) / 60) * dtSec;
+        const p = branchParams(b, g.menu, def.id, 1, mods, isNight);
         const guests = (throughput(p).served / 60) * dtSec;
         // background guests aren't counted as served (as before); the ledger keeps them for cleaning
         g = takeStockBackground(recordTake(sell(g, def.id, gross, cogs, 0), def.id, { guests, dishes: dishSplit(b, g.menu, def.id, p, guests, gross) }), def.id, guests, p.dishWeights);
@@ -363,8 +393,10 @@ export const useTycoon = create<StoreShape>((set, get) => {
     claimOffline() {
       const report = get().offline;
       if (!report) return;
-      // net profit while away counts toward the Juragan level like any other (§8.2)
-      set({ game: settle(addPoints(earn(get().game, report.amount, 0), profitPoints(report.amount))), offline: null });
+      // net profit while away counts toward the Juragan level like any other (§8.2);
+      // deduct ingredients consumed by open branches while the player was away (§7.6, §9).
+      const stocked = applyOfflineStock(get().game, report);
+      set({ game: settle(addPoints(earn(stocked, report.amount, 0), profitPoints(report.amount))), offline: null });
       void persistTycoon();
     },
     claimDaily: () => apply(claimDaily(get().game)),

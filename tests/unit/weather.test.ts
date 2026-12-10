@@ -2,6 +2,9 @@
  * Unit tests for weather system (weather.ts, GDD §4.8 T2 MVP).
  */
 import { describe, expect, it } from "vitest";
+import { seatCounts } from "@game/tycoon/economy";
+import { seatsFor } from "@game/tycoon/layout";
+import { buyFacility, initialState, weatherMods, weatherOn } from "@game/tycoon/state";
 import {
   WEATHER,
   generateForecast,
@@ -57,7 +60,7 @@ describe("Weather modifiers", () => {
   });
 
   it("hujan_ringan with awning keeps terrace usable", () => {
-    const modifiers = calculateWeatherModifiers("hujan_ringan", true);
+    const modifiers = calculateWeatherModifiers("hujan_ringan", { awning: true });
     expect(modifiers.terraceUsable).toBe(true);
   });
 
@@ -230,5 +233,60 @@ describe("T2 MVP weather selection", () => {
     expect(hujan.frequency).toBeGreaterThan(0);
     expect(cerah.id).toBe("cerah");
     expect(hujan.id).toBe("hujan_ringan");
+  });
+
+  it("weatherMods and terrace seating respond to owned awning and indoor seating", () => {
+    let s = { ...initialState(0), money: 1_000_000_000 };
+    s = { ...s, branches: { ...s.branches, kemang: { ...s.branches.kemang!, lots: 3, facilities: { ...s.branches.kemang!.facilities, dining: 3, terrace: 2 } } } };
+    // Find a seed that gives hujan_ringan on day 1
+    let rainy = s;
+    for (let seed = 1; seed < 200; seed++) {
+      const candidate = { ...s, sessionStartedAt: seed };
+      if (weatherOn(candidate, "kemang", 1).actual === "hujan_ringan") {
+        rainy = candidate;
+        break;
+      }
+    }
+    expect(weatherOn(rainy, "kemang", 1).actual).toBe("hujan_ringan");
+    const mods = weatherMods(rainy, "kemang");
+    expect(mods.arrivals).toBe(1.0); // dining >= 3 -> indoorSeating counter recovers arrivals
+    expect(mods.terraceUsable).toBe(false);
+    expect(seatCounts(rainy.branches.kemang!, mods.terraceUsable).terrace).toBe(0);
+    expect(seatsFor(rainy.branches.kemang!, mods.terraceUsable).some((x) => x.room === "terrace")).toBe(false);
+
+    const withAwning = buyFacility(rainy, "kemang", "awning");
+    expect(withAwning.ok).toBe(true);
+    if (!withAwning.ok) return;
+    const modsAwning = weatherMods(withAwning.state, "kemang");
+    expect(modsAwning.terraceUsable).toBe(true);
+    expect(seatCounts(withAwning.state.branches.kemang!, modsAwning.terraceUsable).terrace).toBe(4);
+    expect(seatsFor(withAwning.state.branches.kemang!, modsAwning.terraceUsable).some((x) => x.room === "terrace")).toBe(true);
+  });
+
+  it("backup_power protects cookSpeed during badai storm", () => {
+    const s = { ...initialState(0), money: 1_000_000_000 };
+    const noPower = calculateWeatherModifiers("badai", {});
+    expect(noPower.powerCutRisk).toBe(true);
+    expect(noPower.cookSpeed).toBe(0.85);
+
+    const withPower = calculateWeatherModifiers("badai", { backupPower: true });
+    expect(withPower.powerCutRisk).toBe(false);
+    expect(withPower.cookSpeed).toBe(1);
+
+    // Find a rainy-season day rolling badai
+    let stormDay = 0;
+    for (let d = 1; d <= 336; d++) {
+      if (weatherOn(s, "kemang", d).actual === "badai") {
+        stormDay = d;
+        break;
+      }
+    }
+    if (stormDay > 0) {
+      const stormState = { ...s, worldMinutes: (stormDay - 1) * 1440 + 600 };
+      expect(weatherMods(stormState, "kemang").cookSpeed).toBe(0.85);
+      const gen = buyFacility({ ...stormState, branches: { ...stormState.branches, kemang: { ...stormState.branches.kemang!, lots: 2 } } }, "kemang", "backup_power");
+      expect(gen.ok).toBe(true);
+      if (gen.ok) expect(weatherMods(gen.state, "kemang").cookSpeed).toBe(1);
+    }
   });
 });

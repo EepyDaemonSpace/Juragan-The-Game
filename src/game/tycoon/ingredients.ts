@@ -35,7 +35,13 @@ export type IngredientId =
   | "bumbu"
   | "teh"
   | "gula"
-  | "es";
+  | "es"
+  | "kopi"
+  | "susu"
+  | "mie"
+  | "ayam"
+  | "daging"
+  | "sayur";
 
 /** Ingredient definition (§9 ingredient model). */
 export interface IngredientDef {
@@ -140,6 +146,72 @@ export const INGREDIENTS: Readonly<Record<IngredientId, IngredientDef>> = {
     storage: "beku",
     quality: 1.0,
   },
+  kopi: {
+    id: "kopi",
+    name: "Kopi Bubuk",
+    category: "minuman",
+    unit: "kg",
+    basePrice: 80_000,
+    volatility: 0.03,
+    shelfLifeDays: 180,
+    storage: "kering",
+    quality: 1.0,
+  },
+  susu: {
+    id: "susu",
+    name: "Susu Segar",
+    category: "susu",
+    unit: "liter",
+    basePrice: 18_000,
+    volatility: 0.04,
+    shelfLifeDays: 10,
+    storage: "dingin",
+    quality: 1.0,
+  },
+  mie: {
+    id: "mie",
+    name: "Mie Telur",
+    category: "bahan_pokok",
+    unit: "kg",
+    basePrice: 14_000,
+    volatility: 0.03,
+    shelfLifeDays: 60,
+    storage: "kering",
+    quality: 1.0,
+  },
+  ayam: {
+    id: "ayam",
+    name: "Daging Ayam",
+    category: "protein",
+    unit: "kg",
+    basePrice: 36_000,
+    volatility: 0.05,
+    shelfLifeDays: 5,
+    storage: "dingin",
+    quality: 1.0,
+  },
+  daging: {
+    id: "daging",
+    name: "Daging Sapi",
+    category: "protein",
+    unit: "kg",
+    basePrice: 120_000,
+    volatility: 0.05,
+    shelfLifeDays: 5,
+    storage: "dingin",
+    quality: 1.0,
+  },
+  sayur: {
+    id: "sayur",
+    name: "Sayuran Segar",
+    category: "sayuran",
+    unit: "kg",
+    basePrice: 12_000,
+    volatility: 0.06,
+    shelfLifeDays: 4,
+    storage: "dingin",
+    quality: 1.0,
+  },
 } as const;
 
 // ------------------------------------------------------------ recipe usage
@@ -167,15 +239,54 @@ export const RECIPE_INGREDIENTS: Readonly<Record<DishId, readonly RecipeIngredie
     { ingredientId: "gula", qtyPerServing: 0.03 }, // 30g sugar
     { ingredientId: "es", qtyPerServing: 0.1 }, // 100g ice
   ],
-  // Other dishes have no ingredients in T2 MVP
-  kopi_susu: [],
-  mie_goreng: [],
-  bakso: [],
-  gado_gado: [],
-  soto_ayam: [],
-  sate_ayam: [],
-  martabak: [],
-  rendang: [],
+  kopi_susu: [
+    { ingredientId: "kopi", qtyPerServing: 0.012 },
+    { ingredientId: "susu", qtyPerServing: 0.1 },
+    { ingredientId: "gula", qtyPerServing: 0.02 },
+    { ingredientId: "es", qtyPerServing: 0.08 },
+  ],
+  mie_goreng: [
+    { ingredientId: "mie", qtyPerServing: 0.16 },
+    { ingredientId: "telur", qtyPerServing: 1 },
+    { ingredientId: "sayur", qtyPerServing: 0.08 },
+    { ingredientId: "minyak", qtyPerServing: 0.02 },
+    { ingredientId: "bumbu", qtyPerServing: 0.1 },
+  ],
+  bakso: [
+    { ingredientId: "daging", qtyPerServing: 0.05 },
+    { ingredientId: "mie", qtyPerServing: 0.09 },
+    { ingredientId: "sayur", qtyPerServing: 0.05 },
+    { ingredientId: "bumbu", qtyPerServing: 0.08 },
+  ],
+  gado_gado: [
+    { ingredientId: "sayur", qtyPerServing: 0.35 },
+    { ingredientId: "telur", qtyPerServing: 1 },
+    { ingredientId: "bumbu", qtyPerServing: 0.3 },
+    { ingredientId: "minyak", qtyPerServing: 0.02 },
+  ],
+  soto_ayam: [
+    { ingredientId: "ayam", qtyPerServing: 0.18 },
+    { ingredientId: "beras", qtyPerServing: 0.15 },
+    { ingredientId: "sayur", qtyPerServing: 0.1 },
+    { ingredientId: "bumbu", qtyPerServing: 0.18 },
+  ],
+  sate_ayam: [
+    { ingredientId: "ayam", qtyPerServing: 0.25 },
+    { ingredientId: "beras", qtyPerServing: 0.15 },
+    { ingredientId: "bumbu", qtyPerServing: 0.35 },
+  ],
+  martabak: [
+    { ingredientId: "telur", qtyPerServing: 4 },
+    { ingredientId: "susu", qtyPerServing: 0.3 },
+    { ingredientId: "gula", qtyPerServing: 0.15 },
+    { ingredientId: "minyak", qtyPerServing: 0.12 },
+  ],
+  rendang: [
+    { ingredientId: "daging", qtyPerServing: 0.18 },
+    { ingredientId: "beras", qtyPerServing: 0.15 },
+    { ingredientId: "bumbu", qtyPerServing: 0.45 },
+    { ingredientId: "minyak", qtyPerServing: 0.04 },
+  ],
 } as const;
 
 // ------------------------------------------------------------ stock batch
@@ -391,6 +502,19 @@ export function countServingsAvailable(
  * Safety factor levels (§9 lines 3170-3171).
  */
 export type SafetyLevel = "hemat" | "seimbang" | "aman";
+
+/**
+ * Count batches by storage type (§9 storage capacity check).
+ * Returns the number of batches for each storage type (kering, dingin, beku).
+ */
+export function countBatchesByType(batches: readonly StockBatch[]): Record<StorageType, number> {
+  const counts: Record<StorageType, number> = { kering: 0, dingin: 0, beku: 0 };
+  for (const batch of batches) {
+    const ing = INGREDIENTS[batch.ingredientId];
+    if (ing) counts[ing.storage]++;
+  }
+  return counts;
+}
 
 /**
  * Reorder recommendation (§9 reorder assistant).

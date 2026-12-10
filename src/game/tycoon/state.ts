@@ -16,8 +16,6 @@ import {
   LOTS,
   STARTING_MONEY,
   localPriceMult,
-  BANK,
-  ONLINE,
   type BranchId,
   type CityId,
   type DishId,
@@ -29,6 +27,7 @@ import {
   dishUpgradeCost,
   emptyBranch,
   facilityCost,
+  getWeatherCounters,
   hireCost,
   level,
   lotCost,
@@ -37,11 +36,15 @@ import {
   branchParams,
   throughput,
   staffCap,
+  storageCapacity,
+  spoilageRate,
   menuOf,
   menuSlots,
-  VENUE,
+  DRINK_DISHES,
+  paketSlots,
   dishPrice,
   tierPrice,
+  type MenuPaket,
   type MenuState,
 } from "./economy";
 import type { BranchParams, BranchState, EventMods, PriceTier } from "./economy";
@@ -52,7 +55,7 @@ import { chainDayNet, chainTier, overDay } from "./estimate";
 import { permitsPerDay } from "./costs";
 import type { GuestTypeId } from "./guests";
 import { CAMPAIGNS, CAMPAIGN_RULES, campaignBoost, campaignCost, campaignStrength, type CampaignReport, type RunningCampaign, type T2Campaign } from "./campaigns";
-import { INGREDIENTS, RECIPE_INGREDIENTS, hasRecipe, receiveBatch, servingsInStock, spoilBatches, stockQty, takeServings, type StockBatch } from "./ingredients";
+import { INGREDIENTS, RECIPE_INGREDIENTS, countBatchesByType, hasRecipe, receiveBatch, servingsInStock, spoilBatches, stockQty, takeServings, type StockBatch } from "./ingredients";
 import {
   DEFAULT_ORDER_PLAN,
   EMERGENCY_SERVINGS,
@@ -74,7 +77,7 @@ import { recordTip } from "./statistics";
 import { eventMods, type DisasterEvent } from "./disasters";
 import { addReviews } from "./rating";
 import { CLOCK, advanceClock, emptyDayStats, gameTime, seasonOfDay, secondsToDawn, isNightPhase, type DayStats } from "./calendar";
-import { WEATHER, dayWeather, type DayWeather } from "./weather";
+import { calculateWeatherModifiers, dayWeather, type DayWeather } from "./weather";
 import { calculateShiftStars, shiftStarsRepPoints } from "./shiftReport";
 import { branchCostsPerMin, closeDay, cogsPerMin, dailyCosts, dayClosed, emptyLedger, offlineBranch, recordOpenTime, recordTake, type DayStatement, type DishTake, type Ledger, type OfflineBranch } from "./ledger";
 import type { SpotIssue } from "./layout";
@@ -145,8 +148,16 @@ export interface GameState {
   readonly lastStatement: DayStatement | null;
   /** Juragan points (§8.2): 1 per Rp1,000 of net profit, plus missions; they set the Juragan level. */
   readonly juraganPoints: number;
-  /** The family loan (§7.3); null when there is none (older saves) or it is repaid. */
-  readonly loan: Loan | null;
+  /** Active and pending loans (§7.3, §7.3.1): family, rescue, bank, online. */
+  readonly loans: readonly Loan[];
+  /** Recent closed-day nets (up to last 7 closed days, oldest first) for Kredit Usaha limit (§7.3.1). */
+  readonly recentNets: readonly number[];
+  /** Game days the business has operated (§7.3.1: bank requires >= 14 open days). */
+  readonly openDays: number;
+  /** Step-up points on bank rate (+0.01 per prior bank loan or late payment, max +3, §7.3.1). */
+  readonly bankSteps: number;
+  /** Game day of the last missed/short bank installment (blocks bank loans for 14 days, §7.3.1). */
+  readonly bankLateDay: number | null;
   /** Mode Pemulihan (§7.2): set when cash is below zero at a day's close; null otherwise. */
   readonly recovery: Recovery | null;
 }
@@ -190,127 +201,309 @@ export function updateRecovery(s: GameState, day: number, settling: boolean): Ga
   return settling && s.money < 0 ? { ...s, recovery: { since: day, rescueUsed: false } } : s;
 }
 
-/** A loan with a weekly or daily installment (§7.3). Installments are cash flow, never an expense. */
+/** Loan categories (§7.3, §7.3.1). */
+export type LoanType = "family" | "bank" | "online" | "rescue";
+
+/** A loan with a weekly or daily installment (§7.3, §7.3.1). Installments are cash flow, never an expense. */
 export interface Loan {
-  /** What is still owed. */
+  /** Stable identifier in `loans[]`. */
+  readonly id: string;
+  /** Lender category: family, bank, online, or recovery rescue. */
+  readonly type: LoanType;
+  /** Nominal principal originally lent (default = starting balance for legacy loans). */
+  readonly principal: number;
+  /** What is still owed under the scheduled contract (including any accrued late fees). */
   readonly balance: number;
-  /** Paid at the close of each Minggu (the night into Senin) for bank loans, daily for online. */
+  /** Regular installment: weekly at Minggu close (family/bank/rescue) or daily at 02:00 (online). */
   readonly installment: number;
   /** Installments that can still be put off a week when cash is short (family loan only, no fee). */
   readonly delaysLeft: number;
-  /** Loan type: "family" (default), "bank" (§7.3.1), or "online" (§7.3.1). */
-  readonly type?: "family" | "bank" | "online";
-  /** Days of tenor remaining (online loans only). */
+  /** Remaining unearned interest waived if repaid early via Lunasi (§7.3.1). */
+  readonly unbilledInterest?: number;
+  /** Days (online) or weeks (bank) left in the original tenor. */
   readonly daysLeft?: number;
-  /** Late fees accrued (online loans only). */
+  /** Unpaid shortfall carried forward on online loans (§7.3.1). */
+  readonly overdue?: number;
+  /** Total interest + upfront fee + late fees accrued on this loan so far (online cap: <= principal). */
+  readonly chargesAccrued?: number;
+  /** Cumulative late fees added on overdue online payments (§7.3.1). */
   readonly lateFees?: number;
+  /** True while a bank loan waits until 06:00 next morning to disburse (§7.3.1). */
+  readonly pending?: boolean;
+  /** Game day on which a pending bank loan was requested. */
+  readonly approvedDay?: number;
+}
+
+/** §7.3.1 Bank (*Kredit Usaha*) defaults & limits. */
+export const BANK = {
+  minDays: 14,
+  lateCooldownDays: 14,
+  limitDays: 10,
+  rate4w: 0.03,
+  stepRate: 0.01,
+  maxSteps: 3,
+  tenorsWeeks: [4, 8, 12] as const,
+  shares: [0.25, 0.5, 0.75, 1] as const,
+  cap: { 1: 15_000_000, 2: 40_000_000, 3: 100_000_000, 4: 250_000_000, 5: 500_000_000 } satisfies Readonly<Record<Era, number>>,
+} as const;
+
+/** §7.3.1 Online lender (*Pinjaman Online*) defaults & limits. */
+export const ONLINE = {
+  feeUpfront: 0.03,
+  ratePerDay: 0.01,
+  lateFee: 0.005,
+  tenorsDays: [7, 14] as const,
+  amounts: {
+    1: [500_000, 1_000_000, 2_000_000, 3_500_000],
+    2: [1_500_000, 3_000_000, 5_000_000, 8_000_000],
+    3: [3_000_000, 6_000_000, 10_000_000, 15_000_000],
+    4: [5_000_000, 10_000_000, 20_000_000, 30_000_000],
+    5: [10_000_000, 20_000_000, 40_000_000, 60_000_000],
+  } satisfies Readonly<Record<Era, readonly number[]>>,
+} as const;
+
+export function makeFamilyLoan(balance: number, installment: number, delaysLeft = 2, id = "family"): Loan {
+  return { id, type: "family", principal: balance, balance, installment, delaysLeft };
 }
 
 /** The family loan a new game starts with (§7.1, §7.3): Rp12m, interest-free, Rp600k a week for 20 weeks. */
-export const FAMILY_LOAN: Loan = { balance: 12_000_000, installment: 600_000, delaysLeft: 2 };
+export const FAMILY_LOAN: Loan = makeFamilyLoan(12_000_000, 600_000, 2);
 
-/** What happened to the loan when a week closed. */
-export type LoanEvent = { readonly kind: "paid" | "delayed" | "repaid"; readonly amount: number };
-
-/** Pays (or, when short and allowed, puts off) the week's installment. */
-export function payInstallment(s: GameState): { state: GameState; event: LoanEvent | null } {
-  const loan = s.loan;
-  if (!loan) return { state: s, event: null };
-  const due = Math.min(loan.installment, loan.balance);
-  if (s.money < due && loan.delaysLeft > 0) return { state: { ...s, loan: { ...loan, delaysLeft: loan.delaysLeft - 1 } }, event: { kind: "delayed", amount: due } };
-  // short with no delays left: it is paid anyway and cash can dip below zero (recovery, §7.2)
-  const balance = loan.balance - due;
-  return { state: { ...s, money: s.money - due, loan: balance > 0 ? { ...loan, balance } : null }, event: { kind: balance > 0 ? "paid" : "repaid", amount: due } };
+/** Total outstanding debt across disbursed loans (pending next-morning bank loans aren't owed yet). */
+export function totalDebt(s: GameState): number {
+  return s.loans.reduce((sum, l) => (l.pending ? sum : sum + l.balance), 0);
 }
 
-/** Repays the whole loan early, if the cash covers it (§7.3: early repayment is allowed). */
-export function repayLoan(s: GameState): ActionResult {
-  if (!s.loan) return fail("noLoan");
-  if (s.money < s.loan.balance) return fail("noMoney");
-  return { ok: true, state: { ...s, money: s.money - s.loan.balance, loan: null } };
+/** What it costs to repay `loan` early right now (§7.3.1: remaining principal + overdue, waiving future interest). */
+export function repayCost(loan: Loan): number {
+  if (loan.pending) return 0;
+  return Math.max(0, Math.round(loan.balance - (loan.unbilledInterest ?? 0)));
 }
 
-/** Check eligibility for a bank loan and calculate terms (§7.3.1). */
-export function bankLoanEligibility(s: GameState): { eligible: boolean; reason?: string; principal?: number; rate?: number; installment?: number; tenor?: number } {
-  // Must have no active loan
-  if (s.loan) return { eligible: false, reason: "hasLoan" };
-  // Must be open at least 14 days
-  if (s.ledger.day < BANK.minDaysOpen) return { eligible: false, reason: "tooEarlyBank" };
-  // Must have positive average net profit over last 7 days
-  const recentDays = Math.min(7, s.ledger.day);
-  const recentNet = Object.values(s.lastStatement?.branches ?? {}).reduce((sum, b) => sum + (b?.net ?? 0), 0) * recentDays;
-  const avgDaily = recentNet / recentDays;
-  if (avgDaily <= 0) return { eligible: false, reason: "negativeAvgNet" };
-  // Calculate max principal: 10 days of avg net profit
-  const maxPrincipal = Math.floor(avgDaily * BANK.maxTenorDays);
-  // Count earlier bank loans for penalty
-  const tenorWeeks = 4; // MVP: fixed 4-week tenor
-  const earlyLoanCount = 0; // TODO: track bank loan history
-  const rate = BANK.rate4w + earlyLoanCount * BANK.penaltyPerEarlierLoan;
-  const interest = maxPrincipal * rate;
-  const totalOwed = maxPrincipal + interest;
-  const installment = Math.round(totalOwed / tenorWeeks);
-  return { eligible: true, principal: maxPrincipal, rate, installment, tenor: tenorWeeks };
+/** What happened to the loan when a day or week closed. */
+export type LoanEvent = { readonly kind: "paid" | "delayed" | "repaid"; readonly amount: number; readonly type?: LoanType };
+
+/** Online loan offer terms for `amount` over `tenorDays` (§7.3.1). */
+export function onlineOffer(amount: number, tenorDays: 7 | 14) {
+  const paidOut = Math.round(amount * (1 - ONLINE.feeUpfront));
+  const total = Math.round(amount * (1 + ONLINE.ratePerDay * tenorDays));
+  const daily = Math.ceil(total / tenorDays);
+  const fee = amount - paidOut;
+  const maxTotalCost = amount;
+  return { amount, tenorDays, paidOut, fee, total, daily, maxTotalCost };
 }
 
-/** Check eligibility for an online loan and calculate terms (§7.3.1). */
-export function onlineLoanEligibility(s: GameState): { eligible: boolean; reason?: string; principal?: number; tenor?: number; daily?: number; fee?: number } {
-  // Can't have multiple online loans
-  if (s.loan?.type === "online") return { eligible: false, reason: "hasOnlineLoan" };
-  // Calculate max principal: 10 days of avg net profit (last 7 days or fewer if new)
-  const recentDays = Math.min(7, Math.max(1, s.ledger.day - 1));
-  const recentNet = Object.values(s.lastStatement?.branches ?? {}).reduce((sum, b) => sum + (b?.net ?? 0), 0);
-  const avgDaily = recentNet / Math.max(1, recentDays);
-  const maxPrincipal = Math.floor(Math.max(100_000, avgDaily * ONLINE.maxTenorDays)); // MVP: min 100k
-  // Online loans are instant, calculate daily payment and tenor
-  const tenor = 7; // MVP: fixed 7-day tenor
-  const dailyRate = ONLINE.ratePerDay;
-  const totalInterest = maxPrincipal * dailyRate * tenor;
-  const upfrontFee = Math.round(maxPrincipal * ONLINE.feeUpfront);
-  const totalOwed = maxPrincipal + totalInterest;
-  const dailyPayment = Math.round(totalOwed / tenor);
-  return { eligible: true, principal: maxPrincipal, tenor, daily: dailyPayment, fee: upfrontFee };
+/** Bank loan requirements check and credit limit (§7.3.1). */
+export interface BankEligibility {
+  readonly eligible: boolean;
+  readonly openDays: number;
+  readonly hasMinDays: boolean;
+  readonly avgNet7: number;
+  readonly hasPositiveProfit: boolean;
+  readonly noRecentLate: boolean;
+  readonly notInRecovery: boolean;
+  readonly noActiveBank: boolean;
+  readonly limit: number;
+  readonly rate4w: number;
+  readonly steps: number;
 }
 
-/** Take a bank loan (4 weeks, weekly payment, requires eligibility check). */
-export function takeBankLoan(s: GameState, principal: number): ActionResult {
-  const eligibility = bankLoanEligibility(s);
-  if (!eligibility.eligible) return fail("bankLoanIneligible");
-  if (!eligibility.principal || eligibility.principal < principal) return fail("loanTooLarge");
+export function bankEligibility(s: GameState): BankEligibility {
+  const day = gameTime(s.worldMinutes).day;
+  const hasMinDays = s.openDays >= BANK.minDays;
+  const avgNet7 = s.recentNets.length > 0 ? s.recentNets.reduce((sum, x) => sum + x, 0) / s.recentNets.length : 0;
+  const hasPositiveProfit = s.recentNets.length > 0 && avgNet7 > 0;
+  const noRecentLate = s.bankLateDay === null || day - s.bankLateDay >= BANK.lateCooldownDays;
+  const notInRecovery = !s.recovery;
+  const noActiveBank = !s.loans.some((l) => l.type === "bank");
+  const eligible = hasMinDays && hasPositiveProfit && noRecentLate && notInRecovery && noActiveBank;
+  const era = eraOf(s);
+  const raw = Math.min(BANK.limitDays * avgNet7, BANK.cap[era]);
+  const limit = eligible ? Math.floor(raw / 100_000) * 100_000 : 0;
+  const steps = Math.min(BANK.maxSteps, s.bankSteps);
+  const rate4w = BANK.rate4w + steps * BANK.stepRate;
+  return { eligible, openDays: s.openDays, hasMinDays, avgNet7, hasPositiveProfit, noRecentLate, notInRecovery, noActiveBank, limit, rate4w, steps };
+}
+
+/** Bank loan offer terms for `amount` over `tenorWeeks` at `rate4w` (§7.3.1). */
+export function bankOffer(amount: number, tenorWeeks: 4 | 8 | 12, rate4w: number) {
+  const total = Math.round(amount * (1 + rate4w * (tenorWeeks / 4)));
+  const weekly = Math.ceil(total / tenorWeeks);
+  return { amount, tenorWeeks, rate4w, total, weekly, interest: total - amount };
+}
+
+/** Apply for an instant Pinjaman Online (§7.3.1). One active online loan at a time. */
+export function applyOnlineLoan(s: GameState, amount: number, tenorDays: 7 | 14): ActionResult {
+  if (s.loans.some((l) => l.type === "online")) return fail("loanActive");
+  const era = eraOf(s);
+  if (!ONLINE.amounts[era].includes(amount) && amount <= 0) return fail("noItem");
+  const o = onlineOffer(amount, tenorDays);
+  const day = gameTime(s.worldMinutes).day;
   const loan: Loan = {
-    balance: principal + Math.round(principal * (eligibility.rate ?? 0)),
-    installment: eligibility.installment ?? 0,
-    delaysLeft: 0,
-    type: "bank",
-  };
-  return { ok: true, state: { ...s, money: s.money + principal, loan } };
-}
-
-/** Take an online loan (instant, daily payment, up to 7 days). */
-export function takeOnlineLoan(s: GameState, principal: number): ActionResult {
-  const eligibility = onlineLoanEligibility(s);
-  if (!eligibility.eligible) return fail("onlineLoanIneligible");
-  if (!eligibility.principal || eligibility.principal < principal) return fail("loanTooLarge");
-  const upfrontFee = Math.round(principal * ONLINE.feeUpfront);
-  const totalOwed = principal + Math.round(principal * ONLINE.ratePerDay * (eligibility.tenor ?? 7));
-  const dailyPayment = eligibility.daily ?? 0;
-  const loan: Loan = {
-    balance: totalOwed,
-    installment: dailyPayment,
-    delaysLeft: 0,
+    id: `online-${day}-${s.loans.length + 1}`,
     type: "online",
-    daysLeft: eligibility.tenor ?? 7,
+    principal: amount,
+    balance: o.total,
+    installment: o.daily,
+    delaysLeft: 0,
+    unbilledInterest: o.total - amount,
+    daysLeft: tenorDays,
+    overdue: 0,
+    chargesAccrued: o.fee + (o.total - amount),
     lateFees: 0,
   };
-  return { ok: true, state: { ...s, money: s.money + (principal - upfrontFee), loan } };
+  return { ok: true, state: { ...s, money: s.money + o.paidOut, loans: [...s.loans, loan] } };
+}
+
+/** Request Kredit Usaha from the bank (§7.3.1). Arrives next morning (06:00); cancellable until then. */
+export function applyBankLoan(s: GameState, amount: number, tenorWeeks: 4 | 8 | 12): ActionResult {
+  const check = bankEligibility(s);
+  if (!check.eligible || check.limit < 100_000) return fail("bankIneligible");
+  const cleanAmount = Math.min(check.limit, Math.floor(amount / 100_000) * 100_000);
+  if (cleanAmount < 100_000) return fail("noItem");
+  const o = bankOffer(cleanAmount, tenorWeeks, check.rate4w);
+  const day = gameTime(s.worldMinutes).day;
+  const loan: Loan = {
+    id: `bank-${day}`,
+    type: "bank",
+    principal: cleanAmount,
+    balance: o.total,
+    installment: o.weekly,
+    delaysLeft: 0,
+    unbilledInterest: o.interest,
+    daysLeft: tenorWeeks,
+    pending: true,
+    approvedDay: day,
+  };
+  return { ok: true, state: { ...s, loans: [...s.loans, loan] } };
+}
+
+/** Cancel a pending bank loan before its 06:00 payout (§7.3.1). */
+export function cancelPendingLoan(s: GameState, id: string): ActionResult {
+  const target = s.loans.find((l) => l.id === id && l.pending);
+  if (!target) return fail("noLoan");
+  return { ok: true, state: { ...s, loans: s.loans.filter((l) => l.id !== id) } };
+}
+
+/** Pays out any approved bank loans whose payout morning (`day > approvedDay`) has arrived (§7.3.1). */
+export function disbursePendingLoans(s: GameState, day = gameTime(s.worldMinutes).day): GameState {
+  if (!s.loans.some((l) => l.pending && (l.approvedDay ?? 0) < day)) return s;
+  let money = s.money;
+  let bankSteps = s.bankSteps;
+  const loans = s.loans.map((l) => {
+    if (!l.pending || (l.approvedDay ?? 0) >= day) return l;
+    money += l.principal;
+    bankSteps = Math.min(BANK.maxSteps, bankSteps + 1);
+    const { pending: _p, approvedDay: _d, ...live } = l;
+    return live;
+  });
+  return { ...s, money, bankSteps, loans };
+}
+
+/** Processes daily repayments & late fees for active online loans at the 02:00 close (§7.3.1). */
+export function payDailyLoans(s: GameState): { state: GameState; event: LoanEvent | null } {
+  if (!s.loans.some((l) => l.type === "online")) return { state: s, event: null };
+  let money = s.money;
+  let event: LoanEvent | null = null;
+  const nextLoans: Loan[] = [];
+  for (const l of s.loans) {
+    if (l.type !== "online") {
+      nextLoans.push(l);
+      continue;
+    }
+    const prevOverdue = l.overdue ?? 0;
+    const accrued = l.chargesAccrued ?? 0;
+    const room = Math.max(0, l.principal - accrued);
+    const rawLate = prevOverdue > 0 ? Math.round(prevOverdue * ONLINE.lateFee) : 0;
+    const fee = Math.min(room, rawLate);
+    const daysBefore = Math.max(1, l.daysLeft ?? 1);
+    const unbilled = l.unbilledInterest ?? 0;
+    const earnedToday = (l.daysLeft ?? 0) > 0 && unbilled > 0 ? Math.ceil(unbilled / daysBefore) : 0;
+    const newUnbilled = Math.max(0, unbilled - earnedToday);
+    const scheduled = (l.daysLeft ?? 0) > 0 ? Math.min(l.installment, Math.max(0, l.balance - prevOverdue)) : 0;
+    const totalBalance = l.balance + fee;
+    const dueToday = Math.min(totalBalance, scheduled + prevOverdue + fee);
+    const paid = Math.min(Math.max(0, Math.floor(money)), dueToday);
+    money -= paid;
+    const balance = Math.max(0, totalBalance - paid);
+    const overdue = Math.max(0, dueToday - paid);
+    const daysLeft = Math.max(0, (l.daysLeft ?? 0) - 1);
+    if (paid > 0) event = { kind: balance > 0 ? "paid" : "repaid", amount: paid, type: "online" };
+    else if (dueToday > 0) event = { kind: "delayed", amount: dueToday, type: "online" };
+    if (balance > 0) {
+      nextLoans.push({
+        ...l,
+        balance,
+        unbilledInterest: newUnbilled,
+        daysLeft,
+        overdue,
+        chargesAccrued: accrued + fee,
+        lateFees: (l.lateFees ?? 0) + fee,
+      });
+    }
+  }
+  return { state: { ...s, money, loans: nextLoans }, event };
+}
+
+/** Pays weekly installments for family, rescue, and bank loans when Minggu closes (§7.3, §7.3.1). */
+export function payInstallment(s: GameState, closedDay = gameTime(s.worldMinutes).day): { state: GameState; event: LoanEvent | null } {
+  const weekly = s.loans.filter((l) => !l.pending && l.type !== "online");
+  if (weekly.length === 0) return { state: s, event: null };
+  let money = s.money;
+  let bankLateDay = s.bankLateDay;
+  let bankSteps = s.bankSteps;
+  let event: LoanEvent | null = null;
+  const nextLoans: Loan[] = [];
+  for (const l of s.loans) {
+    if (l.pending || l.type === "online") {
+      nextLoans.push(l);
+      continue;
+    }
+    const due = Math.min(l.installment, l.balance);
+    if (l.type === "family" && money < due && l.delaysLeft > 0) {
+      nextLoans.push({ ...l, delaysLeft: l.delaysLeft - 1 });
+      event = { kind: "delayed", amount: due, type: "family" };
+      continue;
+    }
+    if (l.type === "bank" && money < due) {
+      bankLateDay = closedDay;
+      bankSteps = Math.min(BANK.maxSteps, bankSteps + 1);
+    }
+    money -= due;
+    const balance = l.balance - due;
+    event = { kind: balance > 0 ? "paid" : "repaid", amount: due, type: l.type };
+    if (balance > 0) {
+      const weeksBefore = Math.max(1, l.daysLeft ?? 1);
+      const unbilled = l.unbilledInterest ?? 0;
+      const earned = unbilled > 0 ? Math.ceil(unbilled / weeksBefore) : 0;
+      nextLoans.push({
+        ...l,
+        balance,
+        ...(l.unbilledInterest !== undefined ? { unbilledInterest: Math.max(0, unbilled - earned) } : {}),
+        ...(l.daysLeft !== undefined ? { daysLeft: Math.max(0, l.daysLeft - 1) } : {}),
+      });
+    }
+  }
+  return { state: { ...s, money, bankLateDay, bankSteps, loans: nextLoans }, event };
+}
+
+/** Repays a specific loan early (or the first active loan when `loanId` is omitted, §7.3, §7.3.1). */
+export function repayLoan(s: GameState, loanId?: string): ActionResult {
+  const target = loanId ? s.loans.find((l) => l.id === loanId) : s.loans.find((l) => !l.pending);
+  if (!target) return fail("noLoan");
+  if (target.pending) return cancelPendingLoan(s, target.id);
+  const cost = repayCost(target);
+  if (s.money < cost) return fail("noMoney");
+  return { ok: true, state: { ...s, money: s.money - cost, loans: s.loans.filter((l) => l.id !== target.id) } };
 }
 
 /**
  * Cash to keep for running the warung (§7.1 working capital): two days of every branch's
- * fixed costs plus the next loan installment. Spending below it is allowed, with a warning.
+ * fixed costs plus the next weekly/daily installments due soon. Spending below it is allowed, with a warning.
  */
 export function workingReserve(s: GameState): number {
-  return RECOVERY.reserveWarnDays * fixedCostsPerDay(s) + (s.loan ? Math.min(s.loan.installment, s.loan.balance) : 0);
+  const debtNext = s.loans.reduce((sum, l) => (l.pending ? sum : sum + Math.min(l.installment, l.balance)), 0);
+  return RECOVERY.reserveWarnDays * fixedCostsPerDay(s) + debtNext;
 }
 
 export type ReasonCode =
@@ -334,13 +527,6 @@ export type ReasonCode =
   | "noGender"
   | "repLow"
   | "styleLocked"
-  | "bankLoanIneligible"
-  | "onlineLoanIneligible"
-  | "loanTooLarge"
-  | "hasLoan"
-  | "tooEarlyBank"
-  | "negativeAvgNet"
-  | "hasOnlineLoan"
   | "badSpot"
   | "noItem"
   | "rerollUsed"
@@ -355,7 +541,9 @@ export type ReasonCode =
   | "rescueUsed"
   | "keepOne"
   | "onBreak"
-  | "treated";
+  | "treated"
+  | "loanActive"
+  | "bankIneligible";
 
 export interface Failure {
   readonly ok: false;
@@ -419,7 +607,11 @@ export function initialState(now: number = Date.now()): GameState {
     ledger: emptyLedger(1),
     lastStatement: null,
     juraganPoints: 0,
-    loan: FAMILY_LOAN,
+    loans: [FAMILY_LOAN],
+    recentNets: [],
+    openDays: 0,
+    bankSteps: 0,
+    bankLateDay: null,
     recovery: null,
   };
 }
@@ -540,8 +732,35 @@ export function setOnMenu(s: GameState, id: BranchId, dish: DishId, on: boolean)
   if (on && current.length >= menuSlots(b)) return fail("menuFull");
   if (!on && current.length <= 1) return fail("menuLast");
   const pick = DISHES.map((d) => d.id).filter((d) => (d === dish ? on : current.includes(d)));
-  const { special: _special, ...rest } = b;
-  const next: BranchState = !on && b.special === dish ? { ...rest, menuPick: pick } : { ...b, menuPick: pick };
+  const pickSet = new Set(pick);
+  const pakets = b.pakets?.filter((pk) => pickSet.has(pk.main) && pickSet.has(pk.drink));
+  const { special: _special, pakets: _pakets, ...rest } = b;
+  const base: BranchState = {
+    ...(!on && b.special === dish ? rest : { ...rest, ...(b.special ? { special: b.special } : {}) }),
+    menuPick: pick,
+    ...(pakets && pakets.length > 0 ? { pakets } : {}),
+  };
+  return { ok: true, state: { ...s, branches: { ...s.branches, [id]: base } } };
+}
+
+/** Sets menu combos (Paket: 1 main + 1 drink, up to `paketSlots(b)` combos, §8.4). */
+export function setPakets(s: GameState, id: BranchId, pakets: readonly MenuPaket[]): ActionResult {
+  const b = s.branches[id];
+  if (!b) return fail("noBranch");
+  const onMenu = new Set(menuOf(b, s.menu));
+  const cap = paketSlots(b);
+  const clean: MenuPaket[] = [];
+  const seenMain = new Set<DishId>();
+  for (const pk of pakets) {
+    if (DRINK_DISHES.has(pk.main) || !DRINK_DISHES.has(pk.drink)) return fail("noItem");
+    if (!onMenu.has(pk.main) || !onMenu.has(pk.drink)) return fail("noItem");
+    if (seenMain.has(pk.main)) continue;
+    seenMain.add(pk.main);
+    clean.push({ main: pk.main, drink: pk.drink });
+    if (clean.length >= cap) break;
+  }
+  const { pakets: _old, ...rest } = b;
+  const next: BranchState = clean.length > 0 ? { ...rest, pakets: clean } : rest;
   return { ok: true, state: { ...s, branches: { ...s.branches, [id]: next } } };
 }
 
@@ -649,16 +868,26 @@ export function tickClock(s: GameState, realSec: number): GameState {
     g = spoilStock(g, g.ledger.day);
     const closed = closeDay(g);
     g = addPoints({ ...closed.state, lastStatement: { ...closed.statement, estimate } }, profitPoints(closed.statement.net) + shiftPoints(g, closed.statement.day));
+    // record closed-day history for Kredit Usaha eligibility (§7.3.1)
+    const operated = Object.keys(closed.statement.branches).length > 0;
+    g = {
+      ...g,
+      recentNets: [...g.recentNets, closed.statement.net].slice(-7),
+      openDays: operated ? g.openDays + 1 : g.openDays,
+    };
     // a campaign that ran today is credited with the guests it brought (§7.4 report)
     g = creditCampaigns(g, closed.statement.day);
     // tonight's order for tomorrow, paid now (§9; the reorder assistant's balanced default until Persiapan has its controls)
     g = restockAll(g, closed.statement.day);
-    // the night after Minggu, the week's loan installment falls due (§7.3)
-    if ((closed.statement.day - 1) % 7 === 6) g = payInstallment(g).state;
+    // daily online loan repayment at 02:00 close (§7.3.1)
+    g = payDailyLoans(g).state;
+    // the night after Minggu, weekly installments fall due (§7.3, §7.3.1)
+    if ((closed.statement.day - 1) % 7 === 6) g = payInstallment(g, closed.statement.day).state;
     // cash below zero after the close: Mode Pemulihan (§7.2)
     g = updateRecovery(g, closed.statement.day, true);
   }
-  return deliverStock(g);
+  const delivered = deliverStock(g);
+  return gameTime(delivered.worldMinutes).phase !== "tutup" ? disbursePendingLoans(delivered) : delivered;
 }
 
 // ------------------------------------------------------------ stock (§9, T2 phase 2)
@@ -711,8 +940,9 @@ function spoilStock(s: GameState, day: number): GameState {
   for (const def of BRANCHES) {
     const b = g.branches[def.id];
     if (!b?.stock) continue;
-    // a better storeroom slows spoilage (§6.1: −20% a level)
-    const rate = Math.max(VENUE.spoilageFloor, 1 - VENUE.spoilagePerStorage * (b.lots >= 2 ? level(b, "storage") : 0));
+    // storage slows spoilage (§6.1, §9: −20% per level, floor 0.2), modified by weather & cold storage (§4.8)
+    const wm = calculateWeatherModifiers(weatherOn(g, def.id, day).actual, getWeatherCounters(b));
+    const rate = spoilageRate(b.lots >= 2 ? level(b, "storage") : 0) * wm.spoilage;
     const { kept, waste } = spoilBatches(b.stock, day + 1, rate);
     if (waste <= 0) continue;
     g = recordTake({ ...g, branches: { ...g.branches, [def.id]: { ...b, stock: kept } } }, def.id, { waste });
@@ -728,10 +958,13 @@ export function forecastServings(s: GameState, id: BranchId, day: number): Parti
   const b = s.branches[id];
   if (!b) return {};
   const { stock: _held, ...all } = b; // forecast as if every unlocked dish were in stock
-  const w = WEATHER[weatherOn(s, id, day).actual];
-  const tomorrow = (m: EventMods): EventMods => ({ ...m, arrivals: m.arrivals * w.arrivalsMult, drinks: w.coldDrinkMult });
+  const wm = calculateWeatherModifiers(weatherOn(s, id, day).actual, getWeatherCounters(b));
+  const tomorrow = (m: EventMods): EventMods => ({ ...m, arrivals: m.arrivals * wm.arrivals, cookSpeed: m.cookSpeed * wm.cookSpeed, drinks: wm.coldDrinks, terraceUsable: wm.terraceUsable });
+  const analytic = overDay((m) => throughput(branchParams(all, s.menu, id, 1, tomorrow(m))).served);
+  const neutral = overDay((m) => throughput(branchParams(all, s.menu, id, 1, m)).served);
+  const scale = neutral > 0 ? analytic / neutral : wm.arrivals;
   // the analytic day errs low on purpose (§0.1 F); what the branch really sold is the floor
-  const guests = Math.max(overDay((m) => throughput(branchParams(all, s.menu, id, 1, tomorrow(m))).served), (b.demand ?? 0) * w.arrivalsMult);
+  const guests = Math.max(analytic, (b.demand ?? 0) * scale);
   const weights = branchParams(all, s.menu, id, 1, tomorrow(NO_EVENT_MODS)).dishWeights;
   const total = Object.values(weights).reduce((sum: number, v) => sum + (v ?? 0), 0);
   const out: Partial<Record<DishId, number>> = {};
@@ -758,7 +991,12 @@ function restockAll(s: GameState, day: number): GameState {
     if (!b || !isOpen(b)) continue;
     const line = g.lastStatement?.day === day ? g.lastStatement.branches[def.id] : undefined;
     if (line && line.openSec >= CLOCK.dayLengthSec / 2 && line.guests + (line.missed ?? 0) > 0) {
-      const seen = (line.guests + (line.missed ?? 0)) / WEATHER[weatherOn(g, def.id, day).actual].arrivalsMult;
+      const wm = calculateWeatherModifiers(weatherOn(g, def.id, day).actual, getWeatherCounters(b));
+      const { stock: _held, ...all } = b;
+      const onWeather = overDay((m) => throughput(branchParams(all, g.menu, def.id, 1, { ...m, arrivals: m.arrivals * wm.arrivals, cookSpeed: m.cookSpeed * wm.cookSpeed, drinks: wm.coldDrinks, terraceUsable: wm.terraceUsable })).served);
+      const onNeutral = overDay((m) => throughput(branchParams(all, g.menu, def.id, 1, m)).served);
+      const scale = onNeutral > 0 ? onWeather / onNeutral : Math.max(0.1, wm.arrivals);
+      const seen = (line.guests + (line.missed ?? 0)) / Math.max(0.1, scale);
       b = { ...b, demand: b.demand === undefined ? seen : b.demand * (1 - DEMAND_MEMORY) + seen * DEMAND_MEMORY };
       g = { ...g, branches: { ...g.branches, [def.id]: b } };
     }
@@ -817,10 +1055,10 @@ export function campaignForecast(s: GameState, id: BranchId, kind: T2Campaign): 
   if (!b) return { cost, low: 0, high: 0, lost: 0, capacityWarning: false };
   const t = gameTime(s.worldMinutes);
   const day = t.phase === "tutup" ? t.day + 1 : t.day;
-  const w = WEATHER[weatherOn(s, id, day).actual];
+  const wm = calculateWeatherModifiers(weatherOn(s, id, day).actual, getWeatherCounters(b));
   const strength = campaignStrength(kind, day, b.lastCampaign);
   const boost = 1 + ((CAMPAIGNS[kind].effect.traffic ?? 1) - 1) * strength;
-  const at = (m: EventMods, mult: number): EventMods => ({ ...m, arrivals: m.arrivals * w.arrivalsMult * mult, drinks: w.coldDrinkMult });
+  const at = (m: EventMods, mult: number): EventMods => ({ ...m, arrivals: m.arrivals * wm.arrivals * mult, drinks: wm.coldDrinks, terraceUsable: wm.terraceUsable });
   const served = (mult: number): number => overDay((m) => throughput(branchParams(b, s.menu, id, 1, at(m, mult))).served);
   const demand = (mult: number): number => overDay((m) => branchParams(b, s.menu, id, 1, at(m, mult)).arrivalsPerMin);
   const perDay = served(boost) - served(1);
@@ -835,6 +1073,23 @@ export function campaignForecast(s: GameState, id: BranchId, kind: T2Campaign): 
     lost: Math.round(lost),
     capacityWarning: lost > CAPACITY_WARN_SHARE * (demand(boost) - demand(1)),
   };
+}
+
+/** Stops an active campaign at a branch early (§7.2 recovery: always available). */
+export function pauseCampaign(s: GameState, id: BranchId): ActionResult {
+  const b = s.branches[id];
+  const c = b?.campaign;
+  if (!b || !c) return fail("noItem");
+  const day = gameTime(s.worldMinutes).day;
+  const report: CampaignReport = {
+    id: c.id,
+    endDay: Math.max(c.startDay, day),
+    cost: c.cost,
+    extraGuests: Math.round(c.extraGuests),
+    contribution: Math.round(c.contribution),
+  };
+  const { campaign: _ended, ...rest } = b;
+  return { ok: true, state: { ...s, branches: { ...s.branches, [id]: { ...rest, lastCampaign: report } } } };
 }
 
 /**
@@ -853,9 +1108,9 @@ function creditCampaigns(s: GameState, day: number): GameState {
     const boost = campaignBoost(c, day);
     let credited = c;
     if (line && line.guests > 0 && boost > 1) {
-      const w = WEATHER[weatherOn(g, def.id, day).actual];
+      const wm = calculateWeatherModifiers(weatherOn(g, def.id, day).actual, getWeatherCounters(b));
       const served = (mult: number): number =>
-        overDay((m) => throughput(branchParams(b, g.menu, def.id, 1, { ...m, arrivals: m.arrivals * w.arrivalsMult * mult, drinks: w.coldDrinkMult })).served);
+        overDay((m) => throughput(branchParams(b, g.menu, def.id, 1, { ...m, arrivals: m.arrivals * wm.arrivals * mult, drinks: wm.coldDrinks, terraceUsable: wm.terraceUsable })).served);
       const withBoost = served(boost);
       const extra = withBoost > 0 ? line.guests * (1 - served(1) / withBoost) : 0;
       credited = { ...c, extraGuests: c.extraGuests + extra, contribution: c.contribution + (extra * (line.gross - line.cogs)) / line.guests };
@@ -904,6 +1159,12 @@ export function planOrder(s: GameState, id: BranchId, day: number, plan: OrderPl
   if (!b) return [];
   const stock = b.stock ?? [];
   const coming = (b.incoming ?? []).filter((o) => !(skipTonight && o.orderedDay === day && o.status === "pending"));
+
+  // Calculate current storage capacity (§9: storage facility → capacity)
+  const storageLevel = level(b, "storage");
+  const capacity = storageCapacity(storageLevel);
+  const currentBatches = countBatchesByType(stock);
+
   const held: Record<string, number> = {};
   const prices: Record<string, number> = {};
   for (const ing of Object.values(INGREDIENTS)) {
@@ -913,13 +1174,36 @@ export function planOrder(s: GameState, id: BranchId, day: number, plan: OrderPl
     prices[ing.id] = ing.basePrice * (1 + dailySwing(`${s.sessionStartedAt}`, day + 1, ing.id) * SUPPLIERS[plan.supplier].volatility);
   }
   const lines = generateReorderSuggestions(forecastServings(s, id, day + 1), held, prices, plan.supplier, planSafety(plan));
-  const total = lines.reduce((sum, l) => sum + l.totalCost, 0);
+
+  // Trim orders to fit capacity (§9: orders refused/trimmed when storage full)
+  type ReorderLine = typeof lines[number];
+  const trimmed: ReorderLine[] = [];
+  const spaceLeft = {
+    kering: capacity.kering - currentBatches.kering,
+    dingin: capacity.dingin - currentBatches.dingin,
+    beku: capacity.beku - currentBatches.beku,
+  };
+  for (const line of lines) {
+    const ing = INGREDIENTS[line.ingredientId];
+    if (!ing) continue;
+    const storageType = ing.storage;
+    if (spaceLeft[storageType] > 0) {
+      // One batch per ingredient order
+      trimmed.push(line);
+      spaceLeft[storageType]--;
+    }
+    // else: order skipped, storage full
+  }
+
+  // Check minimum order after trimming
+  const total = trimmed.reduce((sum, l) => sum + l.totalCost, 0);
   const min = SUPPLIERS[plan.supplier].minOrder;
   const scale = total > 0 && total < min ? min / total : 1;
+
   // counted goods (eggs) come whole; weighed ones to the hundredth
-  const qty = (l: (typeof lines)[number]): number =>
+  const qty = (l: ReorderLine): number =>
     INGREDIENTS[l.ingredientId].unit === "butir" ? Math.ceil(l.recommendedQty * scale - 1e-9) : Math.ceil(l.recommendedQty * scale * 100 - 1e-9) / 100;
-  return lines.map((l) => createPurchaseOrder(`${id}-${day}-${plan.supplier}-${l.ingredientId}`, plan.supplier, l.ingredientId, qty(l), l.unitPrice, day));
+  return trimmed.map((l) => createPurchaseOrder(`${id}-${day}-${plan.supplier}-${l.ingredientId}`, plan.supplier, l.ingredientId, qty(l), l.unitPrice, day));
 }
 
 /** Places a branch's order for after the close of `day`: paid now, and shown on the closing card. */
@@ -1016,9 +1300,15 @@ function deliverStock(s: GameState): GameState {
     let stock = b.stock ?? [];
     const still: PurchaseOrder[] = [];
     const sinceDawn = t.hour * 60 + t.minute - 360;
+    const wm = calculateWeatherModifiers(weatherOn(g, def.id, t.day).actual, getWeatherCounters(b));
     for (const order of b.incoming) {
       if (order.status === "late" && sinceDawn < LATE_MINUTES) {
         still.push(order);
+        continue;
+      }
+      const slipRng = seeded(`${s.sessionStartedAt}|slip|${order.orderId}`)();
+      if (order.supplierId !== "agen" && order.status === "pending" && t.day >= order.expectedDeliveryDay && sinceDawn < LATE_MINUTES && wm.deliverySlipChance > 0 && slipRng < wm.deliverySlipChance) {
+        still.push({ ...order, status: "late" });
         continue;
       }
       const check = shouldDeliver(order, t.day, seeded(`${s.sessionStartedAt}|delivery|${order.orderId}`)());
@@ -1027,7 +1317,8 @@ function deliverStock(s: GameState): GameState {
         continue;
       }
       const ing = INGREDIENTS[order.ingredientId];
-      const { batch } = deliverOrder(check.order, t.day, ing.shelfLifeDays, qualityVariance(`${s.sessionStartedAt}`, order));
+      const stockLimitRng = seeded(`${s.sessionStartedAt}|stockLimit|${order.orderId}`)();
+      const { batch } = deliverOrder(check.order, t.day, ing.shelfLifeDays, qualityVariance(`${s.sessionStartedAt}`, order), stockLimitRng);
       const received: StockBatch = { ingredientId: order.ingredientId, quantity: batch.qty, quality: batch.quality, receivedDay: t.day, expiresDay: batch.expiresDay, storageType: ing.storage, unitCost: batch.unitCost };
       stock = receiveBatch(stock, received);
     }
@@ -1062,7 +1353,7 @@ export function weatherOn(s: GameState, id: BranchId, day = gameTime(s.worldMinu
 export function branchMods(s: GameState, id: BranchId, now: number): EventMods {
   const ev = eventMods(s.activeDisasters, id, now);
   const w = weatherMods(s, id);
-  return { ...ev, arrivals: ev.arrivals * w.arrivals * campaignMods(s, id), drinks: (ev.drinks ?? 1) * (w.drinks ?? 1), guestBoost: campaignGuests(s, id) };
+  return { ...ev, arrivals: ev.arrivals * w.arrivals * campaignMods(s, id), drinks: (ev.drinks ?? 1) * (w.drinks ?? 1), guestBoost: campaignGuests(s, id), terraceUsable: w.terraceUsable ?? true };
 }
 
 /** A running campaign's boost on the branch's arrivals today (§7.4), as a named modifier. */
@@ -1079,21 +1370,11 @@ function campaignGuests(s: GameState, id: BranchId): Partial<Record<GuestTypeId,
   return out;
 }
 
-/** Today's weather alone as modifiers. Offline uses it too: the clock stands still while away, so so does the weather (§0.1 F). */
+/** Today's weather alone as modifiers, mitigated by owned counters (§4.8). */
 export function weatherMods(s: GameState, id: BranchId): EventMods {
-  const w = WEATHER[weatherOn(s, id).actual];
-  return { arrivals: w.arrivalsMult, cookSpeed: 1, drinks: w.coldDrinkMult };
-}
-
-/** Night appeal factor for a branch's ambience-based arrivals (§4). */
-function nightAppealForBranch(b: BranchState): number {
-  const interior = b.facilities["interior"] ?? 0;
-  const terrace = b.facilities["terrace"] ?? 0;
-  // For simplicity, assume average ambience; the actual value depends on the branch's look
-  const avgAmbience = 1.0;
-  const lightLevel = Math.min(4, Math.floor(interior / 3) + Math.floor(terrace / 2));
-  const lightingFactor = 0.8 + 0.1 * lightLevel;
-  return lightingFactor * avgAmbience;
+  const b = s.branches[id];
+  const wm = calculateWeatherModifiers(weatherOn(s, id).actual, b ? getWeatherCounters(b) : {});
+  return { arrivals: wm.arrivals, cookSpeed: wm.cookSpeed, drinks: wm.coldDrinks, terraceUsable: wm.terraceUsable };
 }
 
 /** Adds to today's counters (served and earned from play, walk-outs). */
@@ -1163,6 +1444,19 @@ export function computeOffline(s: GameState, now: number): OfflineResult {
   return { amount: Math.floor(net * mult), hours, branches, mult };
 }
 
+/** Deducts ingredients consumed while away when claiming an `OfflineResult` (§7.6, §9). */
+export function applyOfflineStock(s: GameState, report: OfflineResult): GameState {
+  let branches: Partial<Record<BranchId, BranchState>> | undefined;
+  for (const [id, r] of Object.entries(report.branches) as [BranchId, OfflineBranch][]) {
+    if (r.remainingStock === undefined) continue;
+    const b = s.branches[id];
+    if (!b) continue;
+    branches ??= { ...s.branches };
+    branches[id] = { ...b, stock: r.remainingStock };
+  }
+  return branches ? { ...s, branches } : s;
+}
+
 /** The Juragan level (§8.2), from Juragan points. */
 export function juraganLevel(s: GameState): number {
   return repLevel(s.juraganPoints);
@@ -1206,10 +1500,9 @@ export function branchNetPerMin(s: GameState, id: BranchId, now: number): number
   const b = s.branches[id];
   if (!b || !isOpen(b)) return 0;
   const mods = branchMods(s, id, now);
-  // Night phases (Malam, Larut) apply ambience bonus to arrivals (§4)
+  // Night phases (Malam, Larut) apply ambience/lighting appeal and electricity cost (§4)
   const isNight = isNightPhase(s.worldMinutes);
-  const nightMod: EventMods = isNight ? { ...mods, arrivals: mods.arrivals * nightAppealForBranch(b) } : mods;
-  const gross = ratePerMin(b, s.menu, id, 1, nightMod) - cogsPerMin(b, s.menu, id, mods);
+  const gross = ratePerMin(b, s.menu, id, 1, mods, isNight) - cogsPerMin(b, s.menu, id, mods, false, isNight);
   return gross - branchCostsPerMin(b, id, throughput(branchParams(b, s.menu, id, 1, mods, isNight)).served, isNight);
 }
 
