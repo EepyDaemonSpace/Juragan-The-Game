@@ -65,7 +65,7 @@ function chips(g: GameState): string {
   return `<ul class="hud-fin__chips">
       ${chip(m.assets, money(assets))}
       ${chip(m.cash, money(g.money), g.money < 0 ? "is-warn is-loss" : g.money < reserve ? "is-warn" : "")}
-      <li class="hud-fin__chip ${debt > 0 ? "is-loss" : "is-profit"}"><small>${escapeHtml(m.debt)}</small><b><button type="button" class="btn btn--ghost" data-action="open-loans">${debt > 0 ? money(debt) : escapeHtml(m.noDebt)}</button></b></li>
+      <li><button type="button" class="hud-fin__chip hud-fin__chip--btn ${debt > 0 ? "is-loss" : "is-profit"}" data-action="open-loans"><small>${escapeHtml(m.debt)}</small><b>${debt > 0 ? money(debt) : escapeHtml(m.noDebt)}</b></button></li>
     </ul>
     <p class="hud-fin__safe">${escapeHtml(fmt(m.safe, { money: formatMoney(Math.max(0, g.money - reserve)) }))}</p>`;
 }
@@ -83,7 +83,7 @@ function week(g: GameState): string {
       ? `<button type="button" class="btn btn--ghost" data-action="repay-loan" data-id="${escapeHtml(firstRepay.id)}">${escapeHtml(S().books.repay)} · ${money(repayCost(firstRepay))}</button>`
       : "";
   const openLoansBtn = `<button type="button" class="btn btn--ghost" data-action="open-loans">${escapeHtml(m.loansMenu ?? m.applyLoan)}</button>`;
-  return `<section class="hud-fin__section"><h3>${escapeHtml(m.week)}</h3><p>${escapeHtml(fmt(m.weekLine, { fixed: formatMoney(fixed) }))}</p>${loanLine}${repay}${openLoansBtn}</section>`;
+  return `<section class="hud-fin__section"><h3>${escapeHtml(m.week)}</h3><p>${escapeHtml(fmt(m.weekLine, { fixed: formatMoney(fixed) }))}</p>${loanLine}<div class="hud-fin__actions">${repay}${openLoansBtn}</div></section>`;
 }
 
 /** The button text for a suggested recovery move (§7.2). */

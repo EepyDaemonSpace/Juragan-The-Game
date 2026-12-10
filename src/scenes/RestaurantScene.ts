@@ -194,6 +194,8 @@ export class RestaurantScene extends Phaser.Scene {
     });
     const offPick = on("challenge-pick", ({ tier }) => this.pickTier(tier));
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, offPick);
+    const offSync = on("rush-sync", () => this.announceRush());
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, offSync);
     const offPop = on("effect-pop", ({ text, at }) => this.effectPop(text, at));
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, offPop);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -539,7 +541,7 @@ export class RestaurantScene extends Phaser.Scene {
     if (rush) {
       setRushMode(true);
       this.rushOn = true;
-      emit("rush", { rush: { id: rush.id, endsIn: rush.endsIn } });
+      emit("rush", { rush: { id: rush.id, endsIn: rush.endsIn, total: rush.total } });
       if (kept.sim.challenge && kept.sim.challenge.branch === g.activeBranch) this.setChallenge(kept.sim.challenge);
     }
     this.rolledKey = kept.sim.rolledKey ?? "";
@@ -580,6 +582,16 @@ export class RestaurantScene extends Phaser.Scene {
     const def = rushDefById(plan.id);
     const e = def ? this.sim.startRush(def, plan.durationSec, plan.arrivalMult) : null;
     if (e) this.applySimEvents([e]);
+  }
+
+  /**
+   * Re-sends the rush and the challenge on screen. On a reload the HUD can be built after the
+   * scene has already restored them, so it asks for them once it is ready (bus.ts `rush-sync`).
+   */
+  private announceRush(): void {
+    const rush = this.sim.rush;
+    emit("rush", { rush: rush ? { id: rush.id, endsIn: rush.endsIn, total: rush.total } : null });
+    emit("challenge", { challenge: this.challenge });
   }
 
   /** A rush began in an owned, open branch: offer it as a challenge. */

@@ -7,6 +7,7 @@ async function start(page: Page, name = "Warung Uji", gender: "pria" | "wanita" 
   await expect(input).toBeVisible({ timeout: 15_000 });
   await input.fill(name);
   await page.locator(`.hud-profile__gender:has(input[value=${gender}])`).click();
+  await page.locator('[data-action="onboard-next"]').click();
   await page.locator(".hud-profile button[type=submit]").click();
   await expect(page.locator(".hud-modal")).toHaveAttribute("aria-hidden", "true");
 }
@@ -152,14 +153,15 @@ test("a new player names their warung and picks the owner; it shows and is remem
   await page.goto("/");
   const input = page.locator("#profile-name");
   await expect(input).toBeVisible({ timeout: 15_000 });
-  // too short, and no owner chosen yet: the sheet explains and stays open
+  // too short, and no owner chosen yet: the sheet explains and stays on Tab 1
   await input.fill("A");
-  await page.locator(".hud-profile button[type=submit]").click();
+  await page.locator('[data-action="onboard-next"]').click();
   await expect(page.locator("#profile-error")).not.toBeEmpty();
   await input.fill("Warung Bu Sari");
-  await page.locator(".hud-profile button[type=submit]").click();
+  await page.locator('[data-action="onboard-next"]').click();
   await expect(page.locator("#profile-error")).not.toBeEmpty();
   await page.locator(".hud-profile__gender:has(input[value=wanita])").click();
+  await page.locator('[data-action="onboard-next"]').click();
   await page.locator(".hud-profile button[type=submit]").click();
   await expect(page.locator("[data-warung-name]")).toHaveText("Warung Bu Sari");
 

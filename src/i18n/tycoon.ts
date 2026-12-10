@@ -69,6 +69,9 @@ interface Strings {
     readonly menuNote: string;
     readonly budgetLine: string;
     readonly budgetOver: string;
+    readonly budgetOk: string;
+    readonly budgetHigh: string;
+    readonly budgetHighHint: string;
     readonly sellsFor: string;
     readonly sellsForHere: string;
     /** A recipe dish's stock on its menu card (§9): servings left, or sold out. */
@@ -172,6 +175,10 @@ interface Strings {
     readonly genderWanita: string;
     readonly honorific: Readonly<Record<"pria" | "wanita", string>>;
     readonly profileStart: string;
+    readonly profileTab1: string;
+    readonly profileTab2: string;
+    readonly profileNext: string;
+    readonly profileBack: string;
     readonly start: {
       readonly title: string;
       readonly noDebt: string;
@@ -332,6 +339,9 @@ interface Strings {
     readonly counterTip: string;
     readonly counters: Readonly<Record<"awning" | "indoor_seating" | "backup_power" | "cold_storage" | "drainage", string>>;
     readonly forecastNote: string;
+    readonly secToday: string;
+    readonly secReview: string;
+    readonly secTomorrow: string;
     /** The closing card's shift stars (§4) and its two buttons (§3.1). */
     readonly starsLabel: string;
     readonly starsWhy: Readonly<Record<"all" | "walkouts" | "satisfaction", string>>;
@@ -375,6 +385,18 @@ interface Strings {
     readonly paketRemove: string;
     readonly paketAdd: string;
     readonly paketEmpty: string;
+    readonly opsTitle: string;
+    readonly tilePaket: string;
+    readonly tileOrder: string;
+    readonly tileMarket: string;
+    readonly tilePromo: string;
+    readonly paketShort: string;
+    readonly tileNone: string;
+    readonly secActive: string;
+    readonly secBench: string;
+    readonly secLocked: string;
+    readonly tabDishes: string;
+    readonly tabOps: string;
     readonly group: Readonly<Record<"star" | "workhorse" | "puzzle" | "dog", string>>;
     readonly tip: Readonly<Record<"star" | "workhorse" | "puzzle" | "dog", string>>;
     readonly line: string;
@@ -723,6 +745,20 @@ interface Strings {
       readonly loansMenu: string;
       readonly loansHead: string;
       readonly loansSub: string;
+      readonly loansSubFree: string;
+      readonly bankTabSubOk: string;
+      readonly bankTabSubLocked: string;
+      readonly onlineTabSub: string;
+      readonly onlineTabBusy: string;
+      readonly bankProgress: string;
+      readonly sumReceive: string;
+      readonly sumPay: string;
+      readonly sumTotal: string;
+      readonly whenNow: string;
+      readonly whenTomorrow: string;
+      readonly perWeekShort: string;
+      readonly perDayShort: string;
+      readonly submitLoanAmt: string;
       readonly yourLoans: string;
       readonly noActiveLoans: string;
       readonly applySection: string;
@@ -858,6 +894,9 @@ const id: Strings = {
     menuNote: "Resep berlaku di semua cabang. Tiap level menaikkan harga 8%; bintang menaikkan kualitas dan anggaran tamu. Harga Murah, Normal atau Mahal dipilih per cabang: bahan tetap sama, tamu menilai harganya.",
     budgetLine: "Tagihan rata-rata {bill} · anggaran tamu {budget}",
     budgetOver: "Harga di atas anggaran tamu: {pct}% tamu urung datang. Naikkan rating atau suasana, atau jangan naikkan harga dulu.",
+    budgetOk: "✅ Harga pas: tagihan {bill}, anggaran tamu {budget}",
+    budgetHigh: "⚠️ Harga kemahalan: ±{pct}% tamu urung datang",
+    budgetHighHint: "Tagihan {bill} > anggaran tamu {budget}. Naikkan rating atau suasana dulu.",
     sellsFor: "Harga {price} · masak {sec} dtk",
     sellsForHere: "Harga di sini {price} · berikutnya {next}",
     stockLeft: "Stok ±{n} porsi",
@@ -958,6 +997,10 @@ const id: Strings = {
     genderWanita: "Perempuan",
     honorific: { pria: "Pak", wanita: "Bu" },
     profileStart: "Buka warung!",
+    profileTab1: "1. Profil",
+    profileTab2: "2. Modal Awal",
+    profileNext: "Lanjut →",
+    profileBack: "← Kembali",
     start: {
       title: "Mulai dari…",
       noDebt: "Tanpa utang keluarga (modal lebih kecil, mulai lebih pelan)",
@@ -1266,6 +1309,9 @@ const id: Strings = {
     counterTip: "Saran persiapan besok: {list}",
     counters: { awning: "Kanopi", indoor_seating: "Kursi indoor", backup_power: "Genset cadangan", cold_storage: "Pendingin tambahan", drainage: "Drainase" },
     forecastNote: "Perkiraan, {pct}% tepat",
+    secToday: "Hasil hari ini",
+    secReview: "Penilaian shift",
+    secTomorrow: "Persiapan besok",
     starsLabel: "Bintang shift",
     starsWhy: { all: "Shift sempurna!", walkouts: "Tamu pergi lebih dari 8%", satisfaction: "Kepuasan tamu di bawah 75" },
     starsPoints: "+{points} poin Juragan",
@@ -1315,6 +1361,18 @@ const id: Strings = {
     paketRemove: "Hapus",
     paketAdd: "Pasangkan",
     paketEmpty: "Aktifkan minimal 1 makanan dan 1 minuman di menu cabang untuk membuat paket.",
+    opsTitle: "Operasional harian",
+    tilePaket: "Paket menu",
+    tileOrder: "Stok bahan",
+    tileMarket: "Info tamu",
+    tilePromo: "Promosi",
+    paketShort: "{n}/{slots} aktif",
+    tileNone: "Belum aktif",
+    secActive: "Di menu sekarang",
+    secBench: "Cadangan (di luar menu)",
+    secLocked: "Resep belum dibuka",
+    tabDishes: "🍽️ Hidangan",
+    tabOps: "📋 Operasional",
     group: { star: "Laris & untung", workhorse: "Laris tapi tipis", puzzle: "Untung tapi sepi", dog: "Sepi & tipis" },
     tip: { star: "pertahankan mutunya", workhorse: "naikkan harga atau hemat bahan", puzzle: "jadikan spesial atau promosikan", dog: "keluarkan dari menu" },
     line: "🍽️ {group}: {dishes}",
@@ -1712,6 +1770,20 @@ const id: Strings = {
       loansMenu: "Pinjaman",
       loansHead: "Pinjaman",
       loansSub: "Total utang berjalan: {money}",
+      loansSubFree: "Bebas utang",
+      bankTabSubOk: "Bunga {pct}% · besok 06:00",
+      bankTabSubLocked: "🔒 {n}/5 syarat",
+      onlineTabSub: "Cair sekarang · 1%/hari",
+      onlineTabBusy: "1 aktif berjalan",
+      bankProgress: "Syarat Kredit Usaha ({n}/5 terpenuhi)",
+      sumReceive: "Kamu terima",
+      sumPay: "Cicilan",
+      sumTotal: "Total kembali",
+      whenNow: "Sekarang",
+      whenTomorrow: "Besok 06:00",
+      perWeekShort: "/ minggu",
+      perDayShort: "/ hari",
+      submitLoanAmt: "Ajukan · Terima {money}",
       yourLoans: "Utangmu",
       noActiveLoans: "Tidak ada utang aktif.",
       applySection: "Ajukan pinjaman",
@@ -1882,6 +1954,9 @@ const en: Strings = {
     menuNote: "Recipes are shared by every branch. Each level raises the price by 8%; stars raise quality and what guests will spend. Cheap, Normal or Premium pricing is set per branch: ingredients cost the same, guests judge the price.",
     budgetLine: "Average bill {bill} · guests' budget {budget}",
     budgetOver: "Prices are above the guests' budget: {pct}% of guests stay away. Raise the rating or the ambience, or hold prices for now.",
+    budgetOk: "✅ Prices fit: bill {bill}, guests' budget {budget}",
+    budgetHigh: "⚠️ Too pricey: ~{pct}% of guests stay away",
+    budgetHighHint: "Bill {bill} > guests' budget {budget}. Raise rating or ambience first.",
     sellsFor: "Sells for {price} · cooks in {sec}s",
     sellsForHere: "Sells for {price} here · next {next}",
     stockLeft: "Stock ≈{n} servings",
@@ -1982,6 +2057,10 @@ const en: Strings = {
     genderWanita: "Female",
     honorific: { pria: "Pak", wanita: "Bu" },
     profileStart: "Open my warung!",
+    profileTab1: "1. Profile",
+    profileTab2: "2. Starting Point",
+    profileNext: "Next →",
+    profileBack: "← Back",
     start: {
       title: "Start as…",
       noDebt: "No family loan (less capital, a slower start)",
@@ -2290,6 +2369,9 @@ const en: Strings = {
     counterTip: "Suggested prep for tomorrow: {list}",
     counters: { awning: "Awning", indoor_seating: "Indoor seating", backup_power: "Generator", cold_storage: "Extra Cold Storage", drainage: "Drainage" },
     forecastNote: "Forecast, {pct}% right",
+    secToday: "Today's results",
+    secReview: "Shift review",
+    secTomorrow: "Get ready for tomorrow",
     starsLabel: "Shift stars",
     starsWhy: { all: "A perfect shift!", walkouts: "More than 8% of guests walked out", satisfaction: "Guest satisfaction under 75" },
     starsPoints: "+{points} Juragan points",
@@ -2339,6 +2421,18 @@ const en: Strings = {
     paketRemove: "Remove",
     paketAdd: "Pair",
     paketEmpty: "Keep at least 1 main and 1 drink on this branch's menu to build a combo.",
+    opsTitle: "Daily operations",
+    tilePaket: "Combos",
+    tileOrder: "Stock order",
+    tileMarket: "Guest mix",
+    tilePromo: "Marketing",
+    paketShort: "{n}/{slots} active",
+    tileNone: "None running",
+    secActive: "On the menu",
+    secBench: "Bench (off menu)",
+    secLocked: "Locked recipes",
+    tabDishes: "🍽️ Dishes",
+    tabOps: "📋 Operations",
     group: { star: "Popular & profitable", workhorse: "Popular, thin margin", puzzle: "Profitable, quiet", dog: "Quiet & thin" },
     tip: { star: "keep its quality", workhorse: "raise its price or cut its cost", puzzle: "make it the special or promote it", dog: "take it off the menu" },
     line: "🍽️ {group}: {dishes}",
@@ -2727,6 +2821,20 @@ const en: Strings = {
       loansMenu: "Loans",
       loansHead: "Loans",
       loansSub: "Active debt: {money}",
+      loansSubFree: "Debt-free",
+      bankTabSubOk: "{pct}% flat · tomorrow 06:00",
+      bankTabSubLocked: "🔒 {n}/5 checks",
+      onlineTabSub: "Instant · 1%/day",
+      onlineTabBusy: "1 active loan",
+      bankProgress: "Bank eligibility ({n}/5 met)",
+      sumReceive: "You get",
+      sumPay: "Payment",
+      sumTotal: "Total repay",
+      whenNow: "Now",
+      whenTomorrow: "Tomorrow 06:00",
+      perWeekShort: "/ wk",
+      perDayShort: "/ day",
+      submitLoanAmt: "Apply · Receive {money}",
       yourLoans: "Your loans",
       noActiveLoans: "No active loans.",
       applySection: "Apply for a loan",

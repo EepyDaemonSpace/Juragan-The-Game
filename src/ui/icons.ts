@@ -51,7 +51,25 @@ type ChromeIcon =
   | "trophy"
   | "chart"
   | "coin"
-  | "clock";
+  | "clock"
+  | "warn"
+  | "info"
+  | "box"
+  | "bank"
+  | "phone"
+  | "clipboard"
+  | "megaphone"
+  | "sos"
+  | "ban"
+  | "door"
+  | "rain"
+  | "storm"
+  | "wave"
+  | "smile"
+  | "grin"
+  | "angry"
+  | "pria"
+  | "wanita";
 
 /** Panel items: each one's icon is named by its id. */
 export type ItemIcon = FacilityId | StaffRole | DishId | `lot${LotNumber}` | BranchId | ShopItemId | "coins";
@@ -112,6 +130,33 @@ function lotGlyph(n: LotNumber): Glyph {
 }
 
 const GLYPHS: Readonly<Record<IconName, Glyph>> = {
+  // --- status and message icons (used where text carried an emoji) ---
+  warn: { duo: '<path d="M12 3.5 22 20.5H2Z"/>', line: '<path d="M12 3.5 22 20.5H2Z"/><path d="M12 10v4.5"/><path d="M12 17.6v.1"/>' },
+  info: { duo: '<circle cx="12" cy="12" r="9"/>', line: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><path d="M12 7.6v.1"/>' },
+  box: { duo: '<path d="m3.5 7.5 8.5-4 8.5 4v9l-8.5 4-8.5-4Z"/>', line: '<path d="m3.5 7.5 8.5-4 8.5 4v9l-8.5 4-8.5-4Z"/><path d="m3.5 7.5 8.5 4 8.5-4"/><path d="M12 11.5v9"/>' },
+  bank: { duo: '<path d="M3 9.5 12 4l9 5.5Z"/>', line: '<path d="M3 9.5 12 4l9 5.5Z"/><path d="M5.5 12v5.5M10 12v5.5M14 12v5.5M18.5 12v5.5"/><path d="M3 20.5h18"/>' },
+  phone: { duo: '<rect x="7" y="2.8" width="10" height="18.4" rx="2.2"/>', line: '<rect x="7" y="2.8" width="10" height="18.4" rx="2.2"/><path d="M10.8 18.2h2.4"/>' },
+  clipboard: { duo: '<rect x="5" y="4.5" width="14" height="17" rx="2"/>', line: '<rect x="5" y="4.5" width="14" height="17" rx="2"/><path d="M9 4.5V3.2h6v1.3"/><path d="M8.5 10.5h7M8.5 14h7M8.5 17.5h4"/>' },
+  megaphone: { duo: '<path d="M3.5 10v4h3l8 4.5v-13L6.5 10Z"/>', line: '<path d="M3.5 10v4h3l8 4.5v-13L6.5 10Z"/><path d="M18.5 9.5a4 4 0 0 1 0 5"/><path d="m6.5 14 1.2 5"/>' },
+  sos: { duo: '<circle cx="12" cy="12" r="9"/>', line: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.6"/><path d="m5.6 5.6 3.9 3.9M18.4 5.6l-3.9 3.9M5.6 18.4l3.9-3.9M18.4 18.4l-3.9-3.9"/>' },
+  ban: { duo: '<circle cx="12" cy="12" r="9"/>', line: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6 18.4 18.4"/>' },
+  door: { duo: '<path d="M6 21V4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21Z"/>', line: '<path d="M6 21V4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21"/><path d="M3.5 21h17"/><path d="M14.2 12v.1"/>' },
+  rain: { duo: '<path d="M7 15.5a4.2 4.2 0 0 1-.4-8.4A5.6 5.6 0 0 1 17.4 8a3.8 3.8 0 0 1-.4 7.5Z"/>', line: '<path d="M7 15.5a4.2 4.2 0 0 1-.4-8.4A5.6 5.6 0 0 1 17.4 8a3.8 3.8 0 0 1-.4 7.5Z"/><path d="m8.5 18.5-1 2M12.5 18.5l-1 2M16.5 18.5l-1 2"/>' },
+  storm: { duo: '<path d="M7 15.5a4.2 4.2 0 0 1-.4-8.4A5.6 5.6 0 0 1 17.4 8a3.8 3.8 0 0 1-.4 7.5Z"/>', line: '<path d="M7 15.5a4.2 4.2 0 0 1-.4-8.4A5.6 5.6 0 0 1 17.4 8a3.8 3.8 0 0 1-.4 7.5Z"/><path d="m12.8 14.5-2.6 4h3.6l-2.4 3.5"/>' },
+  wave: { line: '<path d="M2.5 8c2-2 3.5-2 5.5 0s3.5 2 5.5 0 3.5-2 5.5 0"/><path d="M2.5 13c2-2 3.5-2 5.5 0s3.5 2 5.5 0 3.5-2 5.5 0"/><path d="M2.5 18c2-2 3.5-2 5.5 0s3.5 2 5.5 0 3.5-2 5.5 0"/>' },
+  smile: { duo: '<circle cx="12" cy="12" r="9"/>', line: '<circle cx="12" cy="12" r="9"/><path d="M9 10v.1M15 10v.1"/><path d="M8.5 14.3a4.2 4.2 0 0 0 7 0"/>' },
+  grin: { duo: '<circle cx="12" cy="12" r="9"/>', line: '<circle cx="12" cy="12" r="9"/><path d="M9 9.6v.1M15 9.6v.1"/><path d="M8 13.5h8a4 4 0 0 1-8 0Z"/>' },
+  angry: { duo: '<circle cx="12" cy="12" r="9"/>', line: '<circle cx="12" cy="12" r="9"/><path d="m7.5 8.3 3 1.6M16.5 8.3l-3 1.6"/><path d="M8.5 16.5a4.2 4.2 0 0 1 7 0"/>' },
+  pria: {
+    // male: head + shoulders silhouette
+    duo: '<circle cx="12" cy="7" r="3.5"/><path d="M4 12.5a8 8 0 0 1 16 0v9h-16Z"/>',
+    line: '<circle cx="12" cy="7" r="3.5"/><path d="M4 12.5a8 8 0 0 1 16 0v9H4Z"/><path d="M8 20v2M16 20v2"/><path d="M12 20v2"/>',
+  },
+  wanita: {
+    // female: head + dress silhouette
+    duo: '<circle cx="12" cy="7" r="3.5"/><path d="M5 12.5a7 7 0 0 1 14 0l-2 3v8.5h-10V15.5Z"/>',
+    line: '<circle cx="12" cy="7" r="3.5"/><path d="M5 12.5a7 7 0 0 1 14 0l-2 3v8.5h-10V15.5Z"/><path d="M9 15.5 7 22M15 15.5l2 6.5"/>',
+  },
   // --- dock ---
   build: {
     // claw hammer: a block head across the top of a diagonal handle

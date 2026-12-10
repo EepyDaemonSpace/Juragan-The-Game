@@ -127,13 +127,14 @@ import { persistTycoon, useTycoon, type OfflineReport } from "@state/tycoon-stor
 import { COSTS, statementTotal, type OfflineBranch } from "@game/tycoon/ledger";
 import { cashAlert, isLastOpen, recoveryPlan, rescueOffer, sellValue, type RecoveryAction } from "@game/tycoon/recovery";
 import { bestTier, effectOf, limiter, preview, suggestion, tierNets, type Preview, type Purchase } from "@game/tycoon/explain";
+import { checkName, isGender } from "@game/tycoon/profile";
 import { DEFAULT_START, START_MODES, startSetup, type StartModeId } from "@game/tycoon/startModes";
 import { emit, on, type UiTab } from "./bus";
 import { cityMapSvg } from "./cityMaps";
 import { loginWithGoogle, signOut } from "@sb/auth";
 import { account } from "@sb/tycoonCloud";
 import { ICON_HUES, icon, iconBadge as badge, type IconName } from "./icons";
-import { art } from "./art";
+import { installEmojiIcons } from "./emojiIcons";
 import { DesignPanel } from "./designPanel";
 import { boardAbout, boardBody, boardTabs, loadBoard, type BoardData } from "./leaderboard";
 import { statisticsBody } from "./statistics";
@@ -341,7 +342,20 @@ function closedResult(g: GameState, day: number, still: boolean): string {
     ${line("is-in", S().books.gross, `+${formatMoney(t.gross + t.tips)}`)}
     ${out(parts.cogs, t.cogs)}${out(parts.waste, t.waste)}${out(parts.marketing, t.marketing)}${out(parts.wages, t.wages)}${out(parts.rent, t.rent)}${out(parts.other, t.utilities + t.maintenance + t.cleaning + t.electricity + t.fees + t.permits)}
     ${line(`is-net ${st.net < 0 ? "is-loss" : "is-profit"}`, parts.net, formatMoney(st.net))}
-  </ol>${t.restock > 0 ? orderRow(g, `−${formatMoney(t.restock)}`) : ""}`;
+  </ol>`;
+}
+
+/** Tomorrow's stock order row, once tonight's restock is settled. */
+function closedRestock(g: GameState, day: number): string {
+  const st = g.lastStatement;
+  if (!st || st.day !== day) return "";
+  const t = statementTotal(st);
+  return t.restock > 0 ? orderRow(g, `−${formatMoney(t.restock)}`) : "";
+}
+
+/** A titled block of the closing card. */
+function daySection(title: string, body: string): string {
+  return body.trim() === "" ? "" : `<section class="hud-day__sec"><h4>${escapeHtml(title)}</h4>${body}</section>`;
 }
 
 /** The closing card's menu report in one line (§8.4): the best group's dishes, and a button to the full report. */
@@ -436,7 +450,10 @@ function closedShift(g: GameState, day: number, resting: boolean): string {
   const actions = resting
     ? `<p class="hud-day__resting">${escapeHtml(c.resting)}</p><div class="hud-day__actions"><button type="button" class="btn btn--gold" data-action="start-day">${escapeHtml(c.startNow)} ▶</button></div>`
     : `<div class="hud-day__actions"><button type="button" class="btn btn--gold" data-action="start-day">${escapeHtml(c.startNow)} ▶</button><button type="button" class="btn" data-action="rest-night">${escapeHtml(c.rest)}</button></div>`;
-  return stars + soldOut + menuLine(g, day) + campaignLines(g, day) + besok + actions;
+  // what happened (stars, shortages, menu report), then what to do before tomorrow
+  const review = daySection(c.secReview, stars + soldOut + menuLine(g, day) + campaignLines(g, day));
+  const tomorrow = daySection(c.secTomorrow, closedRestock(g, day) + besok);
+  return review + tomorrow + actions;
 }
 
 /** The price tier switch's faces (§3.7 U4): shape and words, not colour alone. */
@@ -518,6 +535,7 @@ export class Hud {
   private challengeCleared = false;
   private challengeKey = "";
   private tab: UiTab | null = null;
+  private menuSub: "dishes" | "ops" = "dishes";
   private cards: Card[] = [];
   private mapCards: Card[] = [];
   private mapCity: CityId = "jakarta";
@@ -570,10 +588,12 @@ export class Hud {
     this.rushBanner.hidden = true;
     this.rushBanner.setAttribute("role", "status");
 
-    // Top-left: who and what next (brand, mission, reputation). Top-right: the numbers and status.
-    // The rush banner sits between them so every layout can give it its own slot.
+    // Top-left: brand + rep side-by-side in an identity row, next mission below. Top-right: single clean bar.
+    // The rush / closing / event banners sit cleanly in center without squeezing the corners.
     const left = el("div", "hud-top__left");
-    left.append(this.brand, this.goalBar, this.rep);
+    const identity = el("div", "hud-top__identity");
+    identity.append(this.brand, this.rep);
+    left.append(identity, this.goalBar);
     this.eventBanner = el("div", "hud-event");
     this.eventBanner.hidden = true;
     this.eventBanner.setAttribute("role", "status");
@@ -586,6 +606,8 @@ export class Hud {
 
     this.root.append(this.top, this.visit, this.dock, this.panel, this.map, this.toasts, this.modal);
     mount.append(this.root);
+    // one icon style: emoji in panel text become the game's own icons
+    installEmojiIcons(this.root);
 
     this.renderChrome();
     this.watchLayout();
@@ -632,6 +654,8 @@ export class Hud {
     on("open", ({ tab, focus }) => this.open(tab, focus));
     on("rush", ({ rush }) => this.setRush(rush));
     on("challenge", ({ challenge, result }) => this.setChallenge(challenge, result));
+    // A reload can restore a rush in the scene before this HUD exists: ask for what is on now.
+    emit("rush-sync", {});
     on("rep-up", ({ level }) => this.celebrate(level));
     on("disaster", ({ branchId }) => {
       const s = S().ui;
@@ -849,7 +873,7 @@ export class Hud {
     const measure = (): void => {
       const hud = this.root.getBoundingClientRect();
       if (hud.height === 0) return;
-      // In the stacked (phone) layout the right cluster is display:contents and has no box.
+      // Top right edge sets desktop panel top; on phone layouts left/identity/stats use display:contents.
       const right = this.stats.getBoundingClientRect();
       const topEdge = right.height > 0 ? right.bottom : this.top.getBoundingClientRect().bottom;
       const dock = this.dock.getBoundingClientRect();
@@ -1000,8 +1024,10 @@ export class Hud {
     const mapOpen = this.map.getAttribute("aria-hidden") === "false";
     this.root.classList.toggle("has-panel", this.panel.getAttribute("aria-hidden") === "false");
     this.root.classList.toggle("has-map", mapOpen);
+    const panelOpen = this.panel.getAttribute("aria-hidden") === "false";
     for (const btn of this.dock.querySelectorAll<HTMLButtonElement>("[data-tab]")) {
-      const active = btn.dataset.tab === (mapOpen ? "branches" : this.tab);
+      // only a tab whose panel (or the map) is on screen is lit; a closed panel leaves none
+      const active = mapOpen ? btn.dataset.tab === "branches" : panelOpen && btn.dataset.tab === this.tab;
       btn.classList.toggle("is-active", active);
       btn.setAttribute("aria-pressed", String(active));
     }
@@ -1364,6 +1390,13 @@ export class Hud {
         this.pauseConfirm = null;
         this.showFinance();
         break;
+      case "menu-sub":
+        if (id === "dishes" || id === "ops") {
+          this.menuSub = id;
+          playSfx("click");
+          this.refresh();
+        }
+        break;
       case "market":
         this.showMarket();
         break;
@@ -1609,7 +1642,8 @@ export class Hud {
     } finally {
       this.opening = false;
     }
-    if (tab) this.refresh();
+    // closing (tab null) refreshes too, so the dock stops lighting the tab that just closed
+    this.refresh();
   }
 
   private openPanel(tab: UiTab | null, focus?: string): void {
@@ -1917,148 +1951,194 @@ export class Hud {
   private menuTab(): void {
     const s = S();
     this.limiterLine();
-    this.panelBody.append(el("p", "hud-note", escapeHtml(s.ui.menuNote)));
-    // what guests will spend here against today's bill (§5.4)
-    const budget = el("p", "hud-budget");
-    this.addCard({
-      node: budget,
-      refresh: (g) => {
-        const p = branchParams(branchOf(g), g.menu, g.activeBranch);
-        const line = fmt(s.ui.budgetLine, { bill: formatMoney(p.avgPrice * p.priceMult), budget: formatMoney(p.budget) });
-        const over = p.demandFactor < 1 ? ` ${fmt(s.ui.budgetOver, { pct: Math.round((1 - p.demandFactor) * 100) })}` : "";
-        setText(budget, line + over);
-        budget.classList.toggle("is-over", p.demandFactor < 1);
-      },
-    });
-    // the menu board (§8.4): slots used and the special, built once and updated in place
-    const board = el("p", "hud-order-card hud-order-row hud-menu-board");
-    const boardText = el("span", "", "");
-    // yesterday's menu report, any time of day
-    const reportBtn = el("button", "btn hud-order-row__btn", escapeHtml(S().menuBoard.open));
-    reportBtn.dataset.action = "menu-report";
-    board.append(boardText, reportBtn);
-    this.addCard({
-      node: board,
-      refresh: (g) => {
-        const b = g.branches[g.activeBranch];
-        board.hidden = !b;
-        if (!b) return;
-        reportBtn.hidden = !g.lastStatement?.branches[g.activeBranch]?.dishes;
-        const m = S().menuBoard;
-        const n = menuOf(b, g.menu).length;
-        const slots = menuSlots(b);
-        const focus = n < slots ? fmt(m.focus, { pct: Math.round(MENU.emptySlotSpeed * (slots - n) * 100) }) : "";
-        const special = b.special ? fmt(m.special, { dish: DISH_BY_ID[b.special].name }) : m.noSpecial;
-        setText(boardText, `${fmt(m.slots, { n, slots })}${focus}\n${special}`);
-      },
-    });
-    const paketRow = el("p", "hud-order-card hud-order-row");
-    const paketText = el("span", "", "");
-    const paketBtn = el("button", "btn hud-order-row__btn", escapeHtml(S().menuBoard.paketOpen));
-    paketBtn.dataset.action = "prep-paket";
-    paketRow.append(paketText, paketBtn);
-    this.addCard({
-      node: paketRow,
-      refresh: (g) => {
-        const b = g.branches[g.activeBranch];
-        paketRow.hidden = !b;
-        if (!b) return;
-        const m = S().menuBoard;
-        const pks = activePakets(b, g.menu, false);
-        const cap = paketSlots(b);
-        const list = pks.map((pk) => `${DISH_BY_ID[pk.main].name} + ${DISH_BY_ID[pk.drink].name}`).join(", ");
-        setText(paketText, pks.length > 0 ? fmt(m.paketRow, { n: pks.length, slots: cap, list }) : m.paketNone);
-      },
-    });
-    // Persiapan's stock order lives with the menu it feeds (§9)
-    // built once, only its words change: a button rebuilt each refresh would drop taps
-    const orderCard = el("p", "hud-order-card hud-order-row");
-    const orderText = el("span", "", "");
-    const orderBtn = el("button", "btn hud-order-row__btn", escapeHtml(S().order.open));
-    orderBtn.dataset.action = "prep-order";
-    orderCard.append(orderText, orderBtn);
-    this.addCard({
-      node: orderCard,
-      refresh: (g) => {
-        const b = g.branches[g.activeBranch];
-        orderCard.hidden = !b || !isOpen(b);
-        if (!b || orderCard.hidden) return;
-        const o = S().order;
-        const plan = orderPlanOf(b);
-        const money = fmt(o.cost, { money: formatMoney(orderCost(g, g.activeBranch, plan)) });
-        setText(orderText, fmt(o.row, { level: o.level[plan.level].name, supplier: o.supplier[plan.supplier].name, money }));
-      },
-    });
-    // who's coming now (§5.9 basic), with the button to the market panel
-    const marketRow = el("p", "hud-order-card hud-order-row");
-    const marketText = el("span", "", "");
-    const marketBtn = el("button", "btn hud-order-row__btn", escapeHtml(S().market.open));
-    marketBtn.dataset.action = "market";
-    marketRow.append(marketText, marketBtn);
-    this.addCard({
-      node: marketRow,
-      refresh: (g) => {
-        const b = g.branches[g.activeBranch];
-        const phase = phaseAt(g.worldMinutes);
-        marketRow.hidden = !b || phase === "tutup";
-        if (!b || marketRow.hidden) return;
-        const mk = S().market;
-        const boost = branchMods(g, g.activeBranch, Date.now()).guestBoost ?? {};
-        const mix = (Object.entries(branchParams(b, g.menu, g.activeBranch, 1, { arrivals: 1, cookSpeed: 1, phase, guestBoost: boost }).guestMix) as [GuestTypeId, number][])
-          .sort((x, y) => y[1] - x[1])
-          .slice(0, 2)
-          .map(([t, share]) => `${mk.type[t]} ${Math.round(share * 100)}%`)
-          .join(", ");
-        setText(marketText, fmt(mk.row, { list: mix }));
-      },
-    });
-    // marketing (§7.4): what's running, and the button to the Promosi dialog
-    const campaignCard = el("p", "hud-order-card hud-order-row");
-    const campaignText = el("span", "", "");
-    const campaignBtn = el("button", "btn hud-order-row__btn", escapeHtml(S().campaign.open));
-    campaignBtn.dataset.action = "prep-campaign";
-    campaignCard.append(campaignText, campaignBtn);
-    this.addCard({
-      node: campaignCard,
-      refresh: (g) => {
-        const b = g.branches[g.activeBranch];
-        campaignCard.hidden = !b || !isOpen(b);
-        if (!b || campaignCard.hidden) return;
-        const c = S().campaign;
-        const run = b.campaign;
-        const today = gameTime(g.worldMinutes).day;
-        setText(
-          campaignText,
-          !run ? c.none : run.viralDay === today ? fmt(c.viral, { name: c.name[run.id] }) : fmt(c.running, { name: c.name[run.id], day: run.endDay }),
-        );
-      },
-    });
+
+    // 1. Slim 1-Card Status Strip: slots/focus, special, and budget balance
+    const cockpit = el("section", "hud-menu-cockpit");
+    const cockpitPills = el("div", "hud-menu-cockpit__pills");
+    const slotPill = el("span", "hud-menu-cockpit__pill", "");
+    const specialPill = el("span", "hud-menu-cockpit__pill", "");
+    const budget = el("div", "hud-menu-cockpit__price hud-budget", "");
+    cockpitPills.append(slotPill, specialPill);
+    cockpit.append(cockpitPills, budget);
     const pct = Math.round((SPECIALTY_PRICE_MULT - 1) * 100);
-    const localLine = el("p", "hud-local");
     this.addCard({
-      node: localLine,
+      node: cockpit,
       refresh: (g) => {
-        const spec = LOCAL[g.activeBranch]?.specialty;
-        localLine.hidden = !spec;
-        if (!spec) return;
-        const dish = DISH_BY_ID[spec];
-        setText(localLine, fmt(s.ui.localSpecialty, { dish: dish.name, pct }));
+        const b = g.branches[g.activeBranch];
+        const here = branchOf(g);
+        const m = S().menuBoard;
+        if (b) {
+          const n = menuOf(b, g.menu).length;
+          const slots = menuSlots(b);
+          const focus = n < slots ? fmt(m.focus, { pct: Math.round(MENU.emptySlotSpeed * (slots - n) * 100) }) : "";
+          setText(slotPill, `${fmt(m.slots, { n, slots })}${focus}`);
+          setText(specialPill, b.special ? fmt(m.special, { dish: DISH_BY_ID[b.special].name }) : m.noSpecial);
+        }
+        slotPill.hidden = specialPill.hidden = !b;
+
+        const p = branchParams(here, g.menu, g.activeBranch);
+        const bill = formatMoney(p.avgPrice * p.priceMult);
+        const cap = formatMoney(p.budget);
+        const lost = Math.round((1 - p.demandFactor) * 100);
+        const high = lost >= 1;
+        budget.innerHTML = high
+          ? `<b>${escapeHtml(fmt(s.ui.budgetHigh, { pct: lost }))}</b><small>${escapeHtml(fmt(s.ui.budgetHighHint, { bill, budget: cap }))}</small>`
+          : `<b>${escapeHtml(fmt(s.ui.budgetOk, { bill, budget: cap }))}</b>`;
+        budget.classList.toggle("is-over", high);
       },
     });
+
+    // 2. Clean 2-Tab Sub-navigation: Hidangan (Dishes) vs Operasional (Strategy)
+    const subTabs = el("div", "hud-menu-tabs");
+    subTabs.setAttribute("role", "tablist");
+    const subDishesBtn = el("button", "hud-menu-tab", escapeHtml(S().menuBoard.tabDishes));
+    subDishesBtn.type = "button";
+    subDishesBtn.setAttribute("role", "tab");
+    subDishesBtn.dataset.action = "menu-sub";
+    subDishesBtn.dataset.id = "dishes";
+    const subOpsBtn = el("button", "hud-menu-tab", escapeHtml(S().menuBoard.tabOps));
+    subOpsBtn.type = "button";
+    subOpsBtn.setAttribute("role", "tab");
+    subOpsBtn.dataset.action = "menu-sub";
+    subOpsBtn.dataset.id = "ops";
+    subTabs.append(subDishesBtn, subOpsBtn);
+
+    const dishesWrap = el("div", "hud-menu-pane");
+    const opsWrap = el("div", "hud-menu-pane");
+
+    this.addCard({
+      node: subTabs,
+      refresh: (g) => {
+        const hasBranch = Boolean(g.branches[g.activeBranch]);
+        subTabs.hidden = !hasBranch;
+        if (!hasBranch) this.menuSub = "dishes";
+        const isDishes = this.menuSub === "dishes";
+        subDishesBtn.classList.toggle("is-active", isDishes);
+        subDishesBtn.setAttribute("aria-selected", String(isDishes));
+        subOpsBtn.classList.toggle("is-active", !isDishes);
+        subOpsBtn.setAttribute("aria-selected", String(!isDishes));
+        dishesWrap.hidden = !isDishes;
+        opsWrap.hidden = isDishes;
+      },
+    });
+
+    this.panelBody.append(dishesWrap, opsWrap);
+
+    // Operasional Tab: full-clarity horizontal action cards (zero cramped ellipsis)
+    const localLine = el("p", "hud-local");
+    const opsList = el("div", "hud-ops-list");
+    const makeOpCard = (action: string, emoji: string, title: string, cta: string) => {
+      const card = el("div", "hud-ops-card");
+      const info = el("div", "hud-ops-card__info");
+      const head = el("b", "", `${emoji} ${escapeHtml(title)}`);
+      const desc = el("small", "", "");
+      info.append(head, desc);
+      const btn = el("button", "btn btn--ghost hud-ops-card__btn", escapeHtml(cta));
+      btn.type = "button";
+      btn.dataset.action = action;
+      card.append(info, btn);
+      opsList.append(card);
+      return { card, desc, btn };
+    };
+    const mInit = S().menuBoard;
+    const paketOp = makeOpCard("prep-paket", "🍱", mInit.tilePaket, mInit.paketOpen);
+    const orderOp = makeOpCard("prep-order", "📦", mInit.tileOrder, S().order.open);
+    const marketOp = makeOpCard("market", "👥", mInit.tileMarket, S().market.open);
+    const promoOp = makeOpCard("prep-campaign", "📣", mInit.tilePromo, S().campaign.open);
+    const reportOp = makeOpCard("menu-report", "📊", mInit.title, mInit.open);
+    this.addCard(
+      {
+        node: opsList,
+        refresh: (g) => {
+          const b = g.branches[g.activeBranch];
+          if (!b) return;
+          const m = S().menuBoard;
+          const spec = LOCAL[g.activeBranch]?.specialty;
+          localLine.hidden = !spec;
+          if (spec) setText(localLine, fmt(s.ui.localSpecialty, { dish: DISH_BY_ID[spec].name, pct }));
+
+          const pks = activePakets(b, g.menu, false);
+          const cap = paketSlots(b);
+          const list = pks.map((pk) => `${DISH_BY_ID[pk.main].name} + ${DISH_BY_ID[pk.drink].name}`).join(", ");
+          setText(paketOp.desc, pks.length > 0 ? `${fmt(m.paketShort, { n: pks.length, slots: cap })} · ${list}` : m.paketNone);
+
+          const openBranch = isOpen(b);
+          orderOp.card.hidden = !openBranch;
+          if (openBranch) {
+            const o = S().order;
+            const plan = orderPlanOf(b);
+            const money = fmt(o.cost, { money: formatMoney(orderCost(g, g.activeBranch, plan)) });
+            setText(orderOp.desc, fmt(o.row, { level: o.level[plan.level].name, supplier: o.supplier[plan.supplier].name, money }));
+          }
+
+          const phase = phaseAt(g.worldMinutes);
+          marketOp.card.hidden = phase === "tutup";
+          if (!marketOp.card.hidden) {
+            const mk = S().market;
+            const boost = branchMods(g, g.activeBranch, Date.now()).guestBoost ?? {};
+            const mix = (Object.entries(branchParams(b, g.menu, g.activeBranch, 1, { arrivals: 1, cookSpeed: 1, phase, guestBoost: boost }).guestMix) as [GuestTypeId, number][])
+              .sort((x, y) => y[1] - x[1])
+              .slice(0, 2)
+              .map(([t, share]) => `${mk.type[t]} ${Math.round(share * 100)}%`)
+              .join(", ");
+            setText(marketOp.desc, fmt(mk.row, { list: mix }));
+          }
+
+          promoOp.card.hidden = !openBranch;
+          if (openBranch) {
+            const c = S().campaign;
+            const run = b.campaign;
+            const today = gameTime(g.worldMinutes).day;
+            setText(
+              promoOp.desc,
+              !run ? c.none : run.viralDay === today ? fmt(c.viral, { name: c.name[run.id] }) : fmt(c.running, { name: c.name[run.id], day: run.endDay }),
+            );
+          }
+
+          const st = g.lastStatement;
+          reportOp.card.hidden = !st?.branches[g.activeBranch]?.dishes;
+          if (st) setText(reportOp.desc, fmt(m.sub, { n: st.day }));
+        },
+      },
+      opsWrap,
+    );
+    opsWrap.prepend(localLine);
+
+    // Hidangan Tab: 3 Organized Dish Sections + Slim Card Diet
+    const makeSubSection = (title: string) => {
+      const sec = el("section", "hud-section");
+      sec.append(el("h3", undefined, escapeHtml(title)));
+      dishesWrap.append(sec);
+      return sec;
+    };
+    const secActive = makeSubSection(S().menuBoard.secActive);
+    const secBench = makeSubSection(S().menuBoard.secBench);
+    const secLocked = makeSubSection(S().menuBoard.secLocked);
+    const activeHead = secActive.querySelector("h3");
+
+    const dishStatus: Record<string, "active" | "bench" | "locked"> = {};
+    const syncSections = () => {
+      const counts = Object.values(dishStatus);
+      secActive.hidden = !counts.includes("active");
+      secBench.hidden = !counts.includes("bench");
+      secLocked.hidden = !counts.includes("locked");
+    };
+
     for (const d of DISHES) {
-      // §3.7 U4: stars, the one price it sells for here, the tier switch; the rest behind ⓘ
+      // §3.7 U4: stars, price, stock & role badges; menu toggles; active price tiers; tier profit tucked in ⓘ
       const c = this.purchaseShell(d.id, d.name, "", d.id);
       c.btn.dataset.action = "dish";
       c.btn.dataset.id = d.id;
       c.pips.hidden = true;
+      const badges = el("div", "hud-card__badges");
+      const price = el("b", "hud-card__price", "");
       const stars = el("span", "hud-card__stars", "");
       stars.setAttribute("role", "img");
-      const price = el("b", "hud-card__price", "");
-      // stock for a recipe dish (§9): servings left, or Habis; nothing for a dish without one
       const stock = el("span", "hud-card__stock", "");
       const role = el("span", "hud-card__role", "");
-      c.pips.after(stars, price, stock, role);
-      // on the menu or not, and the special (§8.4): built once, words updated in place
+      badges.append(price, stars, stock, role);
+      c.pips.after(badges);
+
       const menuBtns = el("div", "hud-card__menu");
       const pickBtn = el("button", "btn hud-card__pick", "");
       pickBtn.dataset.action = "menu-pick";
@@ -2068,12 +2148,12 @@ export class Hud {
       specialBtn.dataset.id = d.id;
       menuBtns.append(pickBtn, specialBtn);
       c.more.before(menuBtns);
-      // a shortage's answer right where it shows (§9.1 beli darurat)
+
       const rescue = el("button", "btn hud-card__rescue", "");
       rescue.dataset.action = "emergency";
       rescue.dataset.id = d.id;
       c.more.before(rescue);
-      // the branch's price tier for this dish (§5.4): free to change, any time
+
       const tiers = el("div", "hud-tiers");
       tiers.setAttribute("role", "group");
       const tierButtons = (["murah", "normal", "mahal"] as const).map((t) => {
@@ -2084,80 +2164,98 @@ export class Hud {
         return [t, tb] as const;
       });
       c.more.before(tiers);
+      // Keep verbose daily profit comparison cleanly inside ⓘ Info (progressive disclosure)
       const tierProfit = el("small", "hud-tiers__profit", "");
       c.preview.after(tierProfit);
-      this.addCard({
-        node: c.node,
-        refresh: (g) => {
-          const lvl = g.menu[d.id] ?? 0;
-          const local = localPriceMult(g.activeBranch, d.id);
-          const mult = branchParams(branchOf(g), g.menu, g.activeBranch).priceMult * local;
-          const sellMult = mult * tierPrice(branchOf(g), d.id);
-          c.node.classList.toggle("is-locked", lvl === 0);
-          c.node.classList.toggle("is-local", local > 1);
-          const badge = local > 1 ? fmt(s.ui.localBadge, { pct }) : "";
-          c.meta.hidden = lvl > 0 && !badge;
-          setText(c.meta, lvl === 0 ? s.ui.locked : badge);
-          const n = dishStars(lvl);
-          stars.hidden = lvl === 0;
-          setText(stars, `${"★".repeat(n)}${"☆".repeat(STAR_LEVELS.length - n)}`);
-          stars.setAttribute("aria-label", `${n}/${STAR_LEVELS.length} ★`);
-          setText(price, formatMoney((lvl === 0 ? d.basePrice : dishPrice(d, lvl)) * sellMult));
-          const held = branchOf(g).stock;
-          const left = held && lvl > 0 ? servingsInStock(d.id, held) : Infinity;
-          stock.hidden = !Number.isFinite(left);
-          stock.classList.toggle("is-out", left < 1);
-          setText(stock, left < 1 ? s.ui.soldOutBadge : fmt(s.ui.stockLeft, { n: left }));
-          const here = branchOf(g);
-          const onMenu = menuOf(here, g.menu);
-          const isOn = onMenu.includes(d.id);
-          menuBtns.hidden = lvl === 0 || !g.branches[g.activeBranch];
-          setText(pickBtn, isOn ? S().menuBoard.onMenu : onMenu.length >= menuSlots(here) ? S().menuBoard.full : S().menuBoard.addToMenu);
-          pickBtn.classList.toggle("is-on", isOn);
-          pickBtn.disabled = !isOn && onMenu.length >= menuSlots(here);
-          pickBtn.setAttribute("aria-pressed", String(isOn));
-          specialBtn.hidden = !isOn;
-          setText(specialBtn, here.special === d.id ? S().menuBoard.isSpecial : S().menuBoard.makeSpecial);
-          specialBtn.classList.toggle("is-on", here.special === d.id);
-          specialBtn.setAttribute("aria-pressed", String(here.special === d.id));
-          role.hidden = lvl === 0;
-          if (lvl > 0) setText(role, S().menuBoard.role[dishRole(d.id, g.activeBranch, g.menu, onMenu, gameTime(g.worldMinutes).season)]);
-          c.node.classList.toggle("is-off-menu", lvl > 0 && !isOn);
-          rescue.hidden = !Number.isFinite(left) || left >= EMERGENCY_SERVINGS;
-          if (!rescue.hidden) {
-            const cost = emergencyCost(d.id);
-            setText(rescue, fmt(S().order.emergency, { money: formatMoney(cost) }));
-            rescue.disabled = g.money < cost;
-          }
-          const nextStar = nextStarLevel(lvl);
-          const starNote = lvl === 0 ? "" : ` · ${nextStar === null ? s.ui.allStars : fmt(s.ui.nextStar, { n: nextStar })}`;
-          setText(
-            c.desc,
-            lvl === 0
-              ? fmt(s.ui.sellsFor, { price: formatMoney(d.basePrice * sellMult), sec: d.cookSec })
-              : `${fmt(s.ui.lvl, { n: lvl, max: DISH_MAX_LEVEL })} · ${fmt(s.ui.sellsForHere, { price: formatMoney(dishPrice(d, lvl) * sellMult), next: formatMoney(dishPrice(d, lvl + 1) * sellMult) })}${starNote}`,
-          );
-          if (lvl >= DISH_MAX_LEVEL) priceButton(c.btn, { label: s.ui.mastered, money: g.money, disabled: true });
-          else priceButton(c.btn, { label: lvl === 0 ? s.ui.unlock : s.ui.improve, cost: dishUpgradeCost(d, lvl), money: g.money });
-          this.showPreview(c.preview, g, "dish", d.id, lvl < DISH_MAX_LEVEL);
-          tiers.hidden = tierProfit.hidden = lvl === 0 || !g.branches[g.activeBranch];
-          if (!tiers.hidden) {
-            const x = S().explain;
-            tiers.setAttribute("aria-label", fmt(x.tierGroup, { dish: d.name }));
-            const current = tierOf(here, d.id);
-            const nets = this.tierNets(g, d.id);
-            const best = bestTier(nets, current);
-            for (const [t, tb] of tierButtons) {
-              const html = `<span aria-hidden="true">${TIER_EMOJI[t]}</span> ${escapeHtml(x.tiers[t])}${t === best ? `<small class="hud-tiers__best">${escapeHtml(x.tierBest)}</small>` : ""}`;
-              if (tb.innerHTML !== html) tb.innerHTML = html;
-              tb.classList.toggle("is-active", t === current);
-              tb.classList.toggle("is-best", t === best);
-              tb.setAttribute("aria-pressed", String(t === current));
+
+      this.addCard(
+        {
+          node: c.node,
+          refresh: (g) => {
+            const lvl = g.menu[d.id] ?? 0;
+            const local = localPriceMult(g.activeBranch, d.id);
+            const mult = branchParams(branchOf(g), g.menu, g.activeBranch).priceMult * local;
+            const sellMult = mult * tierPrice(branchOf(g), d.id);
+            const here = branchOf(g);
+            const onMenu = menuOf(here, g.menu);
+            const isOn = lvl > 0 && onMenu.includes(d.id);
+
+            const group: "active" | "bench" | "locked" = lvl === 0 ? "locked" : isOn ? "active" : "bench";
+            dishStatus[d.id] = group;
+            const targetSec = group === "active" ? secActive : group === "bench" ? secBench : secLocked;
+            if (c.node.parentElement !== targetSec) targetSec.append(c.node);
+            if (activeHead) {
+              const slots = menuSlots(here);
+              setText(activeHead, `${S().menuBoard.secActive} (${onMenu.length}/${slots})`);
             }
-            tierProfit.innerHTML = fmt(escapeHtml(x.tierProfit), { murah: formatMoney(nets.murah), normal: formatMoney(nets.normal), mahal: formatMoney(nets.mahal) });
-          }
+            syncSections();
+
+            c.node.classList.toggle("is-locked", lvl === 0);
+            c.node.classList.toggle("is-local", local > 1);
+            const badge = local > 1 ? fmt(s.ui.localBadge, { pct }) : "";
+            c.meta.hidden = lvl > 0 && !badge;
+            setText(c.meta, lvl === 0 ? s.ui.locked : badge);
+            const n = dishStars(lvl);
+            stars.hidden = lvl === 0;
+            setText(stars, `${"★".repeat(n)}${"☆".repeat(STAR_LEVELS.length - n)}`);
+            stars.setAttribute("aria-label", `${n}/${STAR_LEVELS.length} ★`);
+            setText(price, formatMoney((lvl === 0 ? d.basePrice : dishPrice(d, lvl)) * sellMult));
+            const held = here.stock;
+            const left = held && lvl > 0 ? servingsInStock(d.id, held) : Infinity;
+            stock.hidden = !Number.isFinite(left);
+            stock.classList.toggle("is-out", left < 1);
+            setText(stock, left < 1 ? s.ui.soldOutBadge : fmt(s.ui.stockLeft, { n: left }));
+            menuBtns.hidden = lvl === 0 || !g.branches[g.activeBranch];
+            setText(pickBtn, isOn ? S().menuBoard.onMenu : onMenu.length >= menuSlots(here) ? S().menuBoard.full : S().menuBoard.addToMenu);
+            pickBtn.classList.toggle("is-on", isOn);
+            pickBtn.disabled = !isOn && onMenu.length >= menuSlots(here);
+            pickBtn.setAttribute("aria-pressed", String(isOn));
+            specialBtn.hidden = !isOn;
+            setText(specialBtn, here.special === d.id ? S().menuBoard.isSpecial : S().menuBoard.makeSpecial);
+            specialBtn.classList.toggle("is-on", here.special === d.id);
+            specialBtn.setAttribute("aria-pressed", String(here.special === d.id));
+            role.hidden = lvl === 0;
+            if (lvl > 0) setText(role, S().menuBoard.role[dishRole(d.id, g.activeBranch, g.menu, onMenu, gameTime(g.worldMinutes).season)]);
+            c.node.classList.toggle("is-off-menu", lvl > 0 && !isOn);
+            rescue.hidden = !Number.isFinite(left) || left >= EMERGENCY_SERVINGS;
+            if (!rescue.hidden) {
+              const cost = emergencyCost(d.id);
+              setText(rescue, fmt(S().order.emergency, { money: formatMoney(cost) }));
+              rescue.disabled = g.money < cost;
+            }
+            const nextStar = nextStarLevel(lvl);
+            const starNote = lvl === 0 ? "" : ` · ${nextStar === null ? s.ui.allStars : fmt(s.ui.nextStar, { n: nextStar })}`;
+            setText(
+              c.desc,
+              lvl === 0
+                ? fmt(s.ui.sellsFor, { price: formatMoney(d.basePrice * sellMult), sec: d.cookSec })
+                : `${fmt(s.ui.lvl, { n: lvl, max: DISH_MAX_LEVEL })} · ${fmt(s.ui.sellsForHere, { price: formatMoney(dishPrice(d, lvl) * sellMult), next: formatMoney(dishPrice(d, lvl + 1) * sellMult) })}${starNote}`,
+            );
+            if (lvl >= DISH_MAX_LEVEL) priceButton(c.btn, { label: s.ui.mastered, money: g.money, disabled: true });
+            else priceButton(c.btn, { label: lvl === 0 ? s.ui.unlock : s.ui.improve, cost: dishUpgradeCost(d, lvl), money: g.money });
+            this.showPreview(c.preview, g, "dish", d.id, lvl < DISH_MAX_LEVEL);
+            // Slim card diet: show price tier toggles only on active on-menu dishes
+            const showTiers = isOn && Boolean(g.branches[g.activeBranch]);
+            tiers.hidden = tierProfit.hidden = !showTiers;
+            if (showTiers) {
+              const x = S().explain;
+              tiers.setAttribute("aria-label", fmt(x.tierGroup, { dish: d.name }));
+              const current = tierOf(here, d.id);
+              const nets = this.tierNets(g, d.id);
+              const best = bestTier(nets, current);
+              for (const [t, tb] of tierButtons) {
+                const html = `<span aria-hidden="true">${TIER_EMOJI[t]}</span> ${escapeHtml(x.tiers[t])}${t === best ? `<small class="hud-tiers__best">${escapeHtml(x.tierBest)}</small>` : ""}`;
+                if (tb.innerHTML !== html) tb.innerHTML = html;
+                tb.classList.toggle("is-active", t === current);
+                tb.classList.toggle("is-best", t === best);
+                tb.setAttribute("aria-pressed", String(t === current));
+              }
+              tierProfit.innerHTML = fmt(escapeHtml(x.tierProfit), { murah: formatMoney(nets.murah), normal: formatMoney(nets.normal), mahal: formatMoney(nets.mahal) });
+            }
+          },
         },
-      });
+        secLocked,
+      );
     }
   }
 
@@ -2318,11 +2416,13 @@ export class Hud {
 
     this.mapCards = [];
     this.map.innerHTML = `
-      <div class="hud-map__card" role="dialog" aria-modal="true" aria-labelledby="map-title">
-        <header class="hud-map__head">
-          <div><h2 id="map-title">${icon("map")}${escapeHtml(s.ui.mapTitle)}</h2><p>${escapeHtml(s.ui.mapHint)}</p></div>
+      <div class="hud-map__card hud-dlg" role="dialog" aria-modal="true" aria-labelledby="map-title">
+        <header class="hud-dlg__head hud-map__head">
+          <span class="hud-dlg__icon">${icon("map")}</span>
+          <div class="hud-dlg__titles"><h2 id="map-title">${escapeHtml(s.ui.mapTitle)}</h2><p>${escapeHtml(s.ui.mapHint)}</p></div>
           ${closeButton("map-close", s.ui.closePanel)}
         </header>
+        <div class="hud-map__content">
         <nav class="hud-map__cities">
           ${CITIES.map((c) => {
             const open = cityUnlocked(g, c.id);
@@ -2370,6 +2470,7 @@ export class Hud {
           </div>
           <div class="hud-map__list"></div>
         </div>
+        </div>
       </div>`;
 
     const list = this.map.querySelector(".hud-map__list") as HTMLElement;
@@ -2377,11 +2478,13 @@ export class Hud {
       const c = this.cardShell(l.id, l.name, s.loc[l.id], l.id);
       if (this.mapSelected === l.id) c.node.classList.add("is-sel");
       // Every location can be visited: owned or not, locked city or not.
+      const actions = el("div", "hud-map__actions");
       const look = el("button", "btn btn--ghost hud-card__look");
       look.type = "button";
       look.dataset.action = "branch-go";
       look.dataset.id = l.id;
-      c.node.append(look);
+      actions.append(c.btn, look);
+      c.node.append(actions);
       const card: Card = {
         node: c.node,
         refresh: (gs) => {
@@ -2389,6 +2492,9 @@ export class Hud {
           const cityOpen = cityUnlocked(gs, l.city);
           c.node.classList.toggle("is-owned", Boolean(b));
           c.node.classList.toggle("is-locked", !b && !cityOpen);
+          // the lots bar only means something for a branch you own
+          const barBox = c.bar.parentElement;
+          if (barBox) barBox.hidden = !b;
           if (!cityReleased(l.city)) {
             // coming soon: a preview of the place, nothing to press yet
             setText(c.meta, s.ui.comingSoon);
@@ -2438,9 +2544,9 @@ export class Hud {
 
   // ----------------------------------------------------------- rush banner
 
-  private setRush(rush: { id: RushId; endsIn: number } | null): void {
+  private setRush(rush: { id: RushId; endsIn: number; total?: number } | null): void {
     const was = this.rush;
-    this.rush = rush ? { id: rush.id, endAt: performance.now() + rush.endsIn * 1000, total: rush.endsIn } : null;
+    this.rush = rush ? { id: rush.id, endAt: performance.now() + rush.endsIn * 1000, total: rush.total ?? rush.endsIn } : null;
     if (!rush) {
       this.challenge = null;
       this.challengeCleared = false;
@@ -2842,15 +2948,21 @@ export class Hud {
     const t = S().ui.start;
     const picked = this.modal.querySelector<HTMLInputElement>("input[name=start]:checked")?.value ?? DEFAULT_START;
     const noDebt = this.modal.querySelector<HTMLInputElement>("#start-nodebt")?.checked ?? false;
+    const iconMap: Record<StartModeId, IconName> = { rumahan: "land", warung: "shop", rumahMakan: "build", warisan: "design" };
     const cards = START_MODES.map(
       (m) => `<label class="hud-start__mode">
         <input type="radio" name="start" value="${m.id}" ${picked === m.id ? "checked" : ""} />
-        <span><b>${escapeHtml(t.modes[m.id].name)}</b><em class="hud-start__tag is-${m.difficulty}">${escapeHtml(t.difficulty[m.difficulty])}</em>
-        <small>${escapeHtml(t.modes[m.id].blurb)}</small><small class="hud-start__money" data-start-line="${m.id}">${escapeHtml(startLine(m.id, !noDebt))}</small></span>
+        <div class="hud-start__card">
+          <div class="hud-start__icon">${icon(iconMap[m.id])}</div>
+          <div class="hud-start__info">
+            <b>${escapeHtml(t.modes[m.id].name)}</b>
+            <em class="hud-start__tag is-${m.difficulty}">${escapeHtml(t.difficulty[m.difficulty])}</em>
+          </div>
+          <small data-start-line="${m.id}" class="hud-start__detail">${escapeHtml(startLine(m.id, !noDebt))}</small>
+        </div>
       </label>`,
     ).join("");
-    return `<fieldset class="hud-start"><legend>${escapeHtml(t.title)}</legend>${cards}
-      <label class="hud-start__nodebt"><input type="checkbox" id="start-nodebt" ${noDebt ? "checked" : ""} /> ${escapeHtml(t.noDebt)}</label></fieldset>`;
+    return `<fieldset class="hud-start">${cards}</fieldset>`;
   }
 
   /**
@@ -2864,34 +2976,144 @@ export class Hud {
     const name = typed ?? g.profile?.name ?? "";
     const picked = this.modal.querySelector<HTMLInputElement>("input[name=gender]:checked")?.value ?? g.profile?.gender ?? "";
     const lv = repLevel(g.juraganPoints);
-    const option = (value: "pria" | "wanita", icon: string, label: string) => `
+    let activeStep: 1 | 2 = this.modal.querySelector<HTMLElement>('.hud-profile__step[data-step="2"]:not([hidden])') ? 2 : 1;
+    const option = (value: "pria" | "wanita", label: string) => `
       <label class="hud-profile__gender">
         <input type="radio" name="gender" value="${value}" ${picked === value ? "checked" : ""} required />
-        <span><b aria-hidden="true">${icon}</b>${escapeHtml(label)}<small>${escapeHtml(s.honorific[value])} Juragan</small></span>
+        <div class="hud-profile__gender-card">
+          <b aria-hidden="true"><img class="hud-profile__avatar" src="/assets/avatars/juragan-${value}.png" alt="" /></b>
+          <span>${escapeHtml(label)}</span>
+          <small>${escapeHtml(s.honorific[value])} Juragan</small>
+        </div>
       </label>`;
     this.modal.innerHTML = `
-      <form class="hud-modal__card hud-profile" role="dialog" aria-modal="true" aria-labelledby="profile-title" novalidate>
-        ${first ? "" : `${closeButton("modal-close", s.closePanel)}`}
-        <img class="hud-profile__logo" src="/assets/brand/juragan-logo.png" alt="" width="84" height="84" />
-        <h2 id="profile-title">${escapeHtml(first ? s.profileTitle : s.profileEditTitle)}</h2>
-        <p>${escapeHtml(s.profileHint)}</p>
-        <label class="hud-profile__field" for="profile-name">${escapeHtml(s.profileName)}</label>
-        <input id="profile-name" class="hud-profile__input" type="text" maxlength="24" autocomplete="off" spellcheck="false"
-          placeholder="${escapeHtml(s.profilePlaceholder)}" value="${escapeHtml(name)}" aria-describedby="profile-error" />
-        <fieldset class="hud-profile__genders">
-          <legend>${escapeHtml(s.profileGender)}</legend>
-          ${option("pria", art("pria"), s.genderPria)}
-          ${option("wanita", art("wanita"), s.genderWanita)}
-        </fieldset>
-        ${first ? this.startPicker() : ""}
-        <p id="profile-error" class="hud-profile__error" role="alert"></p>
-        ${first ? "" : `<p class="hud-profile__rep">${icon("star")}${escapeHtml(fmt(s.repLevel, { n: lv }))} · ${escapeHtml(s.repTitles[repTitleIndex(lv)] ?? "")} — ${escapeHtml(s.repHint)}</p>`}
-        <button type="submit" class="btn btn--gold">${escapeHtml(first ? s.profileStart : s.profileSave)}</button>
+      <form class="hud-modal__card hud-dlg hud-profile${first ? " is-onboarding" : ""}" role="dialog" aria-modal="true" aria-labelledby="profile-title" novalidate>
+        <header class="hud-dlg__head">
+          <span class="hud-dlg__icon">${icon(first ? "shop" : "user")}</span>
+          <div class="hud-dlg__titles">
+            <h2 id="profile-title">${escapeHtml(first ? s.profileTitle : s.profileEditTitle)}</h2>
+            <p>${escapeHtml(s.profileHint)}</p>
+          </div>
+          ${first ? "" : closeButton("modal-close", s.closePanel)}
+        </header>
+        <div class="hud-dlg__body hud-profile__body">
+          ${first ? `<div class="hud-menu-tabs hud-profile__tabs" role="tablist">
+            <button type="button" role="tab" class="hud-menu-tab is-active" data-onboard-tab="1" aria-selected="true">${escapeHtml(s.profileTab1)}</button>
+            <button type="button" role="tab" class="hud-menu-tab" data-onboard-tab="2" aria-selected="false">${escapeHtml(s.profileTab2)}</button>
+          </div>` : ""}
+          ${first ? `<div class="hud-profile__step" data-step="1">
+            <div class="hud-profile__section">
+              <label class="hud-profile__field" for="profile-name">${escapeHtml(s.profileName)}</label>
+              <input id="profile-name" class="hud-profile__input" type="text" required minlength="2" maxlength="24" autocomplete="off" spellcheck="false"
+                placeholder="${escapeHtml(s.profilePlaceholder)}" value="${escapeHtml(name)}" aria-describedby="profile-error" />
+            </div>
+            <div class="hud-profile__section">
+              <div class="hud-profile__section-label">${escapeHtml(s.profileGender)}</div>
+              <fieldset class="hud-profile__genders">
+                <legend class="sr-only">${escapeHtml(s.profileGender)}</legend>
+                ${option("pria", s.genderPria)}
+                ${option("wanita", s.genderWanita)}
+              </fieldset>
+            </div>
+          </div>
+          <div class="hud-profile__step" data-step="2" hidden>
+            <div class="hud-profile__section-label">${escapeHtml(S().ui.start.title)}</div>
+            ${this.startPicker()}
+            <label class="hud-profile__nodebt"><input type="checkbox" id="start-nodebt" /> <span>${escapeHtml(S().ui.start.noDebt)}</span></label>
+          </div>` : `
+            <div class="hud-profile__section">
+              <label class="hud-profile__field" for="profile-name">${escapeHtml(s.profileName)}</label>
+              <input id="profile-name" class="hud-profile__input" type="text" required minlength="2" maxlength="24" autocomplete="off" spellcheck="false"
+                placeholder="${escapeHtml(s.profilePlaceholder)}" value="${escapeHtml(name)}" aria-describedby="profile-error" />
+            </div>
+            <div class="hud-profile__section">
+              <div class="hud-profile__section-label">${escapeHtml(s.profileGender)}</div>
+              <fieldset class="hud-profile__genders">
+                <legend class="sr-only">${escapeHtml(s.profileGender)}</legend>
+                ${option("pria", s.genderPria)}
+                ${option("wanita", s.genderWanita)}
+              </fieldset>
+            </div>
+            <p class="hud-profile__rep">${icon("star")}<span><b>${escapeHtml(fmt(s.repLevel, { n: lv }))} · ${escapeHtml(s.repTitles[repTitleIndex(lv)] ?? "")}</b><small>${escapeHtml(s.repHint)}</small></span></p>
+          `}
+          <p id="profile-error" class="hud-profile__error" role="alert"></p>
+        </div>
+        <footer class="hud-dlg__foot hud-profile__foot">
+          ${first ? `
+            <button type="button" class="btn btn--gold hud-profile__next" data-action="onboard-next">${escapeHtml(s.profileNext)}</button>
+            <button type="button" class="btn btn--ghost hud-profile__back" data-action="onboard-back" hidden>${escapeHtml(s.profileBack)}</button>
+            <button type="submit" class="btn btn--gold hud-profile__submit" hidden>${escapeHtml(s.profileStart)}</button>
+          ` : `
+            <button type="submit" class="btn btn--gold hud-profile__submit">${escapeHtml(s.profileSave)}</button>
+          `}
+        </footer>
       </form>`;
     this.modal.setAttribute("aria-hidden", "false");
     const form = this.modal.querySelector<HTMLFormElement>(".hud-profile");
     const input = this.modal.querySelector<HTMLInputElement>("#profile-name");
-    if (first) input?.focus();
+    const errEl = this.modal.querySelector("#profile-error");
+    const step1 = this.modal.querySelector<HTMLElement>('.hud-profile__step[data-step="1"]');
+    const step2 = this.modal.querySelector<HTMLElement>('.hud-profile__step[data-step="2"]');
+    const tab1 = this.modal.querySelector<HTMLButtonElement>('[data-onboard-tab="1"]');
+    const tab2 = this.modal.querySelector<HTMLButtonElement>('[data-onboard-tab="2"]');
+    const nextBtn = this.modal.querySelector<HTMLButtonElement>('[data-action="onboard-next"]');
+    const backBtn = this.modal.querySelector<HTMLButtonElement>('[data-action="onboard-back"]');
+    const submitBtn = this.modal.querySelector<HTMLButtonElement>('button[type="submit"]');
+
+    const validateStep1 = (): boolean => {
+      const checkedName = checkName(input?.value ?? "");
+      if (!checkedName.ok) {
+        setText(errEl, reasonText({ ok: false, reason: checkedName.error }));
+        input?.focus();
+        return false;
+      }
+      const gender = this.modal.querySelector<HTMLInputElement>("input[name=gender]:checked")?.value;
+      if (!isGender(gender)) {
+        setText(errEl, reasonText({ ok: false, reason: "noGender" }));
+        return false;
+      }
+      setText(errEl, "");
+      return true;
+    };
+
+    const showStep = (step: 1 | 2): void => {
+      if (!first) return;
+      if (step === 2 && !validateStep1()) return;
+      activeStep = step;
+      const isOne = step === 1;
+      if (step1) step1.hidden = !isOne;
+      if (step2) step2.hidden = isOne;
+      tab1?.classList.toggle("is-active", isOne);
+      tab1?.setAttribute("aria-selected", String(isOne));
+      tab2?.classList.toggle("is-active", !isOne);
+      tab2?.setAttribute("aria-selected", String(!isOne));
+      if (nextBtn) nextBtn.hidden = !isOne;
+      if (backBtn) backBtn.hidden = isOne;
+      if (submitBtn) submitBtn.hidden = isOne;
+      setText(errEl, "");
+      if (isOne) input?.focus();
+    };
+
+    if (first) {
+      if (activeStep === 2 && checkName(name).ok && isGender(picked)) showStep(2);
+      else {
+        showStep(1);
+        input?.focus();
+      }
+      tab1?.addEventListener("click", () => showStep(1));
+      tab2?.addEventListener("click", () => showStep(2));
+      nextBtn?.addEventListener("click", () => showStep(2));
+      backBtn?.addEventListener("click", () => showStep(1));
+      input?.addEventListener("input", () => {
+        if (errEl?.textContent) setText(errEl, "");
+      });
+      for (const r of this.modal.querySelectorAll<HTMLInputElement>("input[name=gender]")) {
+        r.addEventListener("change", () => {
+          if (errEl?.textContent) setText(errEl, "");
+        });
+      }
+    }
+
     // each mode's cash and loan follow the no-debt choice
     const lines = (): void => {
       const debt = !this.modal.querySelector<HTMLInputElement>("#start-nodebt")?.checked;
@@ -2900,13 +3122,29 @@ export class Hud {
     this.modal.querySelector("#start-nodebt")?.addEventListener("change", lines);
     form?.addEventListener("submit", (e) => {
       e.preventDefault();
+      if (first && activeStep === 1) {
+        showStep(2);
+        return;
+      }
       const gender = this.modal.querySelector<HTMLInputElement>("input[name=gender]:checked")?.value;
       const store = useTycoon.getState();
       const mode = (this.modal.querySelector<HTMLInputElement>("input[name=start]:checked")?.value ?? DEFAULT_START) as StartModeId;
       const debt = !this.modal.querySelector<HTMLInputElement>("#start-nodebt")?.checked;
       if (!store.setProfile(input?.value ?? "", gender, first ? { mode, debt } : undefined)) {
         const failure = useTycoon.getState().lastError?.failure;
-        setText(this.modal.querySelector("#profile-error"), failure ? reasonText(failure) : "");
+        setText(errEl, failure ? reasonText(failure) : "");
+        if (first && (failure?.reason === "nameShort" || failure?.reason === "nameLong" || failure?.reason === "noGender")) {
+          activeStep = 1;
+          if (step1) step1.hidden = false;
+          if (step2) step2.hidden = true;
+          tab1?.classList.add("is-active");
+          tab1?.setAttribute("aria-selected", "true");
+          tab2?.classList.remove("is-active");
+          tab2?.setAttribute("aria-selected", "false");
+          if (nextBtn) nextBtn.hidden = false;
+          if (backBtn) backBtn.hidden = true;
+          if (submitBtn) submitBtn.hidden = true;
+        }
         return;
       }
       const p = useTycoon.getState().game.profile;
@@ -3092,9 +3330,9 @@ export class Hud {
         lang(),
       ]);
       if (key !== this.dayBannerKey) {
-        this.dayBanner.innerHTML = `${badge("moon", "hud-event__icon")}<span class="hud-event__text"><b>${escapeHtml(
+        this.dayBanner.innerHTML = `<div class="hud-day__head">${badge("moon", "hud-event__icon")}<span class="hud-event__text"><b>${escapeHtml(
           fmt(c.closedTitle, { weekday: c.weekday[t.weekday] ?? "", n: t.day }),
-        )}</b><small data-day-summary>${escapeHtml(summary)}</small>${closedResult(g, t.day, this.flowPlayedDay === t.day)}${closedShift(g, t.day, resting)}<small>${escapeHtml(c.reopen)}</small></span>`;
+        )}</b><small data-day-summary>${escapeHtml(summary)}</small></span></div>${daySection(c.secToday, closedResult(g, t.day, this.flowPlayedDay === t.day))}${closedShift(g, t.day, resting)}<small class="hud-day__reopen">${escapeHtml(c.reopen)}</small>`;
         this.dayBannerKey = key;
         this.dayBannerSummary = summary;
         this.dayBannerStars = stars;
@@ -3254,8 +3492,9 @@ export class Hud {
   private loanTenor = 0;
 
   /**
-   * Pinjaman (§7.3, §7.3.1): shows all active/pending loans with Lunasi/Batalkan,
-   * Kredit Usaha (bank requirements checklist + limit) and Pinjaman Online, plus the form.
+   * Pinjaman (§7.3, §7.3.1): clear 2-step banking flow —
+   * active/pending loans only when present, rescue card when in recovery,
+   * then segmented Bank | Online tabs with a scannable 3-column receipt card.
    */
   private showLoanApplication(lender?: "bank" | "online" | null, amount?: number, tenor?: number): void {
     const m = S().finance.money;
@@ -3266,8 +3505,8 @@ export class Hud {
     this.loanLender = lender ?? (bank.eligible ? "bank" : "online");
 
     const debt = totalDebt(g);
-    const loanRows = g.loans.length
-      ? g.loans
+    const loanSection = g.loans.length
+      ? `<section class="hud-loan__section"><h3>${escapeHtml(m.yourLoans)}</h3><ul class="hud-report__list">${g.loans
           .map((l) => {
             const label = m.lenderName[l.type];
             const when = l.type === "online" ? m.scheduleDaily : m.scheduleWeekly;
@@ -3283,46 +3522,71 @@ export class Hud {
               : "";
             return `<li class="hud-report__row"><span><b>${escapeHtml(label)}</b><small>${escapeHtml(info)}</small>${overdue}</span>${act}</li>`;
           })
-          .join("")
-      : `<p class="hud-stats__empty">${escapeHtml(m.noActiveLoans)}</p>`;
+          .join("")}</ul></section>`
+      : "";
+
+    const rescueBlock = g.recovery && !g.recovery.rescueUsed
+      ? (() => {
+          const ro = rescueOffer(g);
+          return `<div class="hud-loan__rescue"><div><b>🆘 ${escapeHtml(m.lenderName.rescue)}</b><small>${escapeHtml(fmt(S().finance.rescueAct, { money: formatMoney(ro.amount), total: formatMoney(ro.total) }))}</small></div>
+            <button type="button" class="btn btn--gold" data-action="confirm-loan">${escapeHtml(m.loanConfirm)}</button></div>`;
+        })()
+      : "";
+
+    const metCount = [bank.hasMinDays, bank.hasPositiveProfit, bank.noRecentLate, bank.notInRecovery, bank.noActiveBank].filter(Boolean).length;
+    const bankTabSub = bank.eligible
+      ? fmt(m.bankTabSubOk, { pct: Math.round(bank.rate4w * 100) })
+      : fmt(m.bankTabSubLocked, { n: metCount });
+    const onlineTabSub = onlineBlocked ? m.onlineTabBusy : m.onlineTabSub;
+
+    const tabs = `<div class="hud-loan__tabs" role="tablist">
+      <button type="button" role="tab" aria-selected="${this.loanLender === "bank"}" class="hud-loan__tab${this.loanLender === "bank" ? " is-active" : ""}${bank.eligible ? "" : " is-locked"}" data-action="loan-lender" data-id="bank">
+        <b>🏦 ${escapeHtml(m.lenderName.bank)}</b><small>${escapeHtml(bankTabSub)}</small>
+      </button>
+      <button type="button" role="tab" aria-selected="${this.loanLender === "online"}" class="hud-loan__tab${this.loanLender === "online" ? " is-active" : ""}" data-action="loan-lender" data-id="online">
+        <b>📱 ${escapeHtml(m.lenderName.online)}</b><small>${escapeHtml(onlineTabSub)}</small>
+      </button>
+    </div>`;
 
     const chk = (ok: boolean, text: string): string => `<li class="${ok ? "is-profit" : "is-loss"}">${ok ? "✓" : "✗"} ${escapeHtml(text)}</li>`;
-    const bankChecklist = `<ul>
-      ${chk(bank.hasMinDays, fmt(m.bankChecks.minDays, { n: Math.min(BANK.minDays, bank.openDays) }))}
-      ${chk(bank.hasPositiveProfit, fmt(m.bankChecks.profit, { money: formatMoney(Math.round(bank.avgNet7)) }))}
-      ${chk(bank.noRecentLate, m.bankChecks.noLate)}
-      ${chk(bank.notInRecovery, m.bankChecks.notRecovery)}
-      ${chk(bank.noActiveBank, m.bankChecks.noOther)}
-    </ul><p><small>${escapeHtml(fmt(m.bankChecks.limitLine, { money: formatMoney(bank.limit) }))}</small></p>`;
-
-    const onlineNote = g.recovery
-      ? `<p class="is-loss">${escapeHtml(m.onlineWarnRecovery)}</p>`
-      : onlineBlocked
-        ? `<p class="is-loss">${escapeHtml(m.onlineBusy)}</p>`
-        : "";
-
-    let formHtml = "";
-    if (this.loanLender === "bank" && bank.eligible && bank.limit >= 100_000) {
-      const amounts = [...new Set(BANK.shares.map((s) => Math.max(100_000, Math.floor((bank.limit * s) / 100_000) * 100_000)))];
-      const chosenAmt = amount && amounts.includes(amount) ? amount : amounts[amounts.length - 1] ?? bank.limit;
-      const chosenTenor: 4 | 8 | 12 = tenor === 4 || tenor === 12 ? tenor : 8;
-      this.loanAmount = chosenAmt;
-      this.loanTenor = chosenTenor;
-      const offer = bankOffer(chosenAmt, chosenTenor, bank.rate4w);
-      const amtChips = amounts.map((a) => `<button type="button" class="btn ${a === chosenAmt ? "btn--gold" : "btn--ghost"}" data-action="loan-amount" data-amount="${a}">${escapeHtml(formatMoney(a))}</button>`).join("");
-      const tenorChips = BANK.tenorsWeeks.map((w) => `<button type="button" class="btn ${w === chosenTenor ? "btn--gold" : "btn--ghost"}" data-action="loan-tenor" data-tenor="${w}">${escapeHtml(fmt(m.weeksUnit, { n: w }))}</button>`).join("");
-      formHtml = `<div class="hud-loan__form">
-        <p><b>${escapeHtml(m.formAmount)}</b></p><div class="hud-loan__chips">${amtChips}</div>
-        <p><b>${escapeHtml(m.formTenor)}</b></p><div class="hud-loan__chips">${tenorChips}</div>
-        <div class="hud-loan__offer">
-          <p>${escapeHtml(m.summaryReceiveTomorrow)}: <b>${escapeHtml(formatMoney(offer.amount))}</b></p>
-          <p>${escapeHtml(m.summaryTotal)}: <b>${escapeHtml(formatMoney(offer.total))}</b> · ${escapeHtml(fmt(m.summaryEachWeek, { money: formatMoney(offer.weekly) }))}</p>
-          <p><small>${escapeHtml(fmt(m.summaryRateBank, { pct: Math.round(offer.rate4w * 100) }))}</small></p>
-          <p class="hud-dlg__note">${escapeHtml(m.summaryWorstBank)}</p>
-        </div>
-        <button type="button" class="btn btn--gold" data-action="submit-loan">${escapeHtml(m.submitLoan)}</button>
-      </div>`;
-    } else if (this.loanLender === "online" && !onlineBlocked) {
+    let panelHtml = "";
+    if (this.loanLender === "bank") {
+      if (!bank.eligible || bank.limit < 100_000) {
+        panelHtml = `<div class="hud-loan__panel">
+          <p class="hud-loan__limit">${escapeHtml(fmt(m.bankProgress, { n: metCount }))}</p>
+          <ul class="hud-loan__checks">
+            ${chk(bank.hasMinDays, fmt(m.bankChecks.minDays, { n: Math.min(BANK.minDays, bank.openDays) }))}
+            ${chk(bank.hasPositiveProfit, fmt(m.bankChecks.profit, { money: formatMoney(Math.round(bank.avgNet7)) }))}
+            ${chk(bank.noRecentLate, m.bankChecks.noLate)}
+            ${chk(bank.notInRecovery, m.bankChecks.notRecovery)}
+            ${chk(bank.noActiveBank, m.bankChecks.noOther)}
+          </ul>
+          <p class="hud-loan__warn">${escapeHtml(fmt(m.bankChecks.limitLine, { money: formatMoney(bank.limit) }))}</p>
+        </div>`;
+      } else {
+        const amounts = [...new Set(BANK.shares.map((s) => Math.max(100_000, Math.floor((bank.limit * s) / 100_000) * 100_000)))];
+        const chosenAmt = amount && amounts.includes(amount) ? amount : amounts[amounts.length - 1] ?? bank.limit;
+        const chosenTenor: 4 | 8 | 12 = tenor === 4 || tenor === 12 ? tenor : 8;
+        this.loanAmount = chosenAmt;
+        this.loanTenor = chosenTenor;
+        const offer = bankOffer(chosenAmt, chosenTenor, bank.rate4w);
+        const amtChips = amounts.map((a) => `<button type="button" class="btn ${a === chosenAmt ? "btn--gold" : "btn--ghost"}" data-action="loan-amount" data-amount="${a}">${escapeHtml(formatMoney(a))}</button>`).join("");
+        const tenorChips = BANK.tenorsWeeks.map((w) => `<button type="button" class="btn ${w === chosenTenor ? "btn--gold" : "btn--ghost"}" data-action="loan-tenor" data-tenor="${w}">${escapeHtml(fmt(m.weeksUnit, { n: w }))}</button>`).join("");
+        panelHtml = `<div class="hud-loan__panel">
+          <p class="hud-loan__label">${escapeHtml(m.formAmount)}</p><div class="hud-loan__chips">${amtChips}</div>
+          <p class="hud-loan__label">${escapeHtml(m.formTenor)}</p><div class="hud-loan__chips">${tenorChips}</div>
+          <div class="hud-loan__grid">
+            <div><small>${escapeHtml(m.sumReceive)}</small><b>${escapeHtml(formatMoney(offer.amount))}</b><span>${escapeHtml(m.whenTomorrow)}</span></div>
+            <div><small>${escapeHtml(m.sumPay)}</small><b>${escapeHtml(formatMoney(offer.weekly))}</b><span>${escapeHtml(m.perWeekShort)}</span></div>
+            <div><small>${escapeHtml(m.sumTotal)}</small><b>${escapeHtml(formatMoney(offer.total))}</b><span>${escapeHtml(fmt(m.summaryRateBank, { pct: Math.round(offer.rate4w * 100) }))}</span></div>
+          </div>
+          <p class="hud-loan__catch">ⓘ ${escapeHtml(m.summaryWorstBank)}</p>
+          <button type="button" class="btn btn--gold hud-loan__cta" data-action="submit-loan">${escapeHtml(fmt(m.submitLoanAmt, { money: formatMoney(offer.amount) }))}</button>
+        </div>`;
+      }
+    } else if (onlineBlocked) {
+      panelHtml = `<div class="hud-loan__panel"><p class="hud-loan__warn">${escapeHtml(m.onlineBusy)}</p></div>`;
+    } else {
       const amounts = ONLINE.amounts[era];
       const chosenAmt = amount && amounts.includes(amount) ? amount : amounts[1] ?? amounts[0] ?? 500_000;
       const chosenTenor: 7 | 14 = tenor === 14 ? 14 : 7;
@@ -3331,46 +3595,27 @@ export class Hud {
       const offer = onlineOffer(chosenAmt, chosenTenor);
       const amtChips = amounts.map((a) => `<button type="button" class="btn ${a === chosenAmt ? "btn--gold" : "btn--ghost"}" data-action="loan-amount" data-amount="${a}">${escapeHtml(formatMoney(a))}</button>`).join("");
       const tenorChips = ONLINE.tenorsDays.map((d) => `<button type="button" class="btn ${d === chosenTenor ? "btn--gold" : "btn--ghost"}" data-action="loan-tenor" data-tenor="${d}">${escapeHtml(fmt(m.daysUnit, { n: d }))}</button>`).join("");
-      formHtml = `<div class="hud-loan__form">
-        <p><b>${escapeHtml(m.formAmount)}</b></p><div class="hud-loan__chips">${amtChips}</div>
-        <p><b>${escapeHtml(m.formTenor)}</b></p><div class="hud-loan__chips">${tenorChips}</div>
-        <div class="hud-loan__offer">
-          <p>${escapeHtml(m.summaryReceiveNow)}: <b>${escapeHtml(formatMoney(offer.paidOut))}</b></p>
-          <p>${escapeHtml(m.summaryTotal)}: <b>${escapeHtml(formatMoney(offer.total))}</b> · ${escapeHtml(fmt(m.summaryEachDay, { money: formatMoney(offer.daily) }))}</p>
-          <p><small>${escapeHtml(m.summaryRateOnline)}</small></p>
-          <p class="hud-dlg__note">${escapeHtml(fmt(m.summaryWorstOnline, { cap: formatMoney(offer.maxTotalCost) }))}</p>
+      panelHtml = `<div class="hud-loan__panel">
+        ${g.recovery ? `<p class="hud-loan__warn is-loss">⚠ ${escapeHtml(m.onlineWarnRecovery)}</p>` : ""}
+        <p class="hud-loan__label">${escapeHtml(m.formAmount)}</p><div class="hud-loan__chips">${amtChips}</div>
+        <p class="hud-loan__label">${escapeHtml(m.formTenor)}</p><div class="hud-loan__chips">${tenorChips}</div>
+        <div class="hud-loan__grid">
+          <div><small>${escapeHtml(m.sumReceive)}</small><b>${escapeHtml(formatMoney(offer.paidOut))}</b><span>${escapeHtml(m.whenNow)}</span></div>
+          <div><small>${escapeHtml(m.sumPay)}</small><b>${escapeHtml(formatMoney(offer.daily))}</b><span>${escapeHtml(m.perDayShort)}</span></div>
+          <div><small>${escapeHtml(m.sumTotal)}</small><b>${escapeHtml(formatMoney(offer.total))}</b><span>${escapeHtml(m.summaryRateOnline)}</span></div>
         </div>
-        <button type="button" class="btn btn--gold" data-action="submit-loan">${escapeHtml(m.submitLoan)}</button>
+        <p class="hud-loan__catch${g.recovery ? " is-loss" : ""}">⚠ ${escapeHtml(fmt(m.summaryWorstOnline, { cap: formatMoney(offer.maxTotalCost) }))}</p>
+        <button type="button" class="btn btn--gold hud-loan__cta" data-action="submit-loan">${escapeHtml(fmt(m.submitLoanAmt, { money: formatMoney(offer.paidOut) }))}</button>
       </div>`;
     }
-
-    const rescueBlock = g.recovery && !g.recovery.rescueUsed
-      ? (() => {
-          const ro = rescueOffer(g);
-          return `<div class="hud-campaign__card"><b>${escapeHtml(m.lenderName.rescue)}</b><small>${escapeHtml(fmt(S().finance.rescueAct, { money: formatMoney(ro.amount), total: formatMoney(ro.total) }))}</small>
-            <button type="button" class="btn btn--gold" data-action="confirm-loan">${escapeHtml(m.loanConfirm)}</button></div>`;
-        })()
-      : "";
 
     this.renderDialog({
       cls: "hud-loan",
       id: "loan-application",
       icon: "coin",
       title: escapeHtml(m.loansHead),
-      sub: escapeHtml(fmt(m.loansSub, { money: formatMoney(debt) })),
-      body: `<section><h3>${escapeHtml(m.yourLoans)}</h3><ul class="hud-report__list">${loanRows}</ul></section>
-        <section><h3>${escapeHtml(m.applySection)}</h3>
-          <div class="hud-campaign__cards">
-            <div class="hud-campaign__card"><b>${escapeHtml(m.lenderName.bank)}</b><small>${escapeHtml(m.lenderTag.bank)}</small>${bankChecklist}
-              <button type="button" class="btn ${this.loanLender === "bank" ? "btn--gold" : "btn--ghost"}" data-action="loan-lender" data-id="bank"${bank.eligible ? "" : " disabled"}>${escapeHtml(m.lenderBtn)}</button>
-            </div>
-            <div class="hud-campaign__card"><b>${escapeHtml(m.lenderName.online)}</b><small>${escapeHtml(m.lenderTag.online)}</small>${onlineNote}
-              <button type="button" class="btn ${this.loanLender === "online" ? "btn--gold" : "btn--ghost"}" data-action="loan-lender" data-id="online"${onlineBlocked ? " disabled" : ""}>${escapeHtml(m.lenderBtn)}</button>
-            </div>
-            ${rescueBlock}
-          </div>
-          ${formHtml}
-        </section>`,
+      sub: escapeHtml(debt > 0 ? fmt(m.loansSub, { money: formatMoney(debt) }) : m.loansSubFree),
+      body: `${loanSection}${rescueBlock}<section class="hud-loan__section"><h3>${escapeHtml(m.applySection)}</h3>${tabs}${panelHtml}</section>`,
     });
   }
 
@@ -3463,7 +3708,7 @@ export class Hud {
     };
     const missing = tomorrow ? suggestCounters(tomorrow, counters) : [];
     const counterTip = missing.length
-      ? `<p class="hud-cal__weather">${escapeHtml(fmt(c.counterTip, { list: missing.map((k) => c.counters[k as keyof typeof c.counters] ?? k).join(", ") }))}</p>`
+      ? `<p class="hud-cal__tip">⚠ ${escapeHtml(fmt(c.counterTip, { list: missing.map((k) => c.counters[k as keyof typeof c.counters] ?? k).join(", ") }))}</p>`
       : "";
     const night = t.phase === "malam" || t.phase === "larut" || t.phase === "tutup";
     this.renderDialog({
