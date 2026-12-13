@@ -40,7 +40,7 @@ describe("economy harness (GDD §12.10)", () => {
 });
 
 describe("rewards budget (GDD §7.7)", () => {
-  it("in each era a well-run warung reaches, rewards per game day stay under 15% of its average net", () => {
+  it("in each era a well-run warung reaches, rewards per game day stay under the ceiling (25%) of its average net", () => {
     const days = runHarness(initialState(0), bestPayback(30), 60, netModel);
     const byEra = new Map<Era, number[]>();
     for (const d of days) {

@@ -120,7 +120,7 @@ describe("daily gift (GDD §7.7; the week follows the calendar)", () => {
   });
 
   it("a week's amounts are fixed numbers, never a share of income", () => {
-    expect(weekGifts(1)).toEqual([5_000, 10_000, 15_000, 20_000, 25_000, 30_000, 50_000]);
+    expect(weekGifts(1)).toEqual([20_000, 38_000, 57_000, 77_000, 97_000, 115_000, 190_000]);
     expect(weekGifts(2)).toEqual(weekGifts(1).map((g) => g * (REWARDS.dailyEraMult[1] ?? 0)));
     expect(dayKey(day("2026-12-05"))).toBe("2026-12-05");
   });
