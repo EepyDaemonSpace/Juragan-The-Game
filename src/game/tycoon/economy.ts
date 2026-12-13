@@ -27,6 +27,7 @@ import {
   type StaffRole,
   type StaffMember,
 } from "./data";
+import { crewAvgSpeed } from "./staff";
 import { servingsInStock, type StockBatch, type StockOutPolicy, type StorageType } from "./ingredients";
 import type { OrderPlan, PurchaseOrder } from "./suppliers";
 import type { CampaignReport, RunningCampaign } from "./campaigns";
@@ -53,10 +54,8 @@ export interface BranchState {
   readonly facilities: Readonly<Partial<Record<FacilityId, number>>>;
   readonly chefs: number;
   readonly waiters: number;
-  /** Staff members (§6.2): individuals with stats, traits, stamina, XP. */
+  /** The people (§6.2); `chefs` and `waiters` always equal their count (staff.ts `withRoster`). Missing = an old save: the headcounts stand for average workers. */
   readonly staff?: readonly StaffMember[];
-  /** Stamina recovery: each staff member's last stamina check game time (tracks per-30s drain). */
-  readonly staminaLastTick?: number;
   /** The player's own look and layout for this branch (designCatalog.ts). */
   readonly look?: BranchLook;
   /** Newest guest reviews, 1–5★ (rating.ts); the branch rating and its pull on arrivals come from these. */
@@ -225,7 +224,7 @@ export function electricityCost(interior: number, terrace: number, branchMult: n
 }
 
 export function emptyBranch(): BranchState {
-  return { lots: 1, facilities: {}, chefs: 0, waiters: 0, staff: [], staminaLastTick: 0 };
+  return { lots: 1, facilities: {}, chefs: 0, waiters: 0, staff: [] };
 }
 
 export function level(b: BranchState, id: FacilityId): number {
@@ -457,10 +456,12 @@ export function branchParams(b: BranchState, menu: MenuState, branch: BranchId, 
   const rating = branchRating(b.reviews);
   const ratingMult = ratingFactor(rating);
 
-  const staffSpeed = has4 ? 1 + 0.35 * Math.log2(level(b, "staffroom") + 1) : 1;
+  // the people matter (§6.2): stats, traits and tiredness move the crew's average, ×1.0 for an average crew
+  const roomSpeed = has4 ? 1 + 0.35 * Math.log2(level(b, "staffroom") + 1) : 1;
+  const staffSpeed = roomSpeed * crewAvgSpeed(b, "waiter");
   // a focused menu cooks faster: each empty slot +4% (§8.4)
   const focus = 1 + MENU.emptySlotSpeed * Math.max(0, menuSlots(b) - menuOf(b, menu).length);
-  const cookSpeed = (1 + 0.4 * Math.log2(level(b, "tools") + 1)) * staffSpeed * mods.cookSpeed * focus;
+  const cookSpeed = (1 + 0.4 * Math.log2(level(b, "tools") + 1)) * roomSpeed * crewAvgSpeed(b, "chef", level(b, "kitchen")) * mods.cookSpeed * focus;
 
   // §6.1: venue upgrades don't raise prices; interior and decor ambience bring guests (§5.2),
   // interior adds patience, restroom satisfaction, storage slower spoilage (retune 2026-12-08)

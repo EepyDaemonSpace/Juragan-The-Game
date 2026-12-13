@@ -5,7 +5,8 @@
  */
 
 import { get as idbGet, set as idbSet } from "idb-keyval";
-import { BRANCHES, BRANCH_BY_ID, DISHES, cityReleased, FACILITIES, LEGACY_BRANCH_IDS, LOTS, type BranchId, type DishId, type FacilityId } from "./data";
+import { BRANCHES, BRANCH_BY_ID, DISHES, STAFF_CONFIG, cityReleased, FACILITIES, LEGACY_BRANCH_IDS, LOTS, type BranchId, type DishId, type FacilityId, type StaffMember, type StaffRole, type StaffTrait } from "./data";
+import { legacyMembers, staminaMax, withPeople, withRoster } from "./staff";
 import { emptyBranch, type BranchState, type PriceTier } from "./economy";
 import { DAILY_DAYS, NO_DAILY, PROFIT_PER_POINT, REP_MAX, addDays, repLevel, repThreshold, type DailyState } from "./progression";
 import { SHOP_BY_ID } from "./shop";
@@ -57,6 +58,7 @@ const SAVE_KEY = "warung-mimpi:tycoon:v1";
  *     Branches may carry an `orderPlan` (level and supplier, §9 Persiapan); missing = the default.
  *     Branches may carry a running `campaign` and the `lastCampaign` report (§7.4); takings `marketing`.
  *     Branches may carry a `menuPick` and a `special` (§8.4); takings per-dish `dishes`.
+ * v16: branches keep their staff as people (§6.2); an older save's `chefs` and `waiters` headcounts become average workers at the old wages.
  * v13: branches may carry `priceTiers` per dish (§5.4); missing means Normal.
  * v12: added `recovery` (Mode Pemulihan, §7.2) and branches closed for now (`paused`).
  * v11: added the family `loan` (§7.3); an older save has none (it didn't start with one).
@@ -64,7 +66,7 @@ const SAVE_KEY = "warung-mimpi:tycoon:v1";
  *     an older claim count (`day`) becomes a calendar week.
  * Older saves parse through the same validators: missing fields take their defaults.
  */
-export const TYCOON_SAVE_VERSION = 15;
+export const TYCOON_SAVE_VERSION = 16;
 
 interface SaveFile {
   readonly version: number;
@@ -103,11 +105,64 @@ function parseBranch(raw: unknown): BranchState | undefined {
     ...parsePakets(raw.pakets),
     ...(typeof raw.demand === "number" && Number.isFinite(raw.demand) && raw.demand >= 0 ? { demand: raw.demand } : {}),
   };
+  const staffed = parseStaff(raw.staff, base);
   const look = parseLook(raw.look);
-  if (!look) return base;
+  if (!look) return staffed;
   // positions are re-checked against the layout rules; anything that no longer fits is dropped
-  const withLook: BranchState = { ...base, look };
+  const withLook: BranchState = { ...staffed, look };
   return { ...withLook, look: { ...look, decor: validDecor(withLook) ?? [] } };
+}
+
+const TRAITS: ReadonlySet<string> = new Set(["cekatan", "ramah", "teliti", "kuat", "kalem", "pelupa", "none"]);
+const SHIFTS: ReadonlySet<string> = new Set(["pagi", "sore", "larut", "penuh"]);
+
+/** One person (§6.2); a broken one returns undefined and is dropped alone (§0.1 E). */
+function parseMember(raw: unknown): StaffMember | undefined {
+  if (!isRecord(raw) || typeof raw.id !== "string" || raw.id === "" || typeof raw.name !== "string") return undefined;
+  if (typeof raw.role !== "string" || !(raw.role in STAFF_CONFIG.baseWage) || !isRecord(raw.stats) || !isRecord(raw)) return undefined;
+  const st = raw.stats;
+  if ([st.speed, st.skill, st.stamina, raw.baseWage].some((v) => typeof v !== "number" || !Number.isFinite(v))) return undefined;
+  const stat = (v: unknown): number => Math.floor(num(v, 3, 1, 5));
+  const m: StaffMember = {
+    id: raw.id,
+    name: raw.name,
+    role: raw.role as StaffRole,
+    stats: { speed: stat(st.speed), skill: stat(st.skill), stamina: stat(st.stamina) },
+    level: Math.floor(num(raw.level, 1, 1, STAFF_CONFIG.maxLevel)),
+    experience: num(raw.experience, 0),
+    trait: (typeof raw.trait === "string" && TRAITS.has(raw.trait) ? raw.trait : "none") as StaffTrait,
+    baseWage: num(raw.baseWage, 0),
+    stamina: 0,
+    morale: num(raw.morale, 70, 0, 100),
+    hiredDay: Math.floor(num(raw.hiredDay, 1, 0)),
+    shift: (typeof raw.shift === "string" && SHIFTS.has(raw.shift) ? raw.shift : "penuh") as StaffMember["shift"],
+  };
+  return { ...m, stamina: num(raw.stamina, staminaMax(m), 0, staminaMax(m)) };
+}
+
+/**
+ * A branch's people. An old save has only headcounts: they become average workers at the old
+ * wages. A broken person is dropped alone, and the headcounts the save stated are never undercut.
+ */
+function parseStaff(rawStaff: unknown, base: BranchState): BranchState {
+  if (!Array.isArray(rawStaff)) return withPeople(base);
+  const seen = new Set<string>();
+  const people: StaffMember[] = [];
+  for (const r of rawStaff) {
+    const m = parseMember(r);
+    if (m && !seen.has(m.id)) {
+      seen.add(m.id);
+      people.push(m);
+    }
+  }
+  for (const role of ["chef", "waiter"] as const) {
+    const missing = (role === "chef" ? base.chefs : base.waiters) - people.filter((m) => m.role === role).length;
+    if (missing <= 0) continue;
+    const add = legacyMembers(role, missing, seen);
+    for (const m of add) seen.add(m.id);
+    people.push(...add);
+  }
+  return withRoster(base, people);
 }
 
 const STORAGE: ReadonlySet<string> = new Set(["kering", "dingin", "beku"]);

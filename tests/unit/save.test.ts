@@ -2,8 +2,14 @@ import { describe, expect, it } from "vitest";
 import { DisasterType } from "@game/tycoon/disasters";
 import { parseState } from "@game/tycoon/save";
 import { initialState, type GameState } from "@game/tycoon/state";
+import { legacyMembers, withRoster } from "@game/tycoon/staff";
 
 const NOW = 5_000_000;
+const CREW = withRoster({ lots: 2, facilities: {}, chefs: 0, waiters: 0 }, [
+  { id: "c-1", name: "Ari Irawan", role: "chef", stats: { speed: 4, skill: 2, stamina: 5 }, level: 3, experience: 40, trait: "kuat", baseWage: 91_000, stamina: 2.5, morale: 61, hiredDay: 4, shift: "pagi" },
+  ...legacyMembers("chef", 2),
+  ...legacyMembers("waiter", 2),
+]);
 
 /** A save with every field set away from its default. */
 function fullState(): GameState {
@@ -18,8 +24,10 @@ function fullState(): GameState {
       kemang: {
         lots: 2,
         facilities: { kitchen: 3, dining: 4, vip: 1 },
-        chefs: 3,
-        waiters: 2,
+        // people with every field set away from its default (the headcounts follow them)
+        staff: CREW.staff ?? [],
+        chefs: CREW.chefs,
+        waiters: CREW.waiters,
         reviews: [5, 4, 1, 5],
         homeKitchen: true,
         paused: true,

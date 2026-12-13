@@ -1,68 +1,121 @@
 /**
- * Staff 2.0 system (design/gdd/gameplay-loop.md §6.2): individual staff members with
- * stats, traits, XP/leveling, stamina, morale, and shift scheduling. Each branch hires,
- * trains, and manages their own crew.
+ * Staff 2.0 (design/gdd/gameplay-loop.md §6.2): people with stats, a trait, stamina and
+ * experience, hired from a daily pool of three. Pure functions: ids and candidates come from
+ * a seeded stream, never `Math.random` (§0.1 B). The branch still carries `chefs` and
+ * `waiters` as headcounts; `withRoster` is the only place that writes them, so they always
+ * equal the people (shortcut: kept to avoid touching every reader, drop once S2 moves them).
  */
 
-import { STAFF_CONFIG, type StaffMember, type StaffCandidate, type StaffRole, type StaffTrait, type StaffStats } from "./data";
+import { STAFF_CONFIG, type BranchId, type StaffCandidate, type StaffMember, type StaffRole, type StaffStats } from "./data";
 import type { BranchState } from "./economy";
-import { rng as makeRng } from "../../render/noise";
+import { seeded } from "./seeded";
 
-/** Create a random staff member name generator. */
-function createNameRng(seed: number) {
-  const rand = makeRng(seed);
-  const firstNames = [
-    "Budi", "Ari", "Dedi", "Roni", "Hendra", "Imam", "Joko", "Kris",
-    "Luki", "Miko", "Nardi", "Oman", "Pandu", "Reza", "Soni", "Tito",
-    "Umi", "Vina", "Widi", "Yuni", "Ziti", "Ani", "Bella", "Citra"
-  ];
-  const lastNames = [
-    "Santoso", "Sutrisno", "Wijaya", "Kusuma", "Hermawan", "Irawan", "Jatmiko", "Kuswanto",
-    "Lingga", "Mahendra", "Nugroho", "Prabowo", "Rahmat", "Santosa", "Triadi", "Utama",
-  ];
-  return () => firstNames[Math.floor(rand() * firstNames.length)] + " " + lastNames[Math.floor(rand() * lastNames.length)];
+/** Below this many points a person is tired (stamina is clamped at 0, so this is "out of stamina"). */
+const TIRED_BELOW = 0.01;
+/** The stat every old counter-based worker gets: ×1.0 speed, so converting a save changes nothing. */
+const LEGACY_STAT = 3;
+const FIRST_NAMES = [
+  "Budi", "Ari", "Dedi", "Roni", "Hendra", "Imam", "Joko", "Kris", "Luki", "Miko", "Nardi", "Oman",
+  "Pandu", "Reza", "Soni", "Tito", "Umi", "Vina", "Widi", "Yuni", "Ziti", "Ani", "Bella", "Citra",
+];
+const LAST_NAMES = [
+  "Santoso", "Sutrisno", "Wijaya", "Kusuma", "Hermawan", "Irawan", "Jatmiko", "Kuswanto",
+  "Lingga", "Mahendra", "Nugroho", "Prabowo", "Rahmat", "Santosa", "Triadi", "Utama",
+];
+
+function pick<T>(rand: () => number, list: readonly T[]): T {
+  return list[Math.floor(rand() * list.length)] as T;
 }
 
-/** Generate random stats (1–5). */
-function randomStats(rand: () => number): StaffStats {
+function nameFrom(rand: () => number): string {
+  return `${pick(rand, FIRST_NAMES)} ${pick(rand, LAST_NAMES)}`;
+}
+
+/** Stamina points a person can hold: their Stamina stat, +50% with *Kuat*. */
+export function staminaMax(m: StaffMember): number {
+  return m.stats.stamina * (m.trait === "kuat" ? STAFF_CONFIG.traits.kuat.staminaMult : 1);
+}
+
+export function isTired(m: StaffMember): boolean {
+  return m.stamina < TIRED_BELOW;
+}
+
+/** Work speed: Speed stat 3 is ×1.0, *Cekatan* ×1.15, tired ×0.7. */
+export function crewSpeed(m: StaffMember): number {
+  const stat = 1 + (m.stats.speed - LEGACY_STAT) * STAFF_CONFIG.speedPerStat;
+  const trait = m.trait === "cekatan" ? STAFF_CONFIG.traits.cekatan.speedMult : 1;
+  return stat * trait * (isTired(m) ? STAFF_CONFIG.tiredSpeedMult : 1);
+}
+
+/**
+ * Stamina after `dtSec` at a work `load` (0–1): one point per 30 s of full work drains it, and
+ * the idle share of the time restores it twice as fast, +25% a staff-room level (§6.2).
+ */
+export function tickStamina(m: StaffMember, load: number, dtSec: number, staffRoomLevel: number): StaffMember {
+  const l = Math.min(1, Math.max(0, load));
+  const drain = (l * dtSec) / STAFF_CONFIG.secPerStaminaPoint;
+  const rest = ((1 - l) * dtSec * STAFF_CONFIG.restRecoveryMult * (1 + STAFF_CONFIG.staffRoomRecovery * staffRoomLevel)) / STAFF_CONFIG.secPerStaminaPoint;
+  const next = Math.min(staminaMax(m), Math.max(0, m.stamina - drain + rest));
+  return next === m.stamina ? m : { ...m, stamina: next };
+}
+
+/** One level per `xpPerLevel`: one stat (not yet 5) +1 and the wage +8%. The stat is picked from the person, so it is the same every run. */
+export function gainXp(m: StaffMember, amount: number): StaffMember {
+  let cur = m;
+  let exp = m.experience + amount;
+  while (cur.level < STAFF_CONFIG.maxLevel && exp >= STAFF_CONFIG.xpPerLevel(cur.level)) {
+    exp -= STAFF_CONFIG.xpPerLevel(cur.level);
+    const open = (Object.keys(cur.stats) as (keyof StaffStats)[]).filter((k) => cur.stats[k] < 5);
+    const stat = open.length > 0 ? pick(seeded(`${cur.id}:${cur.level}`), open) : undefined;
+    cur = {
+      ...cur,
+      level: cur.level + 1,
+      stats: stat ? { ...cur.stats, [stat]: cur.stats[stat] + 1 } : cur.stats,
+      baseWage: Math.round(cur.baseWage * STAFF_CONFIG.wageMultPerLevel),
+    };
+  }
+  return { ...cur, experience: cur.level >= STAFF_CONFIG.maxLevel ? 0 : exp };
+}
+
+/** The three candidates a role offers on a day. `taken` (already hired ids) leaves the pool without reshuffling it. */
+export function candidatePool(seedKey: string, branch: BranchId, day: number, role: StaffRole, taken: ReadonlySet<string>): StaffCandidate[] {
+  const out: StaffCandidate[] = [];
+  for (let i = 0; i < STAFF_CONFIG.candidatePoolSize; i++) {
+    const id = `${role}:${branch}:${day}:${i}`;
+    if (taken.has(id)) continue;
+    const rand = seeded(`${seedKey}:${id}`);
+    const stat = (): number => 1 + Math.floor(rand() * 5);
+    const stats: StaffStats = { speed: stat(), skill: stat(), stamina: stat() };
+    const quality = Math.min(5, Math.max(1, Math.round((stats.speed + stats.skill + stats.stamina) / 3)));
+    const trait = pick(rand, STAFF_CONFIG.liveTraits);
+    const wage = Math.round(STAFF_CONFIG.baseWage[role] * (1 + (quality - 3) * STAFF_CONFIG.wagePerQuality));
+    out.push({ id, name: nameFrom(rand), role, stats, trait, wageExpectation: wage, quality });
+  }
+  return out;
+}
+
+/**
+ * An average worker at the base wage, for a hire that names no candidate once the day's pool is
+ * gone (shortcut: keeps harness bots and old callers working; the hire card always names one).
+ */
+export function walkIn(role: StaffRole, branch: BranchId, day: number, roster: readonly StaffMember[]): StaffCandidate {
+  let n = roster.length;
+  while (roster.some((m) => m.id === `walkin:${role}:${branch}:${day}:${n}`)) n++;
   return {
-    speed: 1 + Math.floor(rand() * 4),
-    skill: 1 + Math.floor(rand() * 4),
-    stamina: 1 + Math.floor(rand() * 4),
-  };
-}
-
-/** Generate a random trait. */
-function randomTrait(rand: () => number): StaffTrait {
-  const traits: readonly StaffTrait[] = ["cekatan", "ramah", "teliti", "kuat", "kalem", "pelupa", "none"];
-  return traits[Math.floor(rand() * traits.length)] ?? "none";
-}
-
-/** Create a random staff candidate (for the daily hiring pool). */
-export function generateStaffCandidate(role: StaffRole, seed: number): StaffCandidate {
-  const rand = makeRng(seed);
-  const stats = randomStats(rand);
-  const trait = randomTrait(rand);
-  const quality = 1 + Math.floor(rand() * 5); // 1–5
-  const baseWage = { chef: 150_000, waiter: 100_000, cleaner: 80_000, manager: 200_000, storekeeper: 90_000, supervisor: 180_000, marketing: 110_000 }[role];
-  const wageExpectation = Math.round(baseWage * (1 + (quality - 1) * 0.2)); // ×1.0 to ×1.8 for quality 1–5
-
-  return {
-    id: `cand_${Math.random().toString(36).slice(2, 11)}`,
-    name: createNameRng(seed + 1)(),
+    id: `walkin:${role}:${branch}:${day}:${n}`,
+    name: nameFrom(seeded(`walkin:${role}:${branch}:${day}:${n}`)),
     role,
-    stats,
-    trait,
-    wageExpectation,
-    quality,
+    stats: { speed: LEGACY_STAT, skill: LEGACY_STAT, stamina: LEGACY_STAT },
+    trait: "none",
+    wageExpectation: STAFF_CONFIG.baseWage[role],
+    quality: LEGACY_STAT,
   };
 }
 
-/** Hire a staff member from a candidate. */
-export function hireStaff(candidate: StaffCandidate): { staff: StaffMember; hireCost: number } {
-  const hireFee = Math.round(candidate.wageExpectation * STAFF_CONFIG.hiringFeePercent);
-  const staff: StaffMember = {
-    id: `staff_${Math.random().toString(36).slice(2, 11)}`,
+/** A new hire starts rested, at morale 70 (§6.4), on the all-day shift until §6.4 schedules arrive. */
+export function hireStaff(candidate: StaffCandidate, day: number): StaffMember {
+  const m: StaffMember = {
+    id: candidate.id,
     name: candidate.name,
     role: candidate.role,
     stats: candidate.stats,
@@ -70,69 +123,87 @@ export function hireStaff(candidate: StaffCandidate): { staff: StaffMember; hire
     experience: 0,
     trait: candidate.trait,
     baseWage: candidate.wageExpectation,
-    stamina: 100 + (candidate.stats.stamina - 1) * 100, // 100–500
+    stamina: 0,
     morale: 70,
-    hiredDay: 1,
+    hiredDay: day,
     shift: "penuh",
   };
-  return { staff, hireCost: hireFee };
+  return { ...m, stamina: staminaMax(m) };
 }
 
-/** Drain stamina for all staff (called every 30 seconds of work). */
-export function drainStamina(staff: readonly StaffMember[]): readonly StaffMember[] {
-  return staff.map(s => {
-    const fatigueApplies = s.trait === "kuat" ? STAFF_CONFIG.staminaDrainPer30s * 0.75 : STAFF_CONFIG.staminaDrainPer30s; // kuat trait reduces drain
-    const newStamina = Math.max(0, s.stamina - fatigueApplies);
-    return { ...s, stamina: newStamina };
-  });
+/** `n` average workers at the old wage (stats 3, no trait), with ids not in `taken`: what an old headcount stands for. */
+export function legacyMembers(role: StaffRole, n: number, taken: ReadonlySet<string> = new Set()): StaffMember[] {
+  const out: StaffMember[] = [];
+  for (let i = 0; out.length < n; i++) {
+    const id = `legacy-${role}-${i}`;
+    if (taken.has(id)) continue;
+    out.push({
+      id,
+      name: nameFrom(seeded(id)),
+      role,
+      stats: { speed: LEGACY_STAT, skill: LEGACY_STAT, stamina: LEGACY_STAT },
+      level: 1,
+      experience: 0,
+      trait: "none",
+      baseWage: STAFF_CONFIG.baseWage[role],
+      stamina: LEGACY_STAT,
+      morale: 70,
+      hiredDay: 1,
+      shift: "penuh",
+    });
+  }
+  return out;
 }
 
-/** Check if staff is tired (stamina below threshold). */
-export function isTired(staff: StaffMember): boolean {
-  return staff.stamina < STAFF_CONFIG.fatigueThreshold;
+function legacyRoster(b: BranchState): StaffMember[] {
+  return [...legacyMembers("chef", b.chefs), ...legacyMembers("waiter", b.waiters)];
 }
 
-/** Get speed multiplier based on fatigue. */
-export function speedMult(staff: StaffMember): number {
-  const baseMult = 1.0 + (staff.stats.speed - 1) * 0.1; // 1.0 to 1.4 for speed 1–5
-  if (isTired(staff)) return baseMult * STAFF_CONFIG.tiredSpeedMult;
-  return baseMult;
+/** A branch's people: its own, or what its old headcounts stand for. */
+export function rosterOf(b: BranchState): readonly StaffMember[] {
+  return b.staff ?? legacyRoster(b);
 }
 
-/** Gain XP from serving a guest (§6.2). */
-export function gainXP(staff: StaffMember, amount: number, seed: number): StaffMember {
-  const newExp = staff.experience + amount;
-  const nextLevelXP = STAFF_CONFIG.xpPerLevel(staff.level);
-  if (newExp < nextLevelXP) return { ...staff, experience: newExp };
-
-  // Level up: gain one stat point, raise wage, reset XP
-  const rand = makeRng(seed);
-  const newStats = { ...staff.stats };
-  const statToIncrease = Math.floor(rand() * 3);
-  if (statToIncrease === 0) newStats.speed = Math.min(5, newStats.speed + 1);
-  else if (statToIncrease === 1) newStats.skill = Math.min(5, newStats.skill + 1);
-  else newStats.stamina = Math.min(5, newStats.stamina + 1);
-
+/** Sets the people and the headcounts together, so the two can never disagree. */
+export function withRoster(b: BranchState, staff: readonly StaffMember[]): BranchState {
   return {
-    ...staff,
-    stats: newStats,
-    level: staff.level + 1,
-    experience: newExp - nextLevelXP,
-    baseWage: Math.round(staff.baseWage * STAFF_CONFIG.wageMultPerLevel),
+    ...b,
+    staff,
+    chefs: staff.filter((m) => m.role === "chef").length,
+    waiters: staff.filter((m) => m.role === "waiter").length,
   };
 }
 
-/** Add staff to a branch. */
-export function addStaffToBranch(branch: BranchState, staff: StaffMember): BranchState {
-  return { ...branch, staff: [...(branch.staff ?? []), staff] };
+/** Writes an old branch's people into it (no change to a branch that already has them). */
+export function withPeople(b: BranchState): BranchState {
+  return b.staff ? b : withRoster(b, legacyRoster(b));
 }
 
-/** Remove staff from a branch by ID. */
-export function removeStaffFromBranch(branch: BranchState, staffId: string): BranchState {
-  return { ...branch, staff: branch.staff?.filter(s => s.id !== staffId) ?? [] };
+/** Total daily wage of the people, before the location's price level. */
+export function rosterWages(b: BranchState): number {
+  return rosterOf(b).reduce((sum, m) => sum + m.baseWage, 0);
 }
 
-/** Calculate daily wage cost for all staff. */
-export function totalDailyWages(staff: readonly StaffMember[]): number {
-  return staff.reduce((sum, s) => sum + s.baseWage, 0);
+/** Mean speed of a role's first `limit` people (the chefs that have a stove); ×1.0 with nobody. */
+export function crewAvgSpeed(b: BranchState, role: StaffRole, limit = Number.POSITIVE_INFINITY): number {
+  const crew = rosterOf(b).filter((m) => m.role === role).slice(0, limit);
+  return crew.length === 0 ? 1 : crew.reduce((sum, m) => sum + crewSpeed(m), 0) / crew.length;
+}
+
+/** Who goes when the player doesn't choose: the lowest level, then the lowest stats. */
+export function weakestOf(roster: readonly StaffMember[], role: StaffRole): StaffMember | undefined {
+  const total = (m: StaffMember): number => m.stats.speed + m.stats.skill + m.stats.stamina;
+  return roster.filter((m) => m.role === role).sort((a, z) => a.level - z.level || total(a) - total(z) || a.baseWage - z.baseWage)[0];
+}
+
+/** Applies a work load to the people: chefs by the kitchen's, waiters by the floor's; others rest. */
+export function tickCrew(b: BranchState, loads: { readonly chef: number; readonly waiter: number }, dtSec: number, staffRoomLevel: number): BranchState {
+  const roster = rosterOf(b);
+  const next = roster.map((m) => tickStamina(m, m.role === "chef" ? loads.chef : m.role === "waiter" ? loads.waiter : 0, dtSec, staffRoomLevel));
+  return next.every((m, i) => m === roster[i]) && b.staff ? b : withRoster(b, next);
+}
+
+/** Every chef and waiter gains experience for `guests` served (§6.2). */
+export function awardXp(b: BranchState, guests = 1): BranchState {
+  return withRoster(b, rosterOf(b).map((m) => (m.role === "chef" || m.role === "waiter" ? gainXp(m, STAFF_CONFIG.xpPerGuest * guests) : m)));
 }

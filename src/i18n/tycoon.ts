@@ -443,6 +443,24 @@ interface Strings {
     readonly open: string;
     readonly emergency: string;
   };
+  /** The crew (§6.2): the day's candidates and the people on the payroll. */
+  readonly crew: {
+    readonly choose: string;
+    readonly pickTitle: string;
+    readonly pickSub: string;
+    readonly stat: Readonly<Record<"speed" | "skill" | "stamina", string>>;
+    readonly trait: Readonly<Record<"cekatan" | "ramah" | "teliti" | "kuat" | "kalem" | "pelupa" | "none", { readonly name: string; readonly note: string }>>;
+    readonly wageDay: string;
+    readonly empty: string;
+    readonly joined: string;
+    readonly released: string;
+    readonly lv: string;
+    readonly stamina: string;
+    readonly tired: string;
+    readonly release: string;
+    readonly keepOne: string;
+    readonly rosterNote: string;
+  };
   readonly rush: Readonly<Record<RushId, { readonly title: string; readonly blurb: string }>>;
   readonly t2Phase2: {
     readonly prepWindow: {
@@ -1423,6 +1441,31 @@ const id: Strings = {
     row: "🧺 Bahan besok: {level} · {supplier} · {money}",
     open: "Atur",
     emergency: "Beli darurat · {money}",
+  },
+  crew: {
+    choose: "Pilih calon",
+    pickTitle: "Pilih {role}",
+    pickSub: "Tiga calon, berganti tiap hari",
+    stat: { speed: "Gesit", skill: "Terampil", stamina: "Tahan" },
+    trait: {
+      cekatan: { name: "Cekatan", note: "+15% lebih cepat" },
+      ramah: { name: "Ramah", note: "tip +30%" },
+      teliti: { name: "Teliti", note: "salah masak -50%" },
+      kuat: { name: "Kuat", note: "stamina +50%" },
+      kalem: { name: "Kalem", note: "sabar saat ramai" },
+      pelupa: { name: "Pelupa", note: "sering salah, gaji -20%" },
+      none: { name: "Biasa", note: "tanpa sifat" },
+    },
+    wageDay: "gaji {money}/hari",
+    empty: "Calon hari ini sudah habis. Besok datang yang baru.",
+    joined: "{name} bergabung sebagai {role}!",
+    released: "{name} diberhentikan. Gajinya tidak ditagih lagi.",
+    lv: "Lv {n}",
+    stamina: "Stamina",
+    tired: "Lelah",
+    release: "Lepas",
+    keepOne: "Sisakan satu",
+    rosterNote: "Stamina habis saat bekerja terus, pulih saat longgar. Yang lelah bekerja 30% lebih lambat.",
   },
   rush: {
     malam_minggu: { title: "Malam Minggu", blurb: "Anak muda nongkrong di kafe, ramai sampai larut!" },
@@ -2483,6 +2526,31 @@ const en: Strings = {
     row: "🧺 Tomorrow's stock: {level} · {supplier} · {money}",
     open: "Change",
     emergency: "Emergency buy · {money}",
+  },
+  crew: {
+    choose: "Pick a hire",
+    pickTitle: "Choose a {role}",
+    pickSub: "Three candidates, new ones every day",
+    stat: { speed: "Quick", skill: "Skilled", stamina: "Hardy" },
+    trait: {
+      cekatan: { name: "Nimble", note: "15% faster" },
+      ramah: { name: "Friendly", note: "tips +30%" },
+      teliti: { name: "Careful", note: "50% fewer mistakes" },
+      kuat: { name: "Sturdy", note: "stamina +50%" },
+      kalem: { name: "Calm", note: "patient in rushes" },
+      pelupa: { name: "Forgetful", note: "more mistakes, wage -20%" },
+      none: { name: "Plain", note: "no trait" },
+    },
+    wageDay: "{money}/day wage",
+    empty: "Today's candidates are all taken. New ones arrive tomorrow.",
+    joined: "{name} joined as {role}!",
+    released: "{name} let go. No more wages for them.",
+    lv: "Lv {n}",
+    stamina: "Stamina",
+    tired: "Tired",
+    release: "Let go",
+    keepOne: "Keep one",
+    rosterNote: "Stamina runs down while working and recovers when it's quiet. Tired people work 30% slower.",
   },
   rush: {
     malam_minggu: { title: "Saturday night", blurb: "Young crowds hang out at the cafés until late!" },

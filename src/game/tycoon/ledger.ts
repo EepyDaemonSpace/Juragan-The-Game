@@ -9,7 +9,8 @@
  * are measured (§7.1), with the economy harness (harness.ts).
  */
 import { CLOCK, advanceClock, gameTime } from "./calendar";
-import { BRANCHES, BRANCH_BY_ID, DISH_BY_ID, LOTS, dishWeight, type BranchId, type DishId, type FacilityId, type LotNumber, type StaffRole } from "./data";
+import { BRANCHES, BRANCH_BY_ID, DISH_BY_ID, LOTS, STAFF_CONFIG, dishWeight, type BranchId, type DishId, type FacilityId, type LotNumber, type StaffRole } from "./data";
+import { rosterWages } from "./staff";
 import { hasRecipe, recipeCost, servingsInStock, takeServings, type StockBatch } from "./ingredients";
 import { merchantTier, paymentFees, permitsPerDay, type MerchantTier } from "./costs";
 import {
@@ -40,7 +41,7 @@ export const COSTS = {
   /** Share of a dish's menu price that is ingredients (§7 example uses 0.38). */
   ingredientShare: 0.42,
   /** Daily pay; the first cook is the owner, whose draw is a wage line like any other (§7 example). */
-  wagePerDay: { chef: 75_000, waiter: 60_000 } as Readonly<Record<StaffRole, number>>,
+  wagePerDay: STAFF_CONFIG.baseWage,
   /** Guests one staff member of each role handles in a full day before overtime. */
   comfortableGuests: { chef: 60, waiter: 50 } as Readonly<Record<StaffRole, number>>,
   /** Overtime and extra hands for each guest beyond a role's comfortable load (cooks and servers each). */
@@ -176,7 +177,7 @@ function facilityLevels(b: BranchState): number {
 export function dailyCosts(b: BranchState, branch: BranchId, isNight = false): { wages: number; rent: number; utilities: number; maintenance: number; electricity?: number } {
   const mult = BRANCH_BY_ID[branch].mult;
   const seats = seatCounts(b).total;
-  const wages = (b.chefs * COSTS.wagePerDay.chef + b.waiters * COSTS.wagePerDay.waiter) * mult;
+  const wages = rosterWages(b) * mult;
   // a home kitchen pays no commercial rent on its first lot (§7.1 starting modes)
   const lots = COSTS.rentPerLot.slice(b.homeKitchen ? 1 : 0, Math.min(b.lots, LOTS.length)).reduce((s, r) => s + r, 0);
   const rent = (lots + seats * COSTS.rentPerSeat) * mult;

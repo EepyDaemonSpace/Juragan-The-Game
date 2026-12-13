@@ -7900,3 +7900,68 @@ li:has(> .hud-fin__chip--btn) {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+
+/* the crew (§6.2): people on a staff card and the day's candidates */
+.hud-order__opt--pick span {
+  grid-row: 1 / span 3;
+}
+
+.hud-order__opt:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.hud-crew {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hud-crew__row {
+  display: grid;
+  grid-template-columns: 1fr 3.5rem auto;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.hud-crew__who {
+  display: grid;
+  min-width: 0;
+}
+
+.hud-crew__who b,
+.hud-crew__who small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hud-crew__who small {
+  color: var(--t-ink-soft);
+}
+
+.hud-crew__sta {
+  display: block;
+  height: 0.5rem;
+  overflow: hidden;
+  border-radius: 0.25rem;
+  background: rgb(38 35 47 / 0.12);
+}
+
+.hud-crew__sta i {
+  display: block;
+  height: 100%;
+  background: #3a9d5d;
+}
+
+.hud-crew__row.is-tired .hud-crew__sta i {
+  background: #c0392b;
+}
+
+.hud-crew__row.is-tired .hud-crew__who small {
+  color: #a23224;
+  font-weight: 800;
+}

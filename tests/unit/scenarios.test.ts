@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { BRANCH_BY_ID, DISHES } from "@game/tycoon/data";
+import { BRANCH_BY_ID, DISHES, STAFF_CONFIG } from "@game/tycoon/data";
 import type { BranchState } from "@game/tycoon/economy";
 import { branchDayGuests, chainDayNet } from "@game/tycoon/estimate";
 import { limiter } from "@game/tycoon/explain";
 import { bestPayback, candidates, cautious, netModel, runHarness, runRealDays, tuneTiers } from "@game/tycoon/harness";
-import { COSTS, dailyCosts } from "@game/tycoon/ledger";
+import { dailyCosts } from "@game/tycoon/ledger";
+import { legacyMembers, rosterOf, withRoster } from "@game/tycoon/staff";
 import { FAMILY_LOAN, computeOffline, hire, initialState, tickClock, type GameState } from "@game/tycoon/state";
 
 /** The default start with its helper hired, so the stall is open (the first goal). */
@@ -44,17 +45,15 @@ describe("E-A early survival (Appendix B)", () => {
 describe("E-D overstaffing (Appendix B)", () => {
   it("three extra waiters serve no more guests, cut the day's profit, and the statement's wages show why", () => {
     const right = openStall();
-    let over = { ...right, money: 1e12 };
-    for (let i = 0; i < 3; i++) {
-      const r = hire(over, "kemang", "waiter");
-      if (!r.ok) throw new Error(r.reason);
-      over = r.state;
-    }
+    // three more average waiters (a hired candidate's own stats would change speed, which is tested in staff.test.ts)
+    const rb = right.branches.kemang as BranchState;
+    const crew = rosterOf(rb);
+    let over: GameState = { ...right, branches: { ...right.branches, kemang: withRoster(rb, [...crew, ...legacyMembers("waiter", 3, new Set(crew.map((m) => m.id)))]) } };
     over = { ...over, money: right.money };
     expect(branchDayGuests(over, "kemang")).toBeLessThanOrEqual(branchDayGuests(right, "kemang") + 1e-6);
     expect(chainDayNet(over).kept).toBeLessThan(chainDayNet(right).kept);
     expect(limiter(over, "kemang")?.kind).not.toBe("service");
-    const extraWages = 3 * COSTS.wagePerDay.waiter * BRANCH_BY_ID.kemang.mult;
+    const extraWages = 3 * STAFF_CONFIG.baseWage.waiter * BRANCH_BY_ID.kemang.mult;
     const wagesOf = (g: GameState) => tickClock(g, 601).lastStatement?.branches.kemang?.wages ?? 0;
     expect(wagesOf(over) - wagesOf(right)).toBeCloseTo(extraWages, -2);
   });
@@ -74,7 +73,7 @@ describe("E-G offline (Appendix B)", () => {
     expect(day.amount).toBe(atCap.amount);
     expect(day.amount).toBeGreaterThan(0);
     // far more staff than it needs: every day loses money
-    const losing = { ...g, branches: { kemang: { ...(g.branches.kemang as BranchState), chefs: 6, waiters: 20 } } };
+    const losing = { ...g, branches: { kemang: withRoster(g.branches.kemang as BranchState, [...legacyMembers("chef", 6), ...legacyMembers("waiter", 20)]) } };
     const r = computeOffline(losing, 24 * 3_600_000);
     expect(r.amount).toBe(0);
   });

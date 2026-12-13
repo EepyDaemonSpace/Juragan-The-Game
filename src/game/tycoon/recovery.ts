@@ -4,6 +4,7 @@
  * week is always recoverable by sensible actions; a save is never deleted.
  */
 import { CLOCK, gameTime } from "./calendar";
+import { rosterOf, weakestOf } from "./staff";
 import { BRANCHES, BRANCH_BY_ID, FACILITY_BY_ID, type BranchId, type DishId, type FacilityId, type StaffRole } from "./data";
 import { branchParams, facilityCost, isOpen, level, menuOf, throughput, type BranchState } from "./economy";
 import type { T2Campaign } from "./campaigns";
@@ -171,7 +172,7 @@ export function recoveryPlan(s: GameState, now: number = Date.now()): RecoveryAc
         if (count <= 1) continue;
         const fewer = role === "chef" ? { ...b, chefs: count - 1 } : { ...b, waiters: count - 1 };
         const overtime = guestCosts(fewer, def.id, guests, 1).overtime - guestCosts(b, def.id, guests, 1).overtime;
-        const perDay = COSTS.wagePerDay[role] * BRANCH_BY_ID[def.id].mult - overtime;
+        const perDay = (weakestOf(rosterOf(b), role)?.baseWage ?? COSTS.wagePerDay[role]) * BRANCH_BY_ID[def.id].mult - overtime;
         if (perDay > 0) dismissals.push({ kind: "dismiss", branch: def.id, role, perDay });
       }
       // T2 supplier switch (§7.2): switching from agen (1.0×) to pasar (0.85×) saves ~15% of COGS
