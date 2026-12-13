@@ -75,13 +75,16 @@ export function repTitleIndex(level: number): number {
 /**
  * Rewards are bonuses, never the income engine (gameplay-loop.md §7.7): cash comes in a
  * fixed band per era instead of minutes of income, so wealth never inflates them.
+ * Raised 2026-12-13 (player: "too small to matter") and again with the ceiling: about 17% (era 1)
+ * and 20% (era 2) of a well-run warung's net per game day (was 5–7%), under the 25% ceiling
+ * `REWARD_CASH_SHARE` (was 15%). Eras 3–5 keep the same ratios; the harness bot does not reach them yet.
  */
 export const REWARDS = {
   /** Cash band per era (1–5), in rupiah: a Mudah mission pays one band (`MISSION_CASH`). */
-  eraCash: [4_000, 6_000, 20_000, 60_000, 200_000] as readonly number[],
+  eraCash: [14_000, 16_000, 51_000, 160_000, 530_000] as readonly number[],
   /** The daily gift week in era 1, day 1–7; later eras multiply it by `dailyEraMult`. */
-  dailyGift: [5_000, 10_000, 15_000, 20_000, 25_000, 30_000, 50_000] as readonly number[],
-  dailyEraMult: [1, 1.5, 4, 12, 40] as readonly number[],
+  dailyGift: [20_000, 38_000, 57_000, 77_000, 97_000, 115_000, 190_000] as readonly number[],
+  dailyEraMult: [1, 1.25, 3, 9, 30] as readonly number[],
   /** Juragan points the 7th day's gift adds (non-cash, §8.2). */
   dailyPoints7: 50,
   /** A day's five missions plus the all-done bonus, in era bands; see the harness test. */
@@ -91,7 +94,7 @@ export const REWARDS = {
 export type Era = 1 | 2 | 3 | 4 | 5;
 
 /** Reward cash per game day, at most, as a share of a well-run warung's net per game day (§7.7). */
-export const REWARD_CASH_SHARE = 0.15;
+export const REWARD_CASH_SHARE = 0.25;
 /** Game days a typical player plays per real day (a ~30-minute session), to spread daily rewards. */
 export const GAME_DAYS_PER_REAL_DAY = 3;
 
