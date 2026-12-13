@@ -19,6 +19,7 @@ import {
 } from "./disasters";
 import { branchParams, level, throughput } from "./economy";
 import { rollMissionDay } from "./missions";
+import { tickCrew } from "./staff";
 import { branchMods, type GameState } from "./state";
 
 /** Seconds of simulated time between system ticks (`SAT_TICK_SEC`, §12.6). */
@@ -43,14 +44,14 @@ export interface SystemsResult {
   readonly warnings: readonly FatigueWarning[];
 }
 
-/** A branch off screen: served ÷ kitchen capacity at the current phase traffic (§10.3.1). */
-function analyticLoad(g: GameState, id: BranchId, now: number): number {
+/** Work load of a branch's kitchen and floor: served ÷ capacity at the current phase traffic (§10.3.1, §6.2). */
+function analyticLoads(g: GameState, id: BranchId, now: number): { readonly chef: number; readonly waiter: number } {
   const b = g.branches[id];
-  if (!b) return 0;
+  if (!b) return { chef: 0, waiter: 0 };
   const ev = branchMods(g, id, now);
   const p = branchParams(b, g.menu, id, 1, { ...ev, arrivals: ev.arrivals * CLOCK.traffic[phaseAt(g.worldMinutes)] });
   const t = throughput(p);
-  return t.kitchen > 0 ? Math.min(1, t.served / t.kitchen) : 0;
+  return { chef: t.kitchen > 0 ? Math.min(1, t.served / t.kitchen) : 0, waiter: t.service > 0 ? Math.min(1, t.served / t.service) : 0 };
 }
 
 export function advanceSystems(s: GameState, now: number, _rand: () => number, live?: LiveLoad): SystemsResult {
@@ -69,6 +70,15 @@ export function advanceSystems(s: GameState, now: number, _rand: () => number, l
     g = { ...g, activeDisasters: g.activeDisasters.filter((e) => isEventActive(e, now)), eventCooldownUntil: cooldowns, kitchenFatigue: fatigue };
   }
 
+  // people tire with real work and rest the rest of the time (§6.2): the kitchen's load for chefs, the floor's for waiters
+  for (const def of BRANCHES) {
+    const b = g.branches[def.id];
+    if (!b || b.chefs + b.waiters === 0) continue;
+    const a = analyticLoads(g, def.id, now);
+    const next = tickCrew(b, { chef: live && live.branch === def.id ? live.load : a.chef, waiter: a.waiter }, SYSTEM_TICK_SEC, level(b, "staffroom"));
+    if (next !== b) g = { ...g, branches: { ...g.branches, [def.id]: next } };
+  }
+
   // kitchen fatigue: fills only with real work; burnout when it is full (§10.3.1)
   const started: DisasterEvent[] = [];
   const warnings: FatigueWarning[] = [];
@@ -80,7 +90,7 @@ export function advanceSystems(s: GameState, now: number, _rand: () => number, l
     const burning = g.activeDisasters.some((e) => e.branchId === def.id && e.type === DisasterType.STAFF_BURNOUT);
     if (burning) continue; // the meter waits at full until the burnout ends
     const before = fatigue[def.id] ?? 0;
-    const load = live && live.branch === def.id ? live.load : analyticLoad(g, def.id, now);
+    const load = live && live.branch === def.id ? live.load : analyticLoads(g, def.id, now).chef;
     const after = b.chefs > 0 ? nextFatigue(before, load, SYSTEM_TICK_SEC, level(b, "staffroom")) : 0;
     if (after === before) continue;
     changed = true;

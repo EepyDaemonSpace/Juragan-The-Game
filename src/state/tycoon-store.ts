@@ -95,7 +95,7 @@ interface StoreShape {
 
   buyFacility: (id: FacilityId) => boolean;
   buyLot: () => boolean;
-  hire: (role: StaffRole) => boolean;
+  hire: (role: StaffRole, candidateId?: string) => boolean;
   /** Repays one loan early (`id` defaults to the first active loan), if cash covers it (§7.3, §7.3.1). */
   repayLoan: (id?: string) => boolean;
   /** Cancels a pending Kredit Usaha bank loan before 06:00 payout (§7.3.1). */
@@ -115,7 +115,7 @@ interface StoreShape {
   /** Carries out one move from the recovery plan (§7.2). */
   recover: (action: RecoveryAction) => boolean;
   /** Lets one staff member of a role go at the branch on screen (keeps at least one). */
-  dismiss: (role: StaffRole) => boolean;
+  dismiss: (role: StaffRole, staffId?: string) => boolean;
   upgradeDish: (id: DishId) => boolean;
   openBranch: (id: BranchId) => boolean;
   /** Travel to any location (owned or not). */
@@ -239,8 +239,8 @@ export const useTycoon = create<StoreShape>((set, get) => {
 
     buyFacility: (id) => apply(counted(buyFacility(get().game, get().game.activeBranch, id), { upgrade: 1 })),
     buyLot: () => apply(counted(buyNextLot(get().game, get().game.activeBranch), { upgrade: 1 })),
-    hire: (role) => apply(counted(hire(get().game, get().game.activeBranch, role), { upgrade: 1 })),
-    dismiss: (role) => apply(dismiss(get().game, get().game.activeBranch, role)),
+    hire: (role, candidateId) => apply(counted(hire(get().game, get().game.activeBranch, role, candidateId), { upgrade: 1 })),
+    dismiss: (role, staffId) => apply(dismiss(get().game, get().game.activeBranch, role, staffId)),
     repayLoan: (id) => apply(repayLoan(get().game, id)),
     cancelPendingLoan: (id) => apply(cancelPendingLoan(get().game, id)),
     applyOnlineLoan: (amount, tenorDays) => apply(applyOnlineLoan(get().game, amount, tenorDays)),

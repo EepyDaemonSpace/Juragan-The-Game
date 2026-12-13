@@ -14,6 +14,7 @@ import { RestaurantSim, type Agent, type SimConfig, type SimEvent } from "@game/
 import { setResumeSimSource, takeResumeSim } from "@state/resume";
 import { cashCost, recordTake } from "@game/tycoon/ledger";
 import { branchMods, branchNetPerMin, type GameState } from "@game/tycoon/state";
+import { crewAvgSpeed } from "@game/tycoon/staff";
 import { SYSTEM_TICK_SEC } from "@game/tycoon/systems";
 import { useTycoon } from "@state/tycoon-store";
 import { emit, on, type PopSpot } from "../ui/bus";
@@ -265,7 +266,7 @@ export class RestaurantScene extends Phaser.Scene {
     const events = g.activeDisasters.filter((e) => e.branchId === branchKey).map((e) => `${e.type}@${e.endsAt}`);
     // the rating changes arrivals, so the sim takes new params when it moves by a tenth of a star
     const rating = Math.round(branchRating(b.reviews) * 10);
-    const layoutKey = JSON.stringify([b.lots, b.facilities, b.chefs, b.waiters, b.priceTiers, b.paused, g.menu, g.profile?.name, events, rating, phaseAt(g.worldMinutes), availableDishes(b, g.menu)]);
+    const layoutKey = JSON.stringify([b.lots, b.facilities, b.chefs, b.waiters, Math.round(crewAvgSpeed(b, "chef") * 100), Math.round(crewAvgSpeed(b, "waiter") * 100), b.priceTiers, b.paused, g.menu, g.profile?.name, events, rating, phaseAt(g.worldMinutes), availableDishes(b, g.menu)]);
     if (!force && branchKey === this.branchKey && layoutKey === this.layoutKey) return;
 
     const branchChanged = force || branchKey !== this.branchKey;

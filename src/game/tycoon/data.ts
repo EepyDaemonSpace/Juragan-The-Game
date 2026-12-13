@@ -464,7 +464,7 @@ export interface StaffMember {
   readonly experience: number; // XP toward next level
   readonly trait: StaffTrait;
   readonly baseWage: number;   // Per game day
-  readonly stamina: number;    // Current stamina (0–100, 1–5 max = 100–500)
+  readonly stamina: number;    // Current stamina in points, 0..staminaMax (1 point = 30 s of full work, §6.2)
   readonly morale: number;     // 0–100 (start 70)
   readonly hiredDay: number;   // Game day hired
   readonly shift: "pagi" | "sore" | "larut" | "penuh"; // Shift type
@@ -481,15 +481,17 @@ export interface StaffCandidate {
   readonly quality: number; // 1–5 (higher = better candidate, higher wage)
 }
 
-/** Staff configuration constants. */
+/** Staff configuration (design/gdd/gameplay-loop.md §6.2). */
 export const STAFF_CONFIG = {
-  /** Stamina drain per 30 seconds of busy work. */
-  staminaDrainPer30s: 1,
-  /** Fatigue threshold: stamina below this = tired. */
-  fatigueThreshold: 50,
+  /** Seconds of full work one stamina point lasts: stamina 5 = 150 s before "tired". */
+  secPerStaminaPoint: 30,
+  /** Resting restores stamina this many times faster than work drains it (game estimate, §15). */
+  restRecoveryMult: 2,
+  /** Staff room (§6.1): stamina recovery +25% per level. */
+  staffRoomRecovery: 0.25,
   /** Work speed multiplier when tired (70%). */
   tiredSpeedMult: 0.7,
-  /** Mistake chance multiplier when tired (×2). */
+  /** Mistake chance multiplier when tired (×2). Mistakes arrive with the burnt-dish slice. */
   tiredMistakeMult: 2,
   /** Base burnt dish chance: 4% × (6 − Skill)/5 × tiredMult. */
   burntDishBaseChance: 0.04,
@@ -497,15 +499,20 @@ export const STAFF_CONFIG = {
   xpPerGuest: 1,
   /** XP needed per level (increases per level). */
   xpPerLevel: (level: number) => 100 * level,
-  /** Stat increase per level (one stat +1). */
-  statIncreasePerLevel: 1,
+  maxLevel: 10,
   /** Wage increase per level (+8%). */
   wageMultPerLevel: 1.08,
-  /** One-time hiring fee (% of daily wage). */
-  hiringFeePercent: 0.5,
-  /** Candidate pool refreshed every day (3 candidates). */
+  /** Candidates offered per role, refreshed every in-game day. */
   candidatePoolSize: 3,
-  /** Trait effects. */
+  /** Roles the pool offers today; the rest arrive with their systems (§6.2 more roles). */
+  poolRoles: ["chef", "waiter"] as readonly StaffRole[],
+  /** Speed stat 3 is ×1.0; each point either way moves it by this much. */
+  speedPerStat: 0.1,
+  /** A candidate's quality 3 asks the base wage; each point either way moves it by this share. */
+  wagePerQuality: 0.15,
+  /** Daily wage at base (before the location's price level). chef and waiter are the T1 values; the rest are placeholders until §7.1's table is applied. */
+  baseWage: { chef: 75_000, waiter: 60_000, cleaner: 45_000, manager: 120_000, storekeeper: 55_000, supervisor: 100_000, marketing: 65_000 } as Readonly<Record<StaffRole, number>>,
+  /** Trait effects (§6.2). */
   traits: {
     cekatan: { speedMult: 1.15 },
     ramah: { tipsMult: 1.3 },
@@ -514,6 +521,8 @@ export const STAFF_CONFIG = {
     kalem: { rushPatienceMult: 1.1 },
     pelupa: { mistakeMult: 1.5, wageMult: 0.8 },
   } as const,
+  /** Traits with a live effect; the pool offers only these, so no card promises what the game doesn't do. */
+  liveTraits: ["cekatan", "kuat", "none"] as readonly StaffTrait[],
 } as const;
 
 // ------------------------------------------------------------ storage

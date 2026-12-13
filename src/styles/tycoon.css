@@ -7900,3 +7900,112 @@ li:has(> .hud-fin__chip--btn) {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+
+/* the crew (§6.2): people on a staff card and the day's candidates */
+.hud-order__opt--pick span {
+  grid-row: 1 / span 3;
+}
+
+.hud-order__opt:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.hud-crew {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hud-crew__row {
+  display: grid;
+  grid-template-columns: 1fr 3.5rem auto;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.hud-crew__who {
+  display: grid;
+  min-width: 0;
+}
+
+.hud-crew__who b,
+.hud-crew__who small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hud-crew__who small {
+  color: var(--t-ink-soft);
+}
+
+.hud-crew__sta {
+  display: block;
+  height: 0.5rem;
+  overflow: hidden;
+  border-radius: 0.25rem;
+  background: rgb(38 35 47 / 0.12);
+}
+
+.hud-crew__sta i {
+  display: block;
+  height: 100%;
+  background: #3a9d5d;
+}
+
+.hud-crew__row.is-tired .hud-crew__sta i {
+  background: #c0392b;
+}
+
+.hud-crew__row.is-tired .hud-crew__who small {
+  color: #a23224;
+  font-weight: 800;
+}
+
+/* ------------------------------------------------ top bar: one rule per size */
+
+/* Wide screens: the identity row (brand + level) and the mission form one block, so the
+   mission is exactly as wide as the row above it and its right edge lines up. The mission
+   adds nothing to the block's width (width 0, then min-width 100%), so the row decides it. */
+@media (min-width: 821px) and (min-height: 501px) {
+  .hud-top__identity {
+    min-width: min(22rem, 100%);
+  }
+
+  .hud-top__identity .hud-brand {
+    flex: 1 1 auto;
+    max-width: none;
+  }
+
+  .hud-top__left > .hud-goal {
+    width: 0;
+    min-width: 100%;
+    max-width: none;
+  }
+}
+
+/* Phones (up to 560px, where money, clock and buttons stop fitting one row): row 3 is the three
+   round buttons, spread over the full width so every row (name, money, buttons, mission) has the
+   same left and right edge. Wider, they share row 2. */
+@media (max-width: 560px) and (orientation: portrait) {
+  .hud-tools {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .hud-tools > .hud-tool,
+  .hud-tools > .hud-more {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .hud-tools > .hud-tool,
+  .hud-more > summary {
+    width: 100%;
+    border-radius: 999px;
+  }
+}

@@ -21,6 +21,7 @@ import {
   type DishId,
   type FacilityId,
   type LotNumber,
+  type StaffCandidate,
   type StaffRole,
 } from "./data";
 import {
@@ -72,6 +73,7 @@ import {
   type PurchaseOrder,
 } from "./suppliers";
 import { seeded } from "./seeded";
+import { awardXp, candidatePool, hireStaff, rosterOf, walkIn, weakestOf, withRoster } from "./staff";
 import { NO_DAILY, claimDailyGift, eraFor, profitPoints, repLevel, type DailyState, type Era } from "./progression";
 import { recordTip } from "./statistics";
 import { eventMods, type DisasterEvent } from "./disasters";
@@ -655,7 +657,15 @@ export function buyNextLot(s: GameState, branchId: BranchId): ActionResult {
   return { ok: true, state: withBranch(s, branchId, { ...b, lots: lot }, cost) };
 }
 
-export function hire(s: GameState, branchId: BranchId, role: StaffRole): ActionResult {
+/** Today's candidates for a role at a branch (§6.2): three, refreshed every in-game day; the same after a reload. */
+export function staffPool(s: GameState, branchId: BranchId, role: StaffRole): StaffCandidate[] {
+  const b = getBranch(s, branchId);
+  const taken = new Set((b ? rosterOf(b) : []).map((m) => m.id));
+  return candidatePool(`${s.sessionStartedAt}`, branchId, gameTime(s.worldMinutes).day, role, taken);
+}
+
+/** Hires a candidate from today's pool (the first when none is named) for the role's hire fee; wages are the person's own. */
+export function hire(s: GameState, branchId: BranchId, role: StaffRole, candidateId?: string): ActionResult {
   // Mode Pemulihan locks spending until cash recovers (§7.2)
   if (s.recovery) return fail("recovery");
   const b = getBranch(s, branchId);
@@ -664,22 +674,27 @@ export function hire(s: GameState, branchId: BranchId, role: StaffRole): ActionR
   if (count >= staffCap(role, b)) return fail(role === "chef" ? "needStove" : "staffFull");
   const cost = hireCost(role, count, branchId);
   if (s.money < cost) return fail("noMoney");
-  const next: BranchState =
-    role === "chef" ? { ...b, chefs: b.chefs + 1 } : { ...b, waiters: b.waiters + 1 };
+  const pool = staffPool(s, branchId, role);
+  const day = gameTime(s.worldMinutes).day;
+  const candidate = candidateId === undefined ? (pool[0] ?? walkIn(role, branchId, day, rosterOf(b))) : pool.find((c) => c.id === candidateId);
+  if (!candidate) return fail("noItem");
+  const next = withRoster(b, [...rosterOf(b), hireStaff(candidate, day)]);
   return { ok: true, state: withBranch(s, branchId, next, cost) };
 }
 
 /**
- * Lets one staff member of a role go (no refund): wages are a daily cost now, so an
- * overstaffed warung can cut back. A branch keeps at least one of each, so it stays open.
+ * Lets one staff member go (no refund): wages are a daily cost, so an overstaffed warung can
+ * cut back. The named person, or the weakest of the role. A branch keeps at least one of each.
  */
-export function dismiss(s: GameState, branchId: BranchId, role: StaffRole): ActionResult {
+export function dismiss(s: GameState, branchId: BranchId, role: StaffRole, staffId?: string): ActionResult {
   const b = getBranch(s, branchId);
   if (!b) return fail("noBranch");
   const count = role === "chef" ? b.chefs : b.waiters;
   if (count <= 1) return fail("lastStaff");
-  const next: BranchState = role === "chef" ? { ...b, chefs: b.chefs - 1 } : { ...b, waiters: b.waiters - 1 };
-  return { ok: true, state: withBranch(s, branchId, next, 0) };
+  const roster = rosterOf(b);
+  const who = staffId === undefined ? weakestOf(roster, role) : roster.find((m) => m.id === staffId && m.role === role);
+  if (!who) return fail("noItem");
+  return { ok: true, state: withBranch(s, branchId, withRoster(b, roster.filter((m) => m !== who)), 0) };
 }
 
 /**
@@ -850,7 +865,10 @@ export function earn(s: GameState, amount: number, guests: number): GameState {
  * takings record both for the statement.
  */
 export function sell(s: GameState, branch: BranchId, gross: number, cogs: number, guests: number): GameState {
-  const g = earn(s, gross, guests);
+  const earned = earn(s, gross, guests);
+  // the crew gains experience for every guest served (§6.2)
+  const b = earned.branches[branch];
+  const g = guests > 0 && b ? { ...earned, branches: { ...earned.branches, [branch]: awardXp(b, guests) } } : earned;
   return recordTake({ ...g, money: g.money - cogs }, branch, { gross, cogs, guests });
 }
 

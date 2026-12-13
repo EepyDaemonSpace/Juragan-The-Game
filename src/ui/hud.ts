@@ -60,6 +60,7 @@ import {
   type PriceTier,
 } from "@game/tycoon/economy";
 import { formatHours, formatMoney } from "@game/tycoon/format";
+import { isTired, rosterOf, staminaMax } from "@game/tycoon/staff";
 import { GOALS, nextGoal, type GoalId } from "@game/tycoon/goals";
 import { MISSION_METRICS, allDoneBonus, missionDone, missionPoints, type Mission, type MissionMetric } from "@game/tycoon/missions";
 import {
@@ -82,6 +83,7 @@ import {
   orderCost,
   orderPlanOf,
   repayCost,
+  staffPool,
   totalDebt,
   upgradeDish,
   weatherOn,
@@ -124,7 +126,7 @@ import { dishRole, menuReport } from "@game/tycoon/menuReport";
 import { GUEST_TYPES, type GuestTypeId } from "@game/tycoon/guests";
 import { SHIFT_STARS, createShiftReportFromDayStats } from "@game/tycoon/shiftReport";
 import { persistTycoon, useTycoon, type OfflineReport } from "@state/tycoon-store";
-import { COSTS, statementTotal, type OfflineBranch } from "@game/tycoon/ledger";
+import { statementTotal, type OfflineBranch } from "@game/tycoon/ledger";
 import { cashAlert, isLastOpen, recoveryPlan, rescueOffer, sellValue, type RecoveryAction } from "@game/tycoon/recovery";
 import { bestTier, effectOf, limiter, preview, suggestion, tierNets, type Preview, type Purchase } from "@game/tycoon/explain";
 import { checkName, isGender } from "@game/tycoon/profile";
@@ -1348,12 +1350,19 @@ export class Hud {
         }
         break;
       }
+      case "hire-open":
+        this.showHire(id as StaffRole);
+        break;
       case "hire": {
         const gain = this.gainText("hire", id);
-        if (store.hire(id as StaffRole)) {
+        const role = id as StaffRole;
+        const g0 = useTycoon.getState().game;
+        const who = staffPool(g0, g0.activeBranch, role).find((c) => c.id === target.dataset.staff)?.name ?? "";
+        if (store.hire(role, target.dataset.staff)) {
           playSfx("hire");
-          this.toast(fmt(s.hired, { name: S().staff[id as StaffRole].name.toLowerCase() }), "good");
-          if (gain) emit("effect-pop", { text: gain, at: { kind: "staff", role: id as StaffRole } });
+          this.toast(fmt(S().crew.joined, { name: who, role: S().staff[role].name.toLowerCase() }), "good");
+          if (gain) emit("effect-pop", { text: gain, at: { kind: "staff", role } });
+          this.showHire(role);
         }
         break;
       }
@@ -1542,9 +1551,12 @@ export class Hud {
           this.showLoanApplication();
         }
         break;
-      case "dismiss":
-        if (store.dismiss(id as StaffRole)) this.toast(fmt(s.dismissed, { name: S().staff[id as StaffRole].name.toLowerCase() }), "info");
+      case "dismiss": {
+        const g0 = useTycoon.getState().game;
+        const who = rosterOf(g0.branches[g0.activeBranch] ?? emptyBranch()).find((m) => m.id === target.dataset.staff)?.name ?? S().staff[id as StaffRole].name.toLowerCase();
+        if (store.dismiss(id as StaffRole, target.dataset.staff)) this.toast(fmt(S().crew.released, { name: who }), "info");
         break;
+      }
       case "dish": {
         const gain = this.gainText("dish", id);
         if (store.upgradeDish(id as DishId)) {
@@ -1919,33 +1931,81 @@ export class Hud {
     for (const role of ["chef", "waiter"] as const) {
       const def = STAFF[role];
       const c = this.purchaseShell(role, s.staff[role].name, s.staff[role].desc, role);
-      c.btn.dataset.action = "hire";
+      // the button opens the day's three candidates; a person is hired from there (§6.2)
+      c.btn.dataset.action = "hire-open";
       c.btn.dataset.id = role;
       const team = el("p", "hud-card__team", "");
+      const crew = el("ul", "hud-crew", "");
       c.preview.before(team);
-      // wages are a daily cost (§7), so an overstaffed warung can cut back
-      const cut = el("button", "hud-card__reroll", escapeHtml(s.ui.dismiss));
-      cut.dataset.action = "dismiss";
-      cut.dataset.id = role;
-      c.more.append(cut);
+      // the people stay in view; only the blurb and the wage line sit behind ⓘ (§3.7)
+      c.more.before(crew);
       this.addCard({
         node: c.node,
         refresh: (g) => {
           const b = branchOf(g);
           const count = role === "chef" ? b.chefs : b.waiters;
           const cap = staffCap(role, b);
-          const wage = Math.round(COSTS.wagePerDay[role] * BRANCH_BY_ID[g.activeBranch].mult);
-          setText(team, `${count}/${cap} · ${fmt(s.ui.wagePerDay, { money: formatMoney(wage) })}`);
-          cut.hidden = count <= 1;
+          const people = rosterOf(b)
+            .filter((m) => m.role === role)
+            .sort((x, y) => y.level - x.level || x.name.localeCompare(y.name));
+          const mult = BRANCH_BY_ID[g.activeBranch].mult;
+          setText(team, `${count}/${cap} · ${fmt(S().crew.wageDay, { money: formatMoney(Math.round(people.reduce((sum, m) => sum + m.baseWage, 0) * mult)) })}`);
+          const html = people
+            .map((m) => {
+              const max = staminaMax(m);
+              const tired = isTired(m);
+              const t = S().crew.trait[m.trait];
+              return `<li class="hud-crew__row${tired ? " is-tired" : ""}">
+                <span class="hud-crew__who"><b>${escapeHtml(m.name)}</b><small>${escapeHtml(fmt(S().crew.lv, { n: m.level }))} · ${escapeHtml(t.name)}${tired ? ` · ${escapeHtml(S().crew.tired)}` : ""}</small></span>
+                <span class="hud-crew__sta" role="img" aria-label="${escapeHtml(`${S().crew.stamina} ${m.stamina.toFixed(1)}/${max.toFixed(1)}`)}"><i style="width:${Math.round((m.stamina / max) * 100)}%"></i></span>
+                <button type="button" class="hud-card__reroll" data-action="dismiss" data-id="${role}" data-staff="${escapeHtml(m.id)}"${count <= 1 ? ` hidden` : ""}>${escapeHtml(S().crew.release)}</button>
+              </li>`;
+            })
+            .join("");
+          if (crew.innerHTML !== html) crew.innerHTML = html;
           Hud.pips(c.pips, count, def.max, `${count}/${def.max}`);
           if (count >= def.max) priceButton(c.btn, { label: s.ui.fullTeam, money: g.money, disabled: true });
           else if (count >= cap) priceButton(c.btn, { label: s.ui.addStoveFirst, money: g.money, disabled: true });
-          else priceButton(c.btn, { label: s.ui.hire, cost: hireCost(role, count, g.activeBranch), money: g.money });
+          else priceButton(c.btn, { label: S().crew.choose, cost: hireCost(role, count, g.activeBranch), money: g.money });
           Hud.effect(c.effect, this.showPreview(c.preview, g, "hire", role, count < cap && count < def.max));
           this.markSaran(c, g, { kind: "hire", id: role });
         },
       });
     }
+  }
+
+  /** The day's three candidates for a role (§6.2): their stats and trait, what they ask, and the hire fee. */
+  private showHire(role: StaffRole): void {
+    const g = useTycoon.getState().game;
+    const b = g.branches[g.activeBranch];
+    if (!b) return;
+    const c = S().crew;
+    const count = role === "chef" ? b.chefs : b.waiters;
+    const fee = hireCost(role, count, g.activeBranch);
+    const open = count < staffCap(role, b);
+    const mult = BRANCH_BY_ID[g.activeBranch].mult;
+    const pool = staffPool(g, g.activeBranch, role);
+    const rows = pool
+      .map((p) => {
+        const trait = c.trait[p.trait];
+        const stats = (["speed", "skill", "stamina"] as const).map((k) => `${c.stat[k]} ${p.stats[k]}`).join(" · ");
+        const poor = g.money < fee;
+        return `<button type="button" class="hud-order__opt hud-order__opt--pick" data-action="hire" data-id="${role}" data-staff="${escapeHtml(p.id)}"${!open || poor ? " disabled" : ""}>
+          <b>${escapeHtml(p.name)}</b>
+          <small>${escapeHtml(stats)}</small>
+          <small>${escapeHtml(`${trait.name} (${trait.note}) · ${fmt(c.wageDay, { money: formatMoney(Math.round(p.wageExpectation * mult)) })}`)}</small>
+          <span>${escapeHtml(formatMoney(fee))}</span></button>`;
+      })
+      .join("");
+    this.renderDialog({
+      cls: "hud-order",
+      id: "hire-title",
+      icon: role,
+      title: escapeHtml(fmt(c.pickTitle, { role: S().staff[role].name.toLowerCase() })),
+      sub: escapeHtml(c.pickSub),
+      body: `<div class="hud-order__opts">${rows || `<p class="hud-dlg__note">${escapeHtml(c.empty)}</p>`}</div>
+        <p class="hud-dlg__note">${escapeHtml(c.rosterNote)}</p>`,
+    });
   }
 
   private menuTab(): void {
