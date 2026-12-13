@@ -7965,3 +7965,47 @@ li:has(> .hud-fin__chip--btn) {
   color: #a23224;
   font-weight: 800;
 }
+
+/* ------------------------------------------------ top bar: one rule per size */
+
+/* Wide screens: the identity row (brand + level) and the mission form one block, so the
+   mission is exactly as wide as the row above it and its right edge lines up. The mission
+   adds nothing to the block's width (width 0, then min-width 100%), so the row decides it. */
+@media (min-width: 821px) and (min-height: 501px) {
+  .hud-top__identity {
+    min-width: min(22rem, 100%);
+  }
+
+  .hud-top__identity .hud-brand {
+    flex: 1 1 auto;
+    max-width: none;
+  }
+
+  .hud-top__left > .hud-goal {
+    width: 0;
+    min-width: 100%;
+    max-width: none;
+  }
+}
+
+/* Phones (up to 560px, where money, clock and buttons stop fitting one row): row 3 is the three
+   round buttons, spread over the full width so every row (name, money, buttons, mission) has the
+   same left and right edge. Wider, they share row 2. */
+@media (max-width: 560px) and (orientation: portrait) {
+  .hud-tools {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .hud-tools > .hud-tool,
+  .hud-tools > .hud-more {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .hud-tools > .hud-tool,
+  .hud-more > summary {
+    width: 100%;
+    border-radius: 999px;
+  }
+}
